@@ -196,7 +196,7 @@ export function timelineWords(clips, wordsByMedia) {
       if (mid < c.s || mid >= c.e) return;
       const start = Math.max(w.start, c.s) - c.s + offset;
       const end = Math.min(w.end, c.e) - c.s + offset;
-      out.push({ word: w.word, start, end: Math.max(end, start + 0.05), mediaId: c.mediaId, index, ...(w.key && { key: true }) });
+      out.push({ word: w.word, start, end: Math.max(end, start + 0.05), mediaId: c.mediaId, index, ...(w.key && { key: true }), ...(w.at && { at: w.at }) });
     });
     offset += c.e - c.s;
   }

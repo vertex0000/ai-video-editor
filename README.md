@@ -49,9 +49,10 @@ How it works: the tool writes down the words with their times (Whisper, on your 
 ### In the editor
 
 - **Captions:** 14 styles. Colours, font, size, height, glow, capitals and zoom can be changed for each.
-- **Motion:** animated full-screen scenes (bold text, AI search bar, big number, floating icons with your own logo, bar and line charts, price card, checklist, phone chat, connected nodes, app screen with your own screenshot) in neon green, purple, blue or light.
+- **Motion:** 18 animated full-screen scenes, each with its own look: bold lines, marker, old to new, running bands, quote, big number, ring, chart, price card, steps, checklist, side by side, connected boxes, AI search, notifications, phone chat, floating icons with your own logo, app screen with your own screenshot. Main colour, background and backdrop can be changed in every scene.
 - **Graphics:** one giant word behind the speaker's head, and icon cards (209 icons).
 - **Cuts:** 7 transitions (Zoom, Whip, Flash, Fade, Slide, Circle, Glitch) with length, colour and sound; pause cutting.
+- **Moving things:** drag any caption, word, icon or motion scene on the video, with the mouse or a finger. Captions move together, or one alone with "Move only this caption".
 - **Timeline:** tap a caption to fix its text, drag edges to trim, split, delete, undo.
 - **Keys:** Space play, S split, Delete remove, Ctrl+Z undo, Ctrl+Y redo.
 - When Claude changes an edit, what you changed or deleted by hand stays that way, unless you ask for that same thing to change.

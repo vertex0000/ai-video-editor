@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body data-tab="library">
 
@@ -90,67 +90,73 @@
 
   <section data-panel="captions">
     <h2>Captions</h2>
+    <div id="captionTop"><button class="btn primary block" id="captionBtn" data-task>Make captions</button></div>
     <div class="styles" id="styles"></div>
-    <h3>Change this style</h3>
-    <label class="f inline">Key word colour <input type="color" id="highlight"></label>
-    <div class="swatches" id="swatches"></div>
-    <label class="f inline">Text colour <input type="color" id="textColor"></label>
-    <label class="f">Font <select id="font"></select></label>
+    <div class="f">Key word colour
+      <div class="swatches" id="swatches"><input type="color" id="highlight" title="Any colour" aria-label="Key word colour: any colour"></div>
+    </div>
     <label class="f">Size <input type="range" id="capSize" min="0.5" max="1.6" step="0.02"></label>
-    <label class="f">Up and down <input type="range" id="capY" min="0.08" max="0.94" step="0.01"></label>
-    <label class="f">Glow <input type="range" id="glow" min="0" max="1" step="0.02"></label>
-    <label class="f inline">All capitals <input type="checkbox" id="caps"></label>
     <label class="f inline" id="behindRow">Big word behind the person <input type="checkbox" id="behind"></label>
-    <label class="f">Words per caption
-      <select id="maxWords">
-        <option value="">Style default</option>
-        <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option>
-      </select>
-    </label>
-    <label class="f">Zoom in on every other caption <input type="range" id="zoomAmount" min="1" max="1.3" step="0.01"></label>
-    <h3>Speech AI</h3>
-    <label class="f">Language
-      <select id="language">
-        <option value="">Auto detect</option>
-        <option value="en">English (also Roman Hinglish)</option>
-        <option value="hi">Hindi (Devanagari)</option>
-      </select>
-    </label>
-    <label class="f">Quality
-      <select id="model">
-        <option value="tiny">Fast (40 MB download)</option>
-        <option value="base" selected>Better (80 MB)</option>
-        <option value="small">Best, slow (250 MB)</option>
-      </select>
-    </label>
-    <button class="btn primary block" id="captionBtn" data-task>Make captions</button>
-    <p class="hint">The speech AI downloads once, then it is saved in your browser.</p>
-    <label class="link">Use a saved transcript (.json)
-      <input type="file" id="transcriptFile" accept=".json,application/json" class="sr">
-    </label>
+    <p class="hint">Drag a caption on the video to move it.</p>
+    <details class="more">
+      <summary>Font and look</summary>
+      <label class="f">Font <select id="font"></select></label>
+      <label class="f inline">Text colour <input type="color" id="textColor"></label>
+      <label class="f inline">All capitals <input type="checkbox" id="caps"></label>
+      <label class="f">Glow <input type="range" id="glow" min="0" max="1" step="0.02"></label>
+      <label class="f">Words per caption
+        <select id="maxWords">
+          <option value="">Style default</option>
+          <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option>
+        </select>
+      </label>
+    </details>
+    <details class="more">
+      <summary>Position and zoom</summary>
+      <label class="f">Left to right <input type="range" id="capX" min="0.02" max="0.98" step="0.01"></label>
+      <label class="f">Up and down <input type="range" id="capY" min="0.02" max="0.98" step="0.01"></label>
+      <label class="f">Video zoom <input type="range" id="zoomAmount" min="1" max="1.3" step="0.01"></label>
+      <p class="hint">The zoom comes in on every other caption.</p>
+    </details>
+    <details class="more" id="speech">
+      <summary>Speech and language</summary>
+      <label class="f">Language
+        <select id="language">
+          <option value="">Auto detect</option>
+          <option value="en">English (also Roman Hinglish)</option>
+          <option value="hi">Hindi (Devanagari)</option>
+        </select>
+      </label>
+      <label class="f">Quality
+        <select id="model">
+          <option value="tiny">Fast (40 MB download)</option>
+          <option value="base" selected>Better (80 MB)</option>
+          <option value="small">Best, slow (250 MB)</option>
+        </select>
+      </label>
+      <p class="hint">The speech AI downloads once, then it is saved in your browser.</p>
+      <label class="link">Use a saved transcript (.json)
+        <input type="file" id="transcriptFile" accept=".json,application/json" class="sr">
+      </label>
+    </details>
   </section>
-
   <section data-panel="motion">
     <h2>Motion scenes</h2>
-    <p class="hint">Animated screens that cover the video for a moment while your voice goes on. Pick a look, then tap one to add it at the playhead.</p>
-    <div class="themes" id="themes"></div>
+    <div class="chips" id="groups"></div>
     <div class="templates" id="templates"></div>
+    <p class="hint">Tap one to add it at the playhead. Then change its text and colours.</p>
   </section>
-
   <section data-panel="word">
-    <h2>Big word behind you</h2>
-    <div class="look" aria-hidden="true"><b>WORD</b><i></i></div>
-    <p class="hint">One giant word per phrase, tucked behind your head. Works best with one person facing the camera.</p>
+    <h2>Icons</h2>
+    <div class="cards" id="cards"></div>
+    <p class="hint">Tap one to add it at the playhead. You can change it to any other icon after that.</p>
+    <h3>Big word behind you</h3>
     <button class="btn primary block" id="wordFillBtn" data-task>Pick words from my speech</button>
     <button class="btn block" id="wordAddBtn" data-task>Add one word here</button>
     <label class="f inline">Colour <input type="color" id="wordColor" value="#ffffff"></label>
     <label class="f inline">Faded repeats below <input type="checkbox" id="wordEcho"></label>
-    <hr>
-    <h2>Icon card</h2>
-    <p class="hint">A small card with an icon and a label. Change both after adding it.</p>
-    <button class="btn block" id="cardBtn" data-task>Add a card here</button>
+    <p class="hint">Works best with one person facing the camera.</p>
   </section>
-
   <section data-panel="pauses">
     <h2>Transitions</h2>
     <p class="hint">Pick one for every cut. To change just one cut, tap the clip after it.</p>
@@ -176,6 +182,8 @@
 
 <main class="stage" id="stage">
   <canvas id="view" width="16" height="9" hidden></canvas>
+  <div id="picked" hidden></div>
+  <div id="middle" hidden></div>
 </main>
 
 <aside class="side" id="side">
@@ -255,6 +263,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>
