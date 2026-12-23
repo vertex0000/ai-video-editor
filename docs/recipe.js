@@ -1,10 +1,10 @@
 // Looks that a person adds by pasting code: caption styles, motion scenes and transitions.
 // The code is a list of settings (JSON). It is read and checked here and never run as a program.
-import { STYLES, uid } from "./core.js?v=11";
-import { FONTS } from "./draw.js?v=11";
-import { ICONS } from "./icons.js?v=11";
-import { TRANSITIONS } from "./transitions.js?v=11";
-import { TEMPLATES, BACKS } from "./scenes.js?v=11";
+import { STYLES } from "./core.js?v=12";
+import { FONTS } from "./draw.js?v=12";
+import { ICONS } from "./icons.js?v=12";
+import { TRANSITIONS } from "./transitions.js?v=12";
+import { TEMPLATES, BACKS } from "./scenes.js?v=12";
 
 // ---------- what may be in a recipe ----------
 // Each rule takes (value, path, problems) and gives back a safe value. A wrong value is reported and left out.
@@ -167,7 +167,7 @@ function keep() {
   try { localStorage.setItem(SHELF, JSON.stringify([...mine])); return true; } catch { return false; } // private window or full
 }
 /** Save a recipe, new or over an old one. Returns its id. */
-export function saveRecipe(recipe, id = `my-${uid()}`) {
+export function saveRecipe(recipe, id = `my-${crypto.randomUUID().slice(0, 13)}`) {
   mine.set(id, recipe);
   register(id, recipe);
   return { id, kept: keep() };
