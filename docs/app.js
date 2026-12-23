@@ -1,14 +1,14 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=10";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=10";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=10";
-import { ICONS } from "./icons.js?v=10";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=10";
-import { buildEdit } from "./auto.js?v=10";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=10";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=10";
+} from "./core.js?v=11";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=11";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=11";
+import { ICONS } from "./icons.js?v=11";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=11";
+import { buildEdit } from "./auto.js?v=11";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=11";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=11";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -18,8 +18,9 @@ const phone = matchMedia("(max-width: 760px)");
 const pictures = new Map(); // id -> image for app screens (never changes with undo)
 const isWord = (g) => !g.icon && !g.tpl && !g.sound;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=10";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=10";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=11";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=11";
+import { shared, offered, loadLibrary } from "./library.js?v=11";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -159,7 +160,7 @@ function paint(video, t) {
   const W = view.width, H = view.height;
   drawFrame(ctx, video, zoomAt(captions, t, P.zoom));
   const tr = transitionAt(t);
-  if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor, mine.get(tr.type) || gone.get(tr.type));
+  if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor, mine.get(tr.type) || shared.get(tr.type) || gone.get(tr.type));
 
   const { cap, capBehind, scene, shown } = onScreen(t);
   const draw = (g) => (g.icon ? drawCard : drawBigWord)(ctx, g, t, W, H);
@@ -1559,7 +1560,7 @@ function renderLooks() {
   $("styles").replaceChildren();
   $("transitions").replaceChildren();
   $("templates").replaceChildren();
-  for (const [name, st] of Object.entries(STYLES)) {
+  for (const [name, st] of offered(STYLES)) {
     if (gone.has(name)) continue;
     const b = el("button", name), label = el("span", "", st.upper || st.keyUpper ? st.label.toUpperCase() : st.label);
     b.dataset.style = name;
@@ -1569,14 +1570,14 @@ function renderLooks() {
     b.onclick = () => useStyle(name);
     $("styles").append(b);
   }
-  for (const [k, label] of Object.entries({ "": "None", ...TRANSITIONS })) {
+  for (const [k, label] of [["", "None"], ...offered(TRANSITIONS)]) {
     if (gone.has(k)) continue;
     const b = el("button", "", label);
     b.onclick = () => { if (!busy) setAllTransitions(() => k); };
     $("transitions").append(b);
   }
   $("groups").replaceChildren();
-  const groups = ["All", ...new Set(Object.entries(TEMPLATES).filter(([k]) => !gone.has(k)).map(([, t]) => t.group))];
+  const groups = ["All", ...new Set(offered(TEMPLATES).filter(([k]) => !gone.has(k)).map(([, t]) => t.group))];
   for (const name of groups) {
     const b = el("button", name === "All" ? "on" : "", name);
     b.onclick = () => {
@@ -1585,7 +1586,7 @@ function renderLooks() {
     };
     $("groups").append(b);
   }
-  for (const [k, tpl] of Object.entries(TEMPLATES)) {
+  for (const [k, tpl] of offered(TEMPLATES)) {
     if (gone.has(k)) continue;
     const b = el("button"), c = el("canvas");
     c.width = c.height = 260;
@@ -1595,10 +1596,15 @@ function renderLooks() {
     b.onpointerenter = (e) => { if (e.pointerType === "mouse") playTemplate(b); };
     $("templates").append(b);
   }
-  const added = [...mine.values()].flatMap(recipeFonts);
+  const added = [...mine.values(), ...shared.values()].flatMap(recipeFonts);
   loadFonts("Aa₹", ["inter", ...added]).then(() => [...$("templates").children].forEach((b) => drawTemplate(b)));
 }
 renderLooks();
+loadLibrary().then(() => {
+  if (!P.clips.length && !undoStack.length) Object.assign(P, styleDefaults(P.style)); // nothing chosen yet: begin with the library's settings
+  renderLooks();
+  renderControls();
+}).catch((err) => console.warn(err));
 renderSounds();
 loadSounds();
 for (const [k, f] of Object.entries(FONTS)) $("font").append(new Option(f.label, k));

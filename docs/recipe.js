@@ -1,10 +1,10 @@
 // Looks that a person adds by pasting code: caption styles, motion scenes and transitions.
 // The code is a list of settings (JSON). It is read and checked here and never run as a program.
-import { STYLES, uid } from "./core.js?v=10";
-import { FONTS } from "./draw.js?v=10";
-import { ICONS } from "./icons.js?v=10";
-import { TRANSITIONS } from "./transitions.js?v=10";
-import { TEMPLATES, BACKS } from "./scenes.js?v=10";
+import { STYLES, uid } from "./core.js?v=11";
+import { FONTS } from "./draw.js?v=11";
+import { ICONS } from "./icons.js?v=11";
+import { TRANSITIONS } from "./transitions.js?v=11";
+import { TEMPLATES, BACKS } from "./scenes.js?v=11";
 
 // ---------- what may be in a recipe ----------
 // Each rule takes (value, path, problems) and gives back a safe value. A wrong value is reported and left out.
@@ -142,12 +142,12 @@ const SHELF = "my-looks";
 export const mine = new Map(); // id -> recipe
 
 /** Make a recipe usable everywhere a built-in look is. */
-function register(id, r) {
+export function register(id, r, group = "Mine") {
   if (r.kind === "transition") TRANSITIONS[id] = r.name;
   else if (r.kind === "scene") {
     const fields = [...(r.items.some((o) => o.type === "text") ? ["texts"] : []), ...(r.items.some((o) => o.type === "image") ? ["image"] : [])];
     TEMPLATES[id] = {
-      label: r.name, group: "Mine", fields, captions: r.captions, recipe: r, look: { bg: r.bg, bg2: r.bg2 || null, color: r.color, back: r.back },
+      label: r.name, group, fields, captions: r.captions, recipe: r, look: { bg: r.bg, bg2: r.bg2 || null, color: r.color, back: r.back },
       start: { y: 0.5, texts: r.items.filter((o) => o.type === "text").map((o) => o.text) },
     };
   } else {
