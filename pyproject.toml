@@ -4,18 +4,28 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-video-editor"
-version = "0.1.0"
-description = "Local, Claude-connected video editing (MCP): cut pauses and add word-by-word captions"
+version = "0.2.0"
+description = "Local, Claude-connected video editor: Claude watches a video and makes the whole edit"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-  "mcp>=1.2",
+  "mcp>=1.10",
   "faster-whisper>=1.0",
+  "av>=12",
+  "numpy",
+  "pillow>=10.1",
 ]
 
 [project.scripts]
 ai-video-editor = "ai_video_editor.cli:main"
 ai-video-editor-mcp = "ai_video_editor.server:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+packages = ["ai_video_editor", "ai_video_editor.web"]
+
+[tool.setuptools.package-dir]
+ai_video_editor = "src/ai_video_editor"
+"ai_video_editor.web" = "docs"
+
+[tool.setuptools.package-data]
+"ai_video_editor.web" = ["*.html", "*.js", "*.css"]

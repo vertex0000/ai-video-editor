@@ -196,7 +196,7 @@ export function timelineWords(clips, wordsByMedia) {
       if (mid < c.s || mid >= c.e) return;
       const start = Math.max(w.start, c.s) - c.s + offset;
       const end = Math.min(w.end, c.e) - c.s + offset;
-      out.push({ word: w.word, start, end: Math.max(end, start + 0.05), mediaId: c.mediaId, index });
+      out.push({ word: w.word, start, end: Math.max(end, start + 0.05), mediaId: c.mediaId, index, ...(w.key && { key: true }) });
     });
     offset += c.e - c.s;
   }
@@ -236,8 +236,10 @@ export function isStrong(word) {
   return text.length >= 4 && !SMALL_WORDS.has(text.toLowerCase().replace(/['’]/g, ""));
 }
 
-/** Index of the word that carries the phrase: the longest one that isn't filler, or -1 if all are. */
+/** Index of the word that carries the phrase: the one Claude marked, else the longest that isn't filler, or -1. */
 export function strongest(words) {
+  const marked = words.findIndex((w) => w.key);
+  if (marked >= 0) return marked;
   let best = -1, len = 0;
   words.forEach((w, i) => {
     const text = bare(w.word);

@@ -6,8 +6,9 @@ import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, perso
 import { TRANSITIONS, drawTransition } from "./transitions.js?v=8";
 import { ICONS } from "./icons.js?v=8";
 import { THEMES, TEMPLATES, drawScene } from "./scenes.js?v=8";
-import { planAuto, planScenes, topicOf, THEME_OF, pace } from "./auto.js?v=8";
-import { audio, whoosh, findScenes, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=8";
+import { buildEdit } from "./auto.js?v=8";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=8";
+import { audio, whoosh, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=8";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -26,6 +27,7 @@ function styleDefaults(name) {
 const media = new Map(); // id -> loaded video (never changes with undo)
 let P = { // everything undo can bring back
   clips: [], graphics: [], words: {},
+  gone: [], // what was deleted from Claude's edit, so that it stays away when Claude changes the edit
   ...styleDefaults("stack"), capSize: 1, capY: 0.72, maxWords: "",
   behind: false, behindY: 0.3, // stack captions behind the person, and how high
   trLen: 0.4, trColor: "#ffffff", trSound: true, // for every transition; its type sits on the clip it brings in
@@ -100,7 +102,6 @@ function startPerson() {
 function sizeView() {
   const first = P.clips[0] && media.get(P.clips[0].mediaId).video;
   view.hidden = !first;
-  $("empty").hidden = !!first;
   if (!first) return;
   const [W, H] = outputSize(first.videoWidth, first.videoHeight, P.aspect);
   if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
@@ -363,9 +364,9 @@ function drawStrips() {
   r.textBaseline = "middle";
   if (total) for (let i = Math.floor(left / scale / every); x(i * every) < left + w; i++) {
     const t = i * every, px = x(t) - left;
-    r.fillStyle = "#a3a5a6";
+    r.fillStyle = "#6d7480";
     r.fillText(every < 1 ? `${t}s` : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`, px + 4, 11);
-    r.fillStyle = "#54585c";
+    r.fillStyle = "#c3c8d0";
     r.fillRect(px, 5, 1, 19);
     for (let k = 1; k < 5; k++) r.fillRect(px + (x(every) * k) / 5, 18, 1, 6);
   }
@@ -381,7 +382,7 @@ function drawStrips() {
     film.beginPath();
     film.roundRect(a + 1, 4, Math.max(1, b - a - 3), h - 8, 5);
     film.clip();
-    film.fillStyle = "#46525e";
+    film.fillStyle = "#d3d9e0";
     film.fillRect(a, 0, b - a, h);
     const th = h - 26;
     if (m.thumbs.length) {
@@ -392,7 +393,7 @@ function drawStrips() {
       }
     }
     if (m.peaks) {
-      film.fillStyle = "#c3ced8";
+      film.fillStyle = "#6b7888";
       for (let px = Math.max(a, 0); px < Math.min(b, w); px += 2) {
         const i = Math.floor((c.s + (px - a) / scale) * PEAKS_PER_SEC);
         const last = Math.max(i + 1, Math.floor((c.s + (px + 2 - a) / scale) * PEAKS_PER_SEC));
@@ -673,7 +674,10 @@ function removeSelected() {
   selected = null;
   change(() => {
     if (type === "clip") setClips(P.clips.filter((c) => c !== s));
-    else if (type === "graphic") P.graphics = P.graphics.filter((g) => g !== s);
+    else if (type === "graphic") {
+      P.graphics = P.graphics.filter((g) => g !== s);
+      if (s.from) P.gone = [...P.gone, s.from];
+    }
     else setClips(cutRange(P.clips, s.words[0].start, s.words.at(-1).end));
   });
 }
@@ -859,114 +863,186 @@ function setAllTransitions(pick) {
   if (pick(1)) preview(clipStart(P.clips, 1));
 }
 
-// ---------- auto edit ----------
-async function autoEdit() {
-  const before = JSON.stringify(P), depth = undoStack.length, use = (id) => $(id).checked;
-  if (use("autoCaptions") || use("autoWords") || use("autoCards") || use("autoScenes")) if (!words.length) await makeCaptions();
-  const found = [];
-  const length = total;
-  if (use("autoPauses")) {
-    await cutPauses();
-    if (length - total > 0.05) found.push(`${(length - total).toFixed(1)} s of pauses cut`);
+// ---------- chat ----------
+function addMessage(text, mine = false) {
+  const b = el("p", mine ? "bubble mine" : "bubble", text);
+  $("talk").append(b);
+  b.scrollIntoView({ block: "nearest" });
+}
+function greet() {
+  $("talk").replaceChildren();
+  if (canAskClaude) {
+    addMessage("Hi! Give me a video and I'll edit all of it.");
+    addMessage("I listen to what is said and look at the picture, then I add:\n1. Captions in a style that fits\n2. Cuts and transitions\n3. Motion scenes, and icons for what is said");
+    addMessage("Tell me what you'd like, or just add the video. I get still pictures from it and the words said in it; the file stays on this computer.");
+  } else if (isLocal) {
+    addMessage("Hi! To have a video edited, ask in the Claude app: \"Edit C:\\Videos\\clip.mp4\". It opens here, ready to change.");
+    addMessage("You can also add a video here and edit it yourself.");
+  } else {
+    addMessage("Hi! Add a video and make it yours:\n1. Captions, word by word\n2. Cuts and transitions\n3. Motion scenes and icon cards");
+    addMessage("Your video stays on this device.");
+    addMessage("Want Claude to watch the video and make the whole edit? That works in the desktop version.");
   }
+}
 
-  // look for places where the picture itself changes
-  const scenes = new Set();
-  if (use("autoTransitions")) for (const m of usedMedia()) {
-    say(`Looking for scene changes in ${m.name}`, { value: null });
-    const times = await findScenes(m);
-    if (!times.length) continue;
-    change(() => setClips(splitAtSource(P.clips, m.id, times)));
-    for (const c of P.clips) if (c.mediaId === m.id && times.some((t) => Math.abs(t - c.s) < 0.2)) scenes.add(c.id);
+// ---------- Claude's edit (see claude.js) ----------
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const made = new Map(); // media id -> { id, plan }: the last edit Claude made for each video
+
+/**
+ * Put edits made by Claude on the timeline, one after the other. edits: [{ m, id, plan, words }]. One undo takes it all back.
+ * When Claude changes an edit it made before, whatever it left the same keeps the changes made by hand.
+ */
+async function applyEdits(edits) {
+  const before = JSON.stringify(P), depth = undoStack.length;
+  const last = edits.length === 1 && usedMedia().length === 1 && made.get(edits[0].m.id)?.plan;
+  const kept = (...keys) => last && keys.every((k) => same(last[k], edits[0].plan[k]));
+  const keepWords = kept("fixes", "key"), keepClips = kept("cuts", "transitions");
+  const look = { ...edits[0].plan.look, maxWords: String(edits[0].plan.look.maxWords || "") };
+  const built = edits.map(({ m, plan, words: heard }) => ({ m, heard, ...buildEdit(plan, heard, m.id, m.duration, keepClips && P.clips) }));
+  let offset = 0;
+  const items = { scenes: [], big: [], icons: [] };
+  for (const e of built) {
+    for (const k of Object.keys(items)) items[k].push(...e[k].map((o) => ({ ...o, start: o.start + offset, end: o.end + offset, auto: true })));
+    offset += clipsLength(e.clips);
   }
+  const all = Object.values(items).flat(), mine = P.graphics.filter((g) => !g.auto && (!g.from || all.some((o) => o.from === g.from)));
+  const wanted = (o) => !P.gone.includes(o.from) && !mine.some((g) => g.from === o.from);
+  change(() => {
+    P.graphics = mine;
+    if (!keepClips) setClips(built.flatMap((e) => e.clips));
+    for (const e of built) {
+      e.m.words = e.heard.map(({ word, start, end }) => ({ word, start, end }));
+      if (!keepWords) P.words[e.m.id] = e.words;
+    }
+    if (!last || last.look.style !== look.style) Object.assign(P, styleDefaults(look.style));
+    for (const [k, v] of Object.entries(look)) if (!last || !same(last.look[k], edits[0].plan.look[k])) P[k] = v;
+    P.showCaptions = P.showGraphics = true;
+  });
 
-  // is somebody in the picture, and how bright is it?
-  let person = false, y = 0.3;
-  if (use("autoWords") || use("autoScenes")) {
+  // words behind the speaker sit at head height, looked up in the video where Claude gave no height
+  let y = P.behindY;
+  if (P.behind || [...items.big, ...items.scenes].some((g) => g.behind)) {
     try {
       await needPerson();
-      await show(Math.min(1, total / 2));
-      const top = headTop(cleanFrame());
-      person = top !== null;
-      if (person) y = wordHeight(top);
-    } catch { found.push("couldn't load the AI that finds you, so nothing goes behind you"); }
+      for (const g of [...items.big, ...items.scenes, { start: total / 2, behind: P.behind }].filter((o) => o.behind && o.y == null)) {
+        await show(Math.min(g.start + 0.3, total - 0.05));
+        const top = headTop(cleanFrame());
+        if (top !== null) g.y = y = wordHeight(top);
+      }
+    } catch (err) { console.error(err); }
   }
-
-  say("Choosing the edit", { value: null });
-  const speed = pace(words), energetic = $("autoEnergy").value ? $("autoEnergy").value === "high" : speed >= 2.8;
-  const loudness = (a, b) => {
-    let sum = 0, n = 0;
-    for (let t = a; t < b; t += 0.05) {
-      const at = locate(P.clips, t), peaks = media.get(at.clip.mediaId).peaks;
-      if (peaks) { sum += peaks[Math.floor(at.src * PEAKS_PER_SEC)] || 0; n++; }
-    }
-    return n ? sum / n : 0;
-  };
-  const plan = planAuto({ clips: P.clips, words, loudness, scenes, person, energetic });
-  const topic = topicOf(words), theme = THEME_OF[topic] || sceneTheme;
-  const motion = use("autoScenes") ? planScenes({ words, total, loudness, energetic, person }) : [];
-  const clear = (o) => !motion.some((m) => o.start < m.end && o.end > m.start); // a scene has the screen to itself
-  const cards = use("autoCards") ? plan.cards.filter(clear) : [], big = use("autoWords") ? plan.big.filter(clear) : [];
+  const color = P.highlight;
   change(() => {
-    P.showCaptions = use("autoCaptions");
-    P.zoom = energetic ? 1.08 : 1;
-    if (use("autoTransitions")) P.clips = P.clips.map((c) => ({ ...c, tr: plan.transitions[c.id] || "" }));
+    if (P.behind) P.behindY = y;
     P.graphics = [
-      ...P.graphics.filter((g) => !g.auto),
-      ...big.map((o) => makeWord(y, { ...o, auto: true })),
-      ...cards.map((o) => makeCard({ ...o, auto: true })),
-      ...motion.map(({ score, at, ...o }) => makeScene({ ...o, theme, auto: true })),
+      ...P.graphics,
+      ...items.big.filter(wanted).map(({ y: at = y, ...o }) => makeWord(at, { color: "#ffffff", echo: false, ...o })),
+      ...items.icons.filter(wanted).map((o) => makeCard({ color, ...o })),
+      ...items.scenes.filter(wanted).map((o) => makeScene(o)),
     ].sort((a, b) => a.start - b.start);
-    P.showGraphics = true;
   });
-  undoStack.length = Math.min(depth, undoStack.length); // one undo takes back the whole auto edit
+  undoStack.length = Math.min(depth, undoStack.length);
   undoStack.push(before);
+  for (const { m, id, plan } of edits) made.set(m.id, { id, plan });
   setScale(fitScale());
   show(0);
-  const count = (n, one, many = `${one}s`) => { if (n) found.push(`${n} ${n === 1 ? one : many}`); };
-  if (use("autoCaptions")) count(captions.length, "caption");
-  if (use("autoTransitions")) { count(scenes.size, "scene change"); count(Object.keys(plan.transitions).length, "transition"); }
-  count(motion.length, "motion scene");
-  count(big.length, "big word");
-  count(cards.length, "icon card");
-  const feel = speed ? ` ${energetic ? "Fast, energetic" : "Calm"} edit.` : "";
-  const about = topic ? ` It sounds like it is about ${{ money: "business and money", tech: "tech and learning", social: "social media", life: "everyday life" }[topic]}.` : "";
-  return `Auto edit done: ${found.join(", ") || "nothing needed changing"}.${feel}${about} Press play, then change anything you like.`;
+
+  const found = [], count = (n, one) => { if (n) found.push(`${n} ${n === 1 ? one : `${one}s`}`); };
+  count(captions.length, "caption");
+  count(P.clips.filter((c) => c.tr).length, "transition");
+  count(items.scenes.length, "motion scene");
+  count(items.big.length, "big word");
+  count(items.icons.length, "icon");
+  addMessage(edits.map((e) => e.plan.about).join("\n\n"));
+  if (!last) addMessage(`On the timeline now: ${found.join(", ")}. Press play. Tap anything to change it${canAskClaude ? ", or tell me what to change" : ""}.`);
+}
+
+/** Let Claude edit every video on the timeline, or change the edits it made. */
+async function claudeEdit(wish = "") {
+  if (!canAskClaude) { openTab("auto"); return; }
+  const list = usedMedia(), again = wish && list.every((m) => made.has(m.id));
+  const status = (text) => say(text, { value: null }), edits = [];
+  for (const m of list) {
+    const id = again ? await changeEdit(made.get(m.id).id, wish, status)
+      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: wish || asked.join("\n") }, status);
+    edits.push({ m, id, ...(await getEdit(id)) });
+  }
+  if (!again) made.clear();
+  await applyEdits(edits);
+}
+
+let canAskClaude = false;
+const asked = []; // what was typed before there was a video
+function send() {
+  const text = $("wish").value.trim();
+  if (!text || busy) return;
+  $("wish").value = "";
+  sizeWish();
+  addMessage(text, true);
+  if (P.clips.length) return task(() => claudeEdit(text));
+  asked.push(text);
+  addMessage("Got it. Now add the video.");
+}
+function sizeWish() {
+  $("wish").style.height = "auto";
+  $("wish").style.height = `${Math.min(140, $("wish").scrollHeight)}px`;
+}
+
+async function startLocal() {
+  const id = new URLSearchParams(location.search).get("edit");
+  $("promo").hidden = true;
+  canAskClaude = (await hello()).claude;
+  $("autoLocal").hidden = !canAskClaude;
+  $("autoWeb").hidden = canAskClaude;
+  $("autoWhy").textContent = "Ask in the Claude app to edit a video, and it opens here. To let Claude edit videos you add on this page, and answer in this chat, install Claude Code as well.";
+  greet();
+  renderControls();
+  if (!id) return;
+  $("talk").replaceChildren();
+  await task(async () => {
+    say("Opening Claude's edit", { value: null });
+    const { edit, file } = await openEdit(id);
+    await applyEdits([{ m: await addVideo(file), id, ...edit }]);
+  });
 }
 
 // ---------- library ----------
 async function addFiles(files) {
   const videos = [...files].filter((f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));
   if (!videos.length) return;
+  const fresh = !P.clips.length;
   await task(async () => {
-    for (const f of videos) {
-      say(`Opening ${f.name}`, { value: null });
-      const m = await loadMedia(f, $("sources"), () => { queueStrips(); renderMedia(); });
-      media.set(m.id, m);
-      const first = !P.clips.length;
-      change(() => setClips([...P.clips, { id: uid(), mediaId: m.id, s: 0, e: m.duration }]));
-      if (first) { // undo should not go back to an empty project
-        undoStack = [];
-        renderControls();
-      }
-    }
-    setScale(fitScale());
-    renderMedia();
+    for (const f of videos) await addVideo(f);
+    return fresh && canAskClaude && $("autoStart").checked ? claudeEdit() : "";
   });
+}
+async function addVideo(file) {
+  say(`Opening ${file.name}`, { value: null });
+  const m = await loadMedia(file, $("sources"), () => { queueStrips(); renderMedia(); });
+  media.set(m.id, m);
+  const first = !P.clips.length;
+  change(() => setClips([...P.clips, { id: uid(), mediaId: m.id, s: 0, e: m.duration }]));
+  if (first) { // undo should not go back to an empty project
+    undoStack = [];
+    renderControls();
+  }
+  setScale(fitScale());
+  renderMedia();
+  return m;
 }
 function renderMedia() {
   $("media").replaceChildren(...[...media.values()].map((m) => {
     const b = el("button"), thumb = el("span", "thumb");
     if (m.poster) thumb.append(m.poster);
-    thumb.append(el("em", "", clock(m.duration)));
-    b.append(thumb, el("span", "name", m.name));
+    b.append(thumb, el("span", "name", m.name), el("small", "", clock(m.duration)));
     b.title = "Add to the end of the timeline";
     b.onclick = () => { if (!busy) change(() => setClips([...P.clips, { id: uid(), mediaId: m.id, s: 0, e: m.duration }])); };
     return b;
   }));
   $("libraryHint").textContent = media.size
-    ? "Tap a video to add it to the end of the timeline again. Nothing is uploaded."
-    : "Your videos stay on this device. Nothing is uploaded.";
+    ? "Tap a video to add it to the end of the timeline again."
+    : "Videos you add show up here. They stay on this device.";
 }
 
 // ---------- export ----------
@@ -1092,7 +1168,15 @@ function renderControls() {
   $("undoBtn").disabled = busy || !undoStack.length;
   $("redoBtn").disabled = busy || !redoStack.length;
   $("deleteBtn").disabled = busy || !selected;
-  $("projectName").textContent = none ? "" : media.get(P.clips[0].mediaId).name;
+  document.body.classList.toggle("home", none);
+  $("empty").hidden = !none && canAskClaude;
+  $("ask").hidden = !canAskClaude;
+  $("quick").hidden = none || canAskClaude;
+  $("sendBtn").disabled = busy;
+  $("wish").placeholder = made.size && !none ? "Tell Claude what to change" : "Tell Claude what you want";
+  $("facts").hidden = none;
+  const facts = [[clock(total), "long"], [P.clips.length, P.clips.length === 1 ? "clip" : "clips"], [captions.length, captions.length === 1 ? "caption" : "captions"], [P.graphics.length, P.graphics.length === 1 ? "graphic" : "graphics"]];
+  $("facts").replaceChildren(...facts.map(([n, name]) => { const f = el("span", "", ` ${name}`); f.prepend(el("b", "", n)); return f; }));
   for (const [id, key] of BOUND) $(id)[$(id).type === "checkbox" ? "checked" : "value"] = P[key];
   [...$("styles").children].forEach((b) => b.classList.toggle("on", b.dataset.style === P.style));
   $("behind").checked = P.behind;
@@ -1157,7 +1241,10 @@ $("minSilence").oninput = $("padding").oninput = sliders;
 $("file").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
 $("captionBtn").onclick = $("quickCaptions").onclick = () => task(makeCaptions);
 $("cutBtn").onclick = $("quickCut").onclick = () => task(cutPauses);
-$("autoBtn").onclick = $("quickAuto").onclick = () => task(autoEdit);
+$("autoBtn").onclick = () => task(() => { made.clear(); return claudeEdit(); });
+$("composer").onsubmit = (e) => { e.preventDefault(); send(); };
+$("wish").oninput = sizeWish;
+$("wish").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
 $("wordFillBtn").onclick = $("quickWord").onclick = () => task(() => bigWords(true));
 $("wordAddBtn").onclick = () => task(() => bigWords(false));
 $("wordColor").oninput = (e) => { if (P.graphics.length) change(() => P.graphics.forEach((g) => { if (isWord(g)) g.color = e.target.value; }), "wordColor"); };
@@ -1250,5 +1337,8 @@ for (const type of ["dragover", "dragleave", "drop"]) addEventListener(type, (e)
 addEventListener("beforeunload", (e) => { if (undoStack.length) e.preventDefault(); });
 
 sliders();
+renderMedia();
 openTab("library");
+greet();
 refresh();
+if (isLocal) startLocal().catch((err) => say(err.message, { bad: true }));

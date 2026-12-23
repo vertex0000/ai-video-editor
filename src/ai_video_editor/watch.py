@@ -1,0 +1,154 @@
+"""Lets Claude hear and see a video: a numbered transcript, how loud it is, and sheets of still pictures."""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+
+import av
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from .transcribe import transcribe
+
+RATE = 16000
+MAX_PICTURES = 40
+MAX_BYTES = 600_000  # all sheets together; Claude Desktop refuses answers over 1 MB
+
+
+def _sound(path: str) -> np.ndarray:
+    """The sound as one row of samples between -1 and 1. Empty if there is none."""
+    with av.open(path) as f:
+        if not f.streams.audio:
+            return np.zeros(0, np.float32)
+        to_mono = av.AudioResampler(format="s16", layout="mono", rate=RATE)
+        parts = [out.to_ndarray()[0] for frame in f.decode(audio=0) for out in to_mono.resample(frame)]
+    return np.concatenate(parts).astype(np.float32) / 32768 if parts else np.zeros(0, np.float32)
+
+
+def _tiny(img: Image.Image) -> np.ndarray:
+    return np.asarray(img.resize((16, 9)), np.float32)
+
+
+def _upright(frame) -> Image.Image:
+    """Phones store upright videos sideways with a note to turn them."""
+    img = frame.to_image()
+    turn = round(getattr(frame, "rotation", 0) or 0) % 360
+    return img.rotate(turn, expand=True) if turn else img
+
+
+def _pictures(path: str) -> tuple[list[tuple[float, Image.Image]], list[float], float]:
+    """Evenly spaced pictures plus one after each change of shot. Returns (pictures, shot changes, length)."""
+    shots, seen, before = [], [], None
+    with av.open(path) as f:
+        stream = f.streams.video[0]
+        stream.thread_type = "AUTO"
+        length = float(f.duration or 0) / av.time_base
+        every = max(0.5, length / MAX_PICTURES)
+        first = next_look = next_keep = None
+        for frame in f.decode(stream):
+            if frame.time is None:
+                continue
+            first = frame.time if first is None else first
+            t = frame.time - first
+            length = max(length, t)
+            if next_look is not None and t < next_look:
+                continue
+            next_look = t + 0.12  # often enough to notice a new shot
+            img = _upright(frame)
+            small = _tiny(img)
+            jump = before is not None and float(np.abs(small - before).mean()) / 255 > 0.14
+            before = small
+            if jump and (not shots or t - shots[-1] > 0.5):
+                shots.append(round(t, 2))
+            if next_keep is None or t >= next_keep or jump:
+                img.thumbnail((500, 533))
+                seen.append((t, img, jump))
+                next_keep = t + every
+    if len(seen) > MAX_PICTURES:  # many shots: keep an even spread
+        seen = [seen[round(i * (len(seen) - 1) / (MAX_PICTURES - 1))] for i in range(MAX_PICTURES)]
+    return [(t, img) for t, img, _ in seen], shots, length
+
+
+def _sheets(pictures: list[tuple[float, Image.Image]]) -> list[bytes]:
+    """Several pictures per sheet, each marked with its time."""
+    w, h = pictures[0][1].size
+    cols, rows = (5, 2) if h > w else (3, 4)
+    font = ImageFont.load_default(26)
+    sheets = []
+    for i in range(0, len(pictures), cols * rows):
+        part = pictures[i:i + cols * rows]
+        sheet = Image.new("RGB", (cols * w, -(-len(part) // cols) * h))
+        draw = ImageDraw.Draw(sheet)
+        for n, (t, img) in enumerate(part):
+            x, y = n % cols * w, n // cols * h
+            sheet.paste(img, (x, y))
+            label = f"{t:.1f}s"
+            draw.rectangle((x, y, x + draw.textlength(label, font) + 12, y + 34), fill="black")
+            draw.text((x + 6, y + 2), label, "yellow", font)
+        sheets.append(sheet)
+    for quality in (75, 60, 45, 30):
+        out = []
+        for sheet in sheets:
+            data = io.BytesIO()
+            sheet.save(data, "JPEG", quality=quality)
+            out.append(data.getvalue())
+        if sum(map(len, out)) <= MAX_BYTES:
+            break
+    return out
+
+
+def _phrases(words: list[dict]) -> list[tuple[int, int]]:
+    out, first = [], 0
+    for i, w in enumerate(words):
+        last = i == len(words) - 1
+        if last or i - first >= 11 or w["word"][-1:] in ".?!।" or words[i + 1]["start"] - w["end"] > 0.5:
+            out.append((first, i))
+            first = i + 1
+    return out
+
+
+def _brief(name: str, words: list[dict], sound: np.ndarray, shots: list[float], length: float, size: tuple[int, int], language: str) -> str:
+    def level(a: float, b: float) -> float:
+        part = sound[int(a * RATE):int(b * RATE)]
+        return float(np.sqrt((part ** 2).mean())) if len(part) else 0.0
+
+    phrases = _phrases(words)
+    levels = [level(words[a]["start"], words[b]["end"]) for a, b in phrases]
+    usual = float(np.median(levels)) if levels else 0.0
+    lines = [
+        f"VIDEO: {name}, {length:.2f} s, {'upright' if size[1] > size[0] else 'wide'} ({size[0]}x{size[1]} pictures), language heard: {language}",
+        f"NEW SHOTS START AT: {', '.join(f'{t}' for t in shots) or 'none, it is one shot'}",
+        "",
+        "WORDS (position.word; the speech AI can mishear, above all names, numbers and Hindi):" if words else "WORDS: none heard",
+    ]
+    end = 0.0
+    for (a, b), loud in zip(phrases, levels):
+        gap = words[a]["start"] - end
+        if gap > 0.4:
+            lines.append(f"   ({gap:.1f} s without words, {end:.2f} to {words[a]['start']:.2f})")
+        mark = " LOUD" if usual and loud > usual * 1.35 else " quiet" if loud < usual * 0.6 else ""
+        lines.append(f"[{words[a]['start']:.2f}-{words[b]['end']:.2f}{mark}] " + " ".join(f"{i}.{words[i]['word']}" for i in range(a, b + 1)))
+        end = words[b]["end"]
+    if words and length - end > 0.4:
+        lines.append(f"   ({length - end:.1f} s without words, {end:.2f} to {length:.2f})")
+    return "\n".join(lines)
+
+
+def watch(path: str, model_size: str = "small", language: str | None = None, transcript_json: str | None = None, on_status=lambda text: None) -> dict:
+    """Returns { words, length, brief (text for Claude), sheets (JPEG bytes) }."""
+    on_status("Looking at the picture")
+    pictures, shots, length = _pictures(path)
+    if not pictures:
+        raise ValueError("This file has no picture in it.")
+    sound = _sound(path)
+    heard = {"words": [], "language": "no speech"}
+    if transcript_json:
+        heard = json.loads(Path(transcript_json).read_text(encoding="utf-8"))
+    elif len(sound):
+        on_status("Listening to what is said. The first time, the speech AI downloads (about 500 MB)")
+        heard = transcribe(path, model_size=model_size, language=language, save_json=False)
+    words = [{"word": w["word"], "start": w["start"], "end": min(w["end"], length)} for w in heard["words"] if w["start"] < length]
+    brief = _brief(Path(path).name, words, sound, shots, length, pictures[0][1].size, heard.get("language", "unknown"))
+    return {"words": words, "length": length, "brief": brief, "sheets": _sheets(pictures)}

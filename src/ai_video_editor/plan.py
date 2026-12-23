@@ -1,0 +1,294 @@
+"""The edit plan: what Claude may ask for, and the check that catches mistakes before the editor opens it."""
+
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+from pathlib import Path
+
+WEB = Path(__file__).parent / "web"  # the editor's page, see pyproject.toml
+if not WEB.is_dir():  # running from the source folder
+    WEB = Path(__file__).parents[2] / "docs"
+
+STYLES = {
+    "stack": "one big coloured key word, small words around it", "tall": "the same with a very tall white key word",
+    "strike": "the key word is struck through", "steel": "grey metal capitals", "neon": "glowing key words in a running line",
+    "duo": "two slanted lines in capitals, white then coloured", "curve": "serif text on a curve", "count": "a number large beside its words",
+    "punch": "big capitals, zooms and whooshes", "bigword": "soft captions with small zooms", "clean": "plain, spoken word coloured",
+    "bold": "big capitals, spoken word coloured", "minimal": "one white word at a time", "boxed": "on a dark box, for busy pictures",
+}
+FONTS = ["inter", "montserrat", "poppins", "anton", "bebas", "serif", "hand", "exo"]
+TRANSITIONS = ["zoom", "whip", "flash", "fade", "slide", "circle", "glitch"]
+THEMES = ["green", "purple", "blue", "light"]
+TEMPLATES = {  # name: (what it shows, the texts it needs, the texts it can have)
+    "kinetic": ("a strong short line in big moving text; \\n between lines, the last one is coloured", ["text"], []),
+    "search": ("an AI search bar typing a question that is asked", ["text"], ["sub"]),
+    "stat": ("one number counting up; sub says what it is", ["text", "sub"], []),
+    "chart": ("numbers compared; values like \"20, 80\", graph \"bars\" or \"line\", text is the title", ["text", "values"], ["graph"]),
+    "orbit": ("a middle icon with up to 6 icons around it, for several things named together", ["icon", "icons"], ["text"]),
+    "checklist": ("steps or points being ticked off; lines has one per line", ["text", "lines"], []),
+    "nodes": ("boxes joined to a middle box (text), for parts of one thing; lines has one box per line", ["text", "lines"], []),
+    "price": ("a price (text), what it is for (sub), what is in it (lines)", ["text", "sub", "lines"], []),
+    "phone": ("a chat on a phone; only for a conversation the speaker retells. text is the other person, a line starting with > is the reply", ["text", "lines"], ["sub"]),
+}
+
+
+@lru_cache(maxsize=1)
+def icons() -> list[str]:
+    return re.findall(r'^  "([\w-]+)":', (WEB / "icons.js").read_text(encoding="utf-8"), re.M)
+
+
+def guide() -> str:
+    """How to write a plan. Goes to Claude together with the video's words and pictures."""
+    return f"""You are the editor of this video. First understand it: who is in it, what they say and mean, what happens in the picture, what the mood is, where it gets interesting. Then make the whole edit as one JSON plan.
+
+Times are seconds in the original video. Anything with a length can say "words": [first, last] (positions in the transcript) or "start" and "end".
+
+{{
+  "about": "2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video's.",
+  "look": {{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capY": 0.1-0.92 height of the captions (0 is the top), "capSize": 0.6-1.5, "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb"}},
+  "fixes": [{{"words": [3, 5], "text": "what was really said"}}],
+  "key": [positions of the words that carry the meaning, about one per caption],
+  "cuts": [{{"start": 4.1, "end": 5.0, "why": "pause"}}],
+  "transitions": [{{"at": 12.4, "type": one of TRANSITIONS}}],
+  "scenes": [{{"tpl": one of TEMPLATES, "words": [20, 27], "theme": one of THEMES, ...its texts}}],
+  "big_words": [{{"text": "FREEDOM", "words": [30, 33], "behind": true}}],
+  "icons": [{{"word": 14, "icon": "banknote", "text": "Money", "x": 0.2, "y": 0.25}}]
+}}
+
+Only "about" and "look" with a "style" are required, but a good edit uses what the video calls for.
+
+STYLES: {"; ".join(f"{k} ({v})" for k, v in STYLES.items())}
+FONTS: {", ".join(FONTS)} (leave out to keep the style's own)
+TRANSITIONS: {", ".join(TRANSITIONS)}
+THEMES: {", ".join(THEMES)}
+TEMPLATES:
+{chr(10).join(f"- {k}: {what}. Needs {', '.join(need)}{'; can have ' + ', '.join(can) if can else ''}" for k, (what, need, can) in TEMPLATES.items())}
+ICONS: {", ".join(icons())}
+
+What makes it good:
+- Read the pictures. Keep captions, icons and big words off faces and off text that is already in the video. x and y of an icon are its middle, 0 to 1 from the left and the top.
+- Captions show the words by themselves; do not write them again. Use "fixes" for misheard words, names, spelling and full stops (a full stop also ends a caption). Keep the speaker's language and meaning.
+- Cut long pauses, false starts and repeats. Leave about 0.1 s around words, and never cut into a word you keep. Leave pauses that carry feeling or show something.
+- Transitions belong where the subject, place or shot changes, not on every cut. Use one or two kinds.
+- "icons": when a word names something that can be pictured (money, time, phone, a place, a feeling), show it as that word is said. Choose by meaning in the sentence, not by the word alone. Leave at least a second between them, and none during a scene.
+- "scenes" cover the picture, so use them where the speech explains, counts, lists or asks, and not where the picture itself matters. Usually 1 to 5 seconds, together under 40% of the video, never overlapping. "behind": true keeps the speaker in front of a kinetic scene.
+- "big_words" sit behind a person facing the camera, for the few strongest moments. Give them a "color" that stands out from the background there, and a word the caption is not already showing large.
+- Everything on screen must come from this video. Never make up a number, price, result, quote or chat. Every number has to be among the spoken words; if it was said in words, add "said": "fifty percent" with the exact words.
+- Match the energy: calm speech gets few, soft effects; fast speech can take more.
+- No speech? Then edit to the pictures: cuts, transitions, a few big words or icons about what is seen."""
+
+
+class PlanError(ValueError):
+    """Everything wrong with a plan, written so that Claude can put it right."""
+
+
+def _digits(text: str) -> list[str]:
+    return [n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)]
+
+
+def check(plan: dict, words: list[dict], length: float) -> dict:
+    """The plan with every time worked out in seconds. Raises PlanError with all mistakes at once."""
+    wrong: list[str] = []
+    if not isinstance(plan, dict):
+        raise PlanError("The plan must be a JSON object.")
+    spoken = " ".join([w["word"] for w in words] + [str(f.get("text", "")) for f in plan.get("fixes") or [] if isinstance(f, dict)]).lower()
+    said_numbers = set(_digits(spoken))
+
+    def num(o: dict, k: str, lo: float, hi: float, where: str):
+        v = o.get(k)
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            wrong.append(f"{where}: {k} must be a number")
+            return None
+        return min(hi, max(lo, v))
+
+    def one_of(v, names, where: str) -> bool:
+        if v in names if isinstance(v, str) else False:
+            return True
+        wrong.append(f"{where}: {v!r} is not one of {', '.join(names) if len(names) < 30 else 'the ICONS listed'}")
+        return False
+
+    def position(v, where: str) -> bool:
+        if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < len(words):
+            return True
+        wrong.append(f"{where}: {v!r} is not a word position (0 to {len(words) - 1})")
+        return False
+
+    def span(o: dict, where: str) -> tuple[float, float] | None:
+        if "words" in o:
+            w = o["words"]
+            if not (isinstance(w, list) and len(w) == 2 and all(position(p, where) for p in w) and w[0] <= w[1]):
+                wrong.append(f"{where}: words must be [first, last]")
+                return None
+            return words[w[0]]["start"], min(length, words[w[1]]["end"] + 0.15)
+        a, b = num(o, "start", 0, length, where), num(o, "end", 0, length, where)
+        if a is None or b is None:
+            return None
+        if b - a < 0.05:
+            wrong.append(f"{where}: end must come after start, inside the video ({length:.2f} s)")
+            return None
+        return a, b
+
+    def color(o: dict, k: str, where: str) -> dict:
+        if o.get(k) is None:
+            return {}
+        if isinstance(o[k], str) and re.fullmatch(r"#[0-9a-fA-F]{6}", o[k]):
+            return {k: o[k]}
+        wrong.append(f"{where}: {k} must look like #ff8800")
+        return {}
+
+    def spoken_numbers(o: dict, texts: list[str], where: str) -> None:
+        said = str(o.get("said", "")).lower().strip()
+        if said and said in spoken:
+            return
+        for n in _digits(" ".join(texts)):
+            if n not in said_numbers:
+                wrong.append(f"{where}: the number {n} is not among the spoken words. Take it out, or if it was said in words add \"said\" with those exact words")
+
+    def items(k: str) -> list[tuple[str, dict]]:
+        v = plan.get(k) or []
+        if not isinstance(v, list) or not all(isinstance(o, dict) for o in v):
+            wrong.append(f"{k} must be a list of objects")
+            return []
+        return [(f"{k}[{i}]", o) for i, o in enumerate(v)]
+
+    about = plan.get("about")
+    if not isinstance(about, str) or not about.strip():
+        wrong.append("about: say in 2 or 3 sentences what the video is about")
+
+    given = plan.get("look") if isinstance(plan.get("look"), dict) else {}
+    look: dict = {}
+    if one_of(given.get("style"), list(STYLES), "look.style"):
+        look["style"] = given["style"]
+    for k in ("highlight", "textColor", "trColor"):
+        look |= color(given, k, "look")
+    if given.get("font") is not None and one_of(given["font"], FONTS, "look.font"):
+        look["font"] = given["font"]
+    for k, lo, hi in (("capY", 0.1, 0.92), ("capSize", 0.6, 1.5), ("zoom", 1, 1.2), ("trLen", 0.15, 1), ("maxWords", 1, 6)):
+        if given.get(k) is not None and (v := num(given, k, lo, hi, "look")) is not None:
+            look[k] = round(v) if k == "maxWords" else v
+    look["behind"] = given.get("behind") is True
+
+    fixes, taken = [], set()
+    for where, o in items("fixes"):
+        if span(o, where) is None or "words" not in o:
+            wrong.append(f"{where}: needs words: [first, last]")
+            continue
+        a, b = o["words"]
+        if not isinstance(o.get("text"), str):
+            wrong.append(f"{where}: needs text")
+        elif taken & set(range(a, b + 1)):
+            wrong.append(f"{where}: overlaps another fix")
+        else:
+            taken |= set(range(a, b + 1))
+            fixes.append({"words": [a, b], "text": o["text"]})
+    key = plan.get("key") or []
+    if not isinstance(key, list):
+        wrong.append("key must be a list of word positions")
+        key = []
+    key = [k for k in key if position(k, "key")]
+
+    cuts = []
+    for where, o in items("cuts"):
+        if s := span({k: v for k, v in o.items() if k != "words"}, where):
+            cuts.append({"start": s[0], "end": s[1]})
+    cuts.sort(key=lambda c: c["start"])
+    merged: list[dict] = []
+    for c in cuts:
+        if merged and c["start"] <= merged[-1]["end"]:
+            merged[-1]["end"] = max(merged[-1]["end"], c["end"])
+        else:
+            merged.append(c)
+    if sum(c["end"] - c["start"] for c in merged) > length - 0.5:
+        wrong.append("cuts: nothing of the video would be left")
+
+    transitions = []
+    for where, o in items("transitions"):
+        at = num(o, "at", 0, length, where)
+        if one_of(o.get("type"), TRANSITIONS, where) and at is not None:
+            transitions.append({"at": at, "type": o["type"]})
+
+    def extras(o: dict, where: str) -> dict:
+        out = color(o, "color", where)
+        for k, lo, hi in (("y", 0.05, 0.95), ("size", 0.4, 1.5), ("tilt", -1, 1)):
+            if o.get(k) is not None and (v := num(o, k, lo, hi, where)) is not None:
+                out[k] = v
+        return out
+
+    scenes = []
+    for where, o in items("scenes"):
+        s = span(o, where)
+        if not one_of(o.get("tpl"), list(TEMPLATES), f"{where}.tpl"):
+            continue
+        _, need, can = TEMPLATES[o["tpl"]]
+        scene = {"tpl": o["tpl"], **extras(o, where), "behind": o.get("behind") is True}
+        if o.get("theme") is not None and one_of(o["theme"], THEMES, f"{where}.theme"):
+            scene["theme"] = o["theme"]
+        for k in [*need, *can]:
+            v = o.get(k)
+            if k in ("lines", "icons") and isinstance(v, str):
+                v = v.split("\n" if k == "lines" else ",")
+            if v is None or v == [] or v == "":
+                if k in need:
+                    wrong.append(f"{where}: a {o['tpl']} scene needs {k}")
+                else:
+                    scene[k] = "bars" if k == "graph" else ""  # not the editor's sample text
+            elif k == "icons":
+                names = [str(n).strip() for n in v][:6]
+                if all([one_of(n, icons(), f"{where}.icons") for n in names]):
+                    scene[k] = names
+            elif k == "icon":
+                if one_of(v, icons(), f"{where}.icon"):
+                    scene[k] = v
+            elif k == "graph":
+                if one_of(v, ["bars", "line"], f"{where}.graph"):
+                    scene[k] = v
+            elif k == "lines":
+                scene[k] = "\n".join(str(n) for n in v)
+            elif k == "values":
+                scene[k] = ", ".join(_digits(str(v) if not isinstance(v, list) else " ".join(map(str, v))))
+                if scene[k].count(",") < 1:
+                    wrong.append(f"{where}: values needs at least two numbers")
+            else:
+                scene[k] = str(v)
+        spoken_numbers(o, [str(scene.get(k, "")) for k in ("text", "sub", "lines", "values")], where)
+        if s:
+            scenes.append({**scene, "start": s[0], "end": min(length, max(s[1], s[0] + 1.2))})
+    scenes.sort(key=lambda o: o["start"])
+    for a, b in zip(scenes, scenes[1:]):
+        if b["start"] < a["end"] - 0.3:
+            wrong.append(f"scenes: the ones at {a['start']:.2f} and {b['start']:.2f} overlap")
+        a["end"] = min(a["end"], b["start"])
+
+    big = []
+    for where, o in items("big_words"):
+        s = span(o, where)
+        if not isinstance(o.get("text"), str) or not o["text"].strip():
+            wrong.append(f"{where}: needs text")
+            continue
+        spoken_numbers(o, [o["text"]], where)
+        if s:
+            big.append({"text": o["text"].strip(), "start": s[0], "end": min(length, max(s[1], s[0] + 0.6)), "behind": o.get("behind") is not False, **extras(o, where)})
+
+    cards = []
+    for where, o in items("icons"):
+        ok = one_of(o.get("icon"), icons(), where)
+        if "word" in o:
+            s = (max(0.0, words[o["word"]]["start"] - 0.1),) * 2 if position(o["word"], where) else None
+        else:
+            s = span(o, where)
+        text = str(o.get("text") or "").strip()
+        spoken_numbers(o, [text], where)
+        if ok and s:
+            place = {k: min(0.9, max(0.1, float(o[k]))) for k in ("x", "y") if isinstance(o.get(k), (int, float))}
+            cards.append({"icon": o["icon"], "text": text, "start": s[0], "end": min(length, max(s[1], s[0] + 1.6)), "behind": o.get("behind") is True, **extras(o, where), **place})
+    cards.sort(key=lambda o: o["start"])
+    for a, b in zip(cards, cards[1:]):
+        a["end"] = min(a["end"], max(a["start"] + 0.5, b["start"]))
+    # a scene has the screen to itself
+    cards = [c for c in cards if not any(c["start"] < s["end"] and c["end"] > s["start"] + 0.2 for s in scenes)]
+
+    if wrong:
+        raise PlanError("The plan needs these corrections:\n- " + "\n- ".join(dict.fromkeys(wrong)))
+    return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions,
+            "scenes": scenes, "big_words": big, "icons": cards}

@@ -1,5 +1,9 @@
-"""Command line version, for using the tool without Claude.
+"""Command line version.
 
+  python -m ai_video_editor setup     (once: connects Claude Desktop, makes a desktop starter)
+  python -m ai_video_editor open      (starts the editor; add a video and Claude edits it)
+
+Without Claude:
   python -m ai_video_editor edit  my_clip.mp4 --style bold --aspect 9:16
   python -m ai_video_editor cut   my_clip.mp4 --min-silence 0.4
   python -m ai_video_editor captions my_clip.mp4 --style clean
@@ -15,8 +19,25 @@ from . import pipeline
 from .transcribe import transcribe
 
 
+def open_editor() -> None:
+    import time
+
+    from .brain import find_claude
+    from .studio import studio
+
+    print(f"The editor is open in your browser: {studio.show()}")
+    if not find_claude():
+        print("Claude Code isn't installed, so Claude can't edit by itself here. See the README, step 2.")
+    print("Keep this window open while you edit. Close it to stop.")
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        pass
+
+
 def main() -> None:
-    p = argparse.ArgumentParser(prog="ai_video_editor", description="Cut pauses and add captions to videos.")
+    p = argparse.ArgumentParser(prog="ai_video_editor", description="A video editor that lets Claude make the edit.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def common(sp):
@@ -53,7 +74,18 @@ def main() -> None:
             s.add_argument("--padding", type=float, default=0.15)
             s.add_argument("--no-captions", action="store_true")
 
+    sub.add_parser("setup")
+    sub.add_parser("open")
+
     a = p.parse_args()
+    if a.cmd == "setup":
+        from .setup import connect_claude_desktop, desktop_starter
+
+        print(connect_claude_desktop())
+        print(desktop_starter())
+        return
+    if a.cmd == "open":
+        return open_editor()
     if a.cmd == "transcribe":
         res = transcribe(a.video, model_size=a.model, language=a.language)
         res.pop("words")

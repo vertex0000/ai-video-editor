@@ -9,19 +9,31 @@ import os
 
 from . import captions as cap
 from . import pipeline
+from .plan import PlanError, guide
+from .studio import Job, studio
 from .ffmpeg_utils import probe
 from .transcribe import transcribe as _transcribe
+from .watch import watch
 
 try:  # MCP Python SDK v2
+    from mcp.server.mcpserver import Image
     from mcp.server.mcpserver import MCPServer as _Server
 except ImportError:  # MCP Python SDK v1
     from mcp.server.fastmcp import FastMCP as _Server
+    from mcp.server.fastmcp import Image
 
-INSTRUCTIONS = """Local video editing tools. All paths are files on the user's own computer.
-Typical flow: get_video_info -> edit_video (does everything) or the single steps
-transcribe -> cut_silences -> add_captions. Outputs are saved next to the input file
-unless an output path is given. Always tell the user the output file path when done.
-Caption styles: clean (default), bold, minimal, boxed. Use aspect="9:16" for reels/shorts."""
+INSTRUCTIONS = """A video editor on the user's own computer. All paths are files on that computer.
+
+When the user wants a video edited, you are the editor:
+1. watch_video gives you its words with timings, still pictures, and how to write an edit plan. It can take
+   minutes; while it says it is still working, call it again.
+2. Understand the video, then send your plan to open_edit. It opens in the editor in the user's browser, where
+   everything you added can be changed and the finished video is exported.
+Don't ask the user for edit decisions first; make them, then offer changes. To change an edit, call open_edit
+again with the whole new plan.
+
+The other tools (edit_video, cut_silences, add_captions) make a plain MP4 file directly, without an editor or
+any understanding of the video, and need FFmpeg. Use them only when the user asks for just that."""
 
 mcp = _Server("ai-video-editor", instructions=INSTRUCTIONS)
 
@@ -31,6 +43,52 @@ def _check(path: str) -> str:
     if not os.path.isfile(path):
         raise FileNotFoundError(f"File not found: {path}")
     return path
+
+
+_watched: dict[tuple, Job] = {}
+
+
+def _watching(path: str, model_size: str = "small", language: str | None = None) -> Job:
+    key = (path, os.path.getmtime(path), model_size, language)
+    if key not in _watched or _watched[key].error:
+        _watched[key] = Job(lambda say: watch(path, model_size=model_size, language=language, on_status=say))
+    return _watched[key]
+
+
+@mcp.tool(structured_output=False)
+def watch_video(video_path: str, language: str | None = None, model_size: str = "small") -> list:
+    """Hear and see a video, so you can edit it: every spoken word with its time, sheets of still pictures,
+    and how to write the edit plan for open_edit. Call again with the same values while it is still working.
+
+    language: "en", "hi", ... or leave empty to detect it. For Hindi, model_size "medium" hears better but is slower.
+    """
+    path = _check(video_path)
+    job = _watching(path, model_size, language)
+    job.thread.join(45)  # Claude gives up on a tool that takes too long
+    if job.error:
+        raise RuntimeError(job.error)
+    if not job.result:
+        return [f"Still working: {job.status}. Call watch_video again with the same values."]
+    _last[path] = job.result
+    return [job.result["brief"], *[Image(data=s, format="jpeg") for s in job.result["sheets"]], guide()]
+
+
+_last: dict[str, dict] = {}  # what was watched, for open_edit
+
+
+@mcp.tool()
+def open_edit(video_path: str, plan: dict) -> str:
+    """Open your edit of a watched video in the editor, in the user's browser. The plan is described by watch_video.
+    If something in it is wrong, nothing opens and you get the list of corrections."""
+    path = _check(video_path)
+    if path not in _last:
+        raise RuntimeError("Call watch_video for this video first.")
+    try:
+        url = studio.show(studio.add_edit(path, _last[path], plan))
+    except PlanError as err:
+        return f"Not opened. {err}"
+    return (f"The edit is open in the browser: {url}\nTell the user in a few sentences what the video is about and what you did, "
+            "that everything can be changed there, and that Export saves the video. Claude Desktop must stay open until the video has loaded.")
 
 
 @mcp.tool()
