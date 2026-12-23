@@ -1,5 +1,5 @@
 // Loading videos: sound samples, thumbnails, and speech-to-text.
-import { chunksToWords, uid } from "./core.js?v=9";
+import { chunksToWords, uid } from "./core.js?v=10";
 
 export const once = (el, ev) => new Promise((r) => el.addEventListener(ev, r, { once: true }));
 
@@ -12,28 +12,6 @@ export async function seek(v, t) {
 
 let audioCtx = null;
 export const audio = () => (audioCtx ||= new AudioContext());
-
-/** A short swoosh, made on the spot, for the moment of a cut. */
-export function whoosh(dest) {
-  const audioCtx = audio();
-  const t0 = audioCtx.currentTime;
-  const len = 0.35;
-  const buf = audioCtx.createBuffer(1, Math.ceil(audioCtx.sampleRate * len), audioCtx.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const n = audioCtx.createBufferSource();
-  n.buffer = buf;
-  const bp = audioCtx.createBiquadFilter();
-  bp.type = "bandpass"; bp.Q.value = 1.2;
-  bp.frequency.setValueAtTime(400, t0);
-  bp.frequency.exponentialRampToValueAtTime(3500, t0 + len);
-  const g = audioCtx.createGain();
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.08);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
-  n.connect(bp).connect(g).connect(dest);
-  n.start(t0); n.stop(t0 + len);
-}
 
 const RATE = 16000;
 const THUMB_H = 64;
@@ -119,7 +97,7 @@ let worker = null;
 
 /** Speech to words. onStatus(text, 0..1 or null). */
 export function transcribe(m, model, language, onStatus) {
-  worker ||= new Worker(new URL("./whisper-worker.js?v=9", import.meta.url), { type: "module" });
+  worker ||= new Worker(new URL("./whisper-worker.js?v=10", import.meta.url), { type: "module" });
   const files = {};
   return new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => {

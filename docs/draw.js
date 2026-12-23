@@ -1,6 +1,6 @@
 // Everything that is painted on top of a video frame: captions, big words, and the person cut-out.
-import { strongest, isStrong } from "./core.js?v=9";
-import { ICONS } from "./icons.js?v=9";
+import { strongest, isStrong, graphemes } from "./core.js?v=10";
+import { ICONS } from "./icons.js?v=10";
 
 const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const PERSON_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
@@ -14,6 +14,13 @@ export const FONTS = {
   bebas: { label: "Bebas Neue", css: '"Bebas Neue"', weight: 400, light: 400 },
   exo: { label: "Exo italic", css: '"Exo 2"', weight: 800, light: 800, italic: true },
   serif: { label: "Instrument Serif", css: '"Instrument Serif"', weight: 400, light: 400 },
+  oswald: { label: "Oswald", css: "Oswald", weight: 700, light: 500, note: "narrow" },
+  archivo: { label: "Archivo Black", css: '"Archivo Black"', weight: 400, light: 400, note: "wide and heavy" },
+  playfair: { label: "Playfair Display", css: '"Playfair Display"', weight: 800, light: 500, note: "elegant serif" },
+  grotesk: { label: "Space Grotesk", css: '"Space Grotesk"', weight: 700, light: 500, note: "technical" },
+  bangers: { label: "Bangers", css: "Bangers", weight: 400, light: 400, note: "comic" },
+  marker: { label: "Permanent Marker", css: '"Permanent Marker"', weight: 400, light: 400, note: "rough marker" },
+  script: { label: "Pacifico", css: "Pacifico", weight: 400, light: 400, note: "round script" },
   hand: { label: "Caveat (handwritten)", css: "Caveat", weight: 700, light: 700 },
 };
 const BIG_FONT = 'Anton, Poppins, Impact, sans-serif';
@@ -77,7 +84,7 @@ export function drawCaption(ctx, cap, look, W, H, t, part = "all") {
   const at = part === "front" ? null : cap.chunk.words.find((w) => w.at)?.at; // this caption was moved by itself
   if (at) look = { ...look, x: at[0], y: at[1], behindY: at[1] };
   ctx.translate(W * ((part === "front" ? look.frontX : look.x) - 0.5), 0);
-  const draw = { line: drawLine, stack: drawStack, flow: drawFlow, duo: drawDuo, curve: drawCurve, count: drawCount }[look.layout];
+  const draw = { line: drawLine, stack: drawStack, flow: drawFlow, duo: drawDuo, curve: drawCurve, count: drawCount, custom: drawCustom }[look.layout];
   draw(ctx, cap, look, W, H, t, part);
   ctx.restore();
 }
@@ -348,6 +355,149 @@ function drawCount(ctx, cap, look, W, H, t, part) {
     }
     y += heights[n] / 2;
   });
+}
+
+// ---------- captions made from pasted code (see recipe.js) ----------
+const smooth = (p) => 1 - (1 - Math.min(1, Math.max(0, p))) ** 3;
+const spring = (p) => { const q = Math.min(1, Math.max(0, p)); return 1 + 2.4 * (q - 1) ** 3 + 1.4 * (q - 1) ** 2; };
+function sheet(ctx, x, y, w, h, b) {
+  ctx.save();
+  ctx.shadowColor = "transparent";
+  ctx.globalAlpha *= b.opacity;
+  ctx.fillStyle = b.color;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, (Math.min(w, h) / 2) * b.radius);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** The settings of the recipe, with what was changed in the editor on top. */
+function customLetters(look) {
+  const { recipe: r, start } = look, own = { ...r.text }, key = { ...r.key }, active = { ...r.active };
+  if (look.font !== start.font) { own.font = look.font; delete key.font; }
+  if (look.color !== start.color) { own.color = look.color; delete own.gradient; }
+  if (look.highlight !== start.highlight) {
+    for (const o of [key, active]) if (o.color || o.gradient) { o.color = look.highlight; delete o.gradient; }
+  }
+  if (look.upper !== start.upper) { own.upper = look.upper; delete key.upper; }
+  if (look.glow !== start.glow) for (const o of [own, key, active]) if (o.glow || o === own) o.glow = { ...o.glow, strength: look.glow * (start.glow ? (o.glow?.strength || 0) / start.glow : 1) };
+  return { own, key: { ...own, ...(key.color && !key.gradient ? { gradient: undefined } : {}), ...key }, active };
+}
+
+function drawCustom(ctx, cap, look, W, H, t, part) {
+  if (part === "front") return; // behind the person all of it is at the back
+  const { recipe: r } = look, { own, key, active } = customLetters(look), list = cap.chunk.words, short = Math.min(W, H), maxW = W * r.width;
+  let k = strongest(list);
+  if (k < 0) k = list.reduce((a, w, i) => (w.word.length > list[a].word.length ? i : a), 0);
+  const font = (st, size) => {
+    setFont(ctx, st.font || "inter", size, st.weight === "normal", st.italic);
+    if (st.spacing) ctx.letterSpacing = `${st.spacing * size}px`;
+  };
+  const items = list.map((w, i) => {
+    const turn = r.words?.length && r.words[i % r.words.length]; // a style of its own for the first word, the second, ...
+    const st = r.key && i === k ? key : turn ? { ...own, ...(turn.color ? { gradient: undefined } : {}), ...turn } : own, s = wordText(w, st.upper);
+    let size = (st.size || 0.08) * short * look.scale;
+    font(st, size);
+    let wide = ctx.measureText(s).width;
+    if (wide > maxW) { size *= maxW / wide; wide = maxW; }
+    font(st, size);
+    return { w, st: i === cap.active && r.active ? { ...st, ...(active.color && !active.gradient ? { gradient: undefined } : {}), ...active, font: st.font, size: st.size } : st, s, size, wide, space: ctx.measureText(" ").width, i };
+  });
+  const flow = (from, to) => { // words of any size, broken into lines
+    const lines = [];
+    let x = 0;
+    for (const o of items.slice(from, to)) {
+      const gap = x ? Math.max(o.space, 0.18 * o.size) : 0;
+      if (!x || x + gap + o.wide > maxW) { lines.push({ all: [o], w: o.wide }); x = o.wide; } else { x += gap + o.wide; lines.at(-1).all.push(o); lines.at(-1).w = x; }
+    }
+    return lines;
+  };
+  const lines = r.arrange === "stacked" ? items.map((o) => ({ all: [o], w: o.wide })) : r.arrange === "keyline" ? [...flow(0, k), ...flow(k, k + 1), ...flow(k + 1)] : flow(0);
+  for (const l of lines) { l.size = Math.max(...l.all.map((o) => o.size * (o.st.stretch || 1))); l.h = l.size * r.lineGap; }
+  const high = lines.reduce((a, l) => a + l.h, 0), wide = Math.max(...lines.map((l) => l.w));
+  ctx.translate(W / 2, H * (part === "back" ? look.behindY : look.y));
+  ctx.rotate((r.tilt * Math.PI) / 180);
+  if (r.box) { const pad = lines[0].size * r.box.pad; sheet(ctx, -wide / 2 - pad * 1.4, -high / 2 - pad, wide + pad * 2.8, high + pad * 2, r.box); }
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  let y = -high / 2;
+  for (const l of lines) {
+    let x = r.align === "left" ? -wide / 2 : r.align === "right" ? wide / 2 - l.w : -l.w / 2;
+    const base = y + l.h / 2 + l.size * 0.35;
+    l.all.forEach((o, n) => {
+      if (n) x += Math.max(o.space, 0.18 * o.size);
+      drawWord(ctx, o, x + o.wide / 2, base, r, font, t, k, cap.active);
+      x += o.wide;
+    });
+    y += l.h;
+  }
+}
+function drawWord(ctx, o, x, y, r, font, t, k, now) {
+  const { st, s, size, wide } = o, p = r.enter === "none" ? 1 : (t - o.w.start + 0.03) / r.enterTime;
+  if (p <= 0) return;
+  const q = smooth(p), fill = st.color || "#ffffff", mid = -size * 0.35;
+  ctx.save();
+  ctx.globalAlpha *= (st.opacity ?? 1) * (r.enter === "none" || r.enter === "type" ? 1 : q);
+  ctx.translate(x, y + mid);
+  if (st.tilt) ctx.rotate((st.tilt * Math.PI) / 180);
+  if (r.enter === "rise") ctx.translate(0, (1 - q) * size * 0.6);
+  else if (r.enter === "drop") ctx.translate(0, (q - 1) * size * 0.8);
+  else if (r.enter === "slide") ctx.translate((q - 1) * size, 0);
+  else if (r.enter === "pop") ctx.scale(0.5 + 0.5 * spring(p), 0.5 + 0.5 * spring(p));
+  else if (r.enter === "zoom") ctx.scale(2 - q, 2 - q);
+  else if (r.enter === "swing") ctx.rotate((1 - spring(p)) * -0.35);
+  if (st.pop) ctx.scale(st.pop, st.pop);
+  ctx.scale(1, st.stretch || 1);
+  if (st.box) sheet(ctx, -wide / 2 - size * st.box.pad, mid - size * (0.25 + st.box.pad * 0.6), wide + size * st.box.pad * 2, size * (1.2 + st.box.pad * 1.2), st.box);
+  const mark = r.mark && o.i === (r.mark.on === "active" ? now : k) ? r.mark : null, m = smooth((t - o.w.start - 0.12) / 0.3), thick = mark && size * mark.width;
+  const stroke = () => {
+    ctx.save();
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = ctx.fillStyle = mark.color || fill;
+    ctx.lineWidth = thick;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    if (mark.type === "marker") ctx.fillRect(-wide / 2 - size * 0.1, -mid - size * 0.78, (wide + size * 0.2) * m, size * 0.92);
+    else if (mark.type === "circle") ctx.ellipse(0, 0, wide / 2 + size * 0.28, size * 0.68, -0.05, -2.2, -2.2 + Math.PI * 2.1 * m);
+    else { const at = mark.type === "strike" ? 0 : size * 0.52 + thick / 2; ctx.moveTo(-wide / 2, at); ctx.lineTo(-wide / 2 + wide * m, at); }
+    if (m > 0 && mark.type !== "marker") ctx.stroke();
+    ctx.restore();
+  };
+  if (mark?.type === "marker") stroke();
+  font(st, size);
+  let shown = s;
+  if (r.enter === "type" && p < 1) { const parts = graphemes(s); shown = parts.slice(0, Math.ceil(parts.length * p)).join(""); ctx.textAlign = "left"; }
+  const at = shown === s ? 0 : -wide / 2, base = -mid;
+  if (shown === s) ctx.textAlign = "center";
+  if (st.shadow) {
+    ctx.shadowColor = alpha(st.shadow.color, st.shadow.opacity);
+    ctx.shadowBlur = size * st.shadow.blur;
+    ctx.shadowOffsetX = size * st.shadow.x;
+    ctx.shadowOffsetY = size * st.shadow.y;
+  }
+  if (st.outline?.width) {
+    ctx.lineJoin = "round";
+    ctx.lineWidth = size * st.outline.width * 2;
+    ctx.strokeStyle = st.outline.color;
+    ctx.strokeText(shown, at, base);
+    ctx.shadowColor = "transparent";
+  }
+  ctx.fillStyle = fill;
+  if (st.gradient) {
+    const g = ctx.createLinearGradient(0, base - size * 0.75, 0, base + size * 0.05);
+    st.gradient.forEach((c, i) => g.addColorStop(i / (st.gradient.length - 1), c));
+    ctx.fillStyle = g;
+  }
+  ctx.fillText(shown, at, base);
+  if (st.glow?.strength > 0.03) {
+    ctx.shadowOffsetX = ctx.shadowOffsetY = 0;
+    ctx.shadowColor = alpha(st.glow.color || fill, 0.4 + st.glow.strength * 0.6);
+    ctx.shadowBlur = size * (0.1 + st.glow.strength * 0.5);
+    ctx.fillText(shown, at, base);
+    if (st.glow.strength > 0.6) ctx.fillText(shown, at, base);
+  }
+  if (mark && mark.type !== "marker") stroke();
+  ctx.restore();
 }
 
 // ---------- icon card ----------

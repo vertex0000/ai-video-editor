@@ -1,0 +1,106 @@
+// Sound effects. The built-in ones are made by the page itself, so there is nothing to download or license.
+import { audio } from "./media.js?v=10";
+import { uid } from "./core.js?v=10";
+
+const RATE = 44100;
+
+/** One tone that slides from f[0] to f[1] and fades away. */
+function tone(ac, { f, at = 0, len, vol = 1, type = "sine", slide = len }) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f[0], at);
+  if (f[1]) o.frequency.exponentialRampToValueAtTime(f[1], at + slide);
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(vol, at + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+  o.connect(g).connect(ac.destination);
+  o.start(at);
+  o.stop(at + len);
+}
+/** Filtered noise. peak: how far in (0 to 1) it is loudest. */
+function noise(ac, { f, at = 0, len, vol = 1, type = "bandpass", q = 1.2, peak = 0.02 }) {
+  const buf = ac.createBuffer(1, Math.ceil(RATE * len), RATE), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const n = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain();
+  n.buffer = buf;
+  b.type = type;
+  b.Q.value = q;
+  b.frequency.setValueAtTime(f[0], at);
+  b.frequency.exponentialRampToValueAtTime(f[1] || f[0], at + len);
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(vol, at + len * peak);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+  n.connect(b).connect(g).connect(ac.destination);
+  n.start(at);
+}
+const metal = (ac, base, len, at = 0, vol = 1) => [[1, 1], [2, 0.5], [2.99, 0.35], [4.17, 0.22], [5.43, 0.12]]
+  .forEach(([k, v]) => tone(ac, { f: [base * k], at, len: len / k ** 0.6, vol: vol * v }));
+
+/** name: { label, len: seconds, make }. plan.py lists the same names for Claude. */
+export const SOUNDS = {
+  whoosh: { label: "Whoosh", len: 0.36, make: (ac) => noise(ac, { f: [400, 3500], len: 0.35, peak: 0.25 }) },
+  swipe: { label: "Swipe", len: 0.2, make: (ac) => noise(ac, { f: [2500, 7000], len: 0.18, peak: 0.3, q: 0.8 }) },
+  drop: { label: "Water drop", len: 0.4, make: (ac) => {
+    tone(ac, { f: [420, 1500], len: 0.16, slide: 0.09 });
+    tone(ac, { f: [700, 1900], at: 0.13, len: 0.14, slide: 0.07, vol: 0.35 });
+  } },
+  pop: { label: "Pop", len: 0.12, make: (ac) => tone(ac, { f: [260, 900], len: 0.1, slide: 0.06 }) },
+  click: { label: "Click", len: 0.06, make: (ac) => { noise(ac, { f: [3200], len: 0.03 }); tone(ac, { f: [1900, 900], len: 0.03, vol: 0.5 }); } },
+  ding: { label: "Ding", len: 1.1, make: (ac) => { tone(ac, { f: [1760], len: 1.05 }); tone(ac, { f: [3520], len: 0.6, vol: 0.3 }); } },
+  bell: { label: "Bell", len: 2, make: (ac) => metal(ac, 620, 1.95) },
+  cash: { label: "Money", len: 0.95, make: (ac) => {
+    noise(ac, { f: [5000, 3000], len: 0.07, vol: 0.5 });
+    metal(ac, 1480, 0.4, 0.08, 0.7);
+    metal(ac, 1975, 0.75, 0.18);
+  } },
+  sparkle: { label: "Sparkle", len: 0.9, make: (ac) => [1568, 2093, 2637, 3136, 4186].forEach((f, i) => tone(ac, { f: [f], at: i * 0.06, len: 0.55, vol: 0.7 })) },
+  shutter: { label: "Camera", len: 0.2, make: (ac) => { noise(ac, { f: [2600], len: 0.05 }); noise(ac, { f: [1700], at: 0.09, len: 0.07 }); } },
+  typing: { label: "Typing", len: 0.8, make: (ac) => [0, 0.11, 0.2, 0.34, 0.43, 0.55, 0.7].forEach((at, i) => noise(ac, { f: [1800 + (i * 577) % 1300], at, len: 0.035, vol: 0.6 + (i % 3) * 0.2 })) },
+  boom: { label: "Boom", len: 1.4, make: (ac) => { tone(ac, { f: [130, 34], len: 1.35, slide: 0.5 }); noise(ac, { f: [300, 60], len: 0.5, type: "lowpass", vol: 0.5 }); } },
+  riser: { label: "Riser", len: 1.6, make: (ac) => { noise(ac, { f: [250, 6000], len: 1.55, peak: 0.93, q: 2 }); } },
+  wrong: { label: "Wrong", len: 0.5, make: (ac) => [0, 0.2].forEach((at) => tone(ac, { f: [165, 150], at, len: 0.22, type: "sawtooth" })) },
+};
+
+const ready = new Map(); // name -> AudioBuffer
+const loading = new Map();
+export const isReady = (name) => ready.has(name);
+/** Make a built-in sound. It is kept, so this is only slow once. */
+export function loadSound(name) {
+  if (!SOUNDS[name]?.make) return Promise.resolve();
+  if (!loading.has(name)) loading.set(name, (async () => {
+    const { len, make } = SOUNDS[name], ac = new OfflineAudioContext(1, Math.ceil(len * RATE), RATE);
+    make(ac);
+    const buf = await ac.startRendering(), d = buf.getChannelData(0);
+    let top = 0;
+    for (const v of d) top = Math.max(top, Math.abs(v));
+    for (let i = 0; i < d.length; i++) d[i] *= 0.9 / (top || 1); // all equally loud, so one volume suits all
+    ready.set(name, buf);
+  })());
+  return loading.get(name);
+}
+export const loadSounds = () => Promise.all(Object.keys(SOUNDS).map(loadSound));
+
+/** Add a sound file of the person. It stays until the page is closed, like their videos. */
+export async function addSoundFile(file) {
+  const buf = await audio().decodeAudioData(await file.arrayBuffer());
+  const name = `file-${uid()}`;
+  SOUNDS[name] = { label: file.name.replace(/\.[^.]+$/, "").slice(0, 60), len: buf.duration };
+  ready.set(name, buf);
+  return name;
+}
+
+/** Play a sound into dest, from a point in it and for at most len seconds. Returns a function that stops it. */
+export function playSound(name, dest, { vol = 0.5, from = 0, len = Infinity } = {}) {
+  const buf = ready.get(name);
+  if (!buf || from >= buf.duration) return () => {};
+  const ac = audio(), n = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime, end = t + Math.min(len, buf.duration - from);
+  n.buffer = buf;
+  g.gain.setValueAtTime(from ? 0 : vol, t);
+  if (from) g.gain.linearRampToValueAtTime(vol, t + 0.01); // no click when it starts in the middle
+  g.gain.setValueAtTime(vol, Math.max(t + 0.01, end - 0.03));
+  g.gain.linearRampToValueAtTime(0, Math.max(t + 0.02, end));
+  n.connect(g).connect(dest);
+  n.start(t, from);
+  n.stop(end + 0.01);
+  return () => { try { n.stop(); } catch { /* it had ended */ } };
+}
