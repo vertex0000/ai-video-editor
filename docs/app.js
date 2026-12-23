@@ -1,7 +1,7 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments,
-  remapWords, chunksToWords, chunkWords, captionAt, buildSrt,
-} from "./core.js?v=4";
+  remapWords, chunksToWords, chunkWords, captionAt, buildSrt, keyWord, zoomAt,
+} from "./core.js?v=5";
 
 const $ = (id) => document.getElementById(id);
 const fileInput = $("file"), drop = $("drop"), dropText = $("dropText"), goBtn = $("go");
@@ -9,7 +9,7 @@ const src = $("src"), canvas = $("out"), ctx = canvas.getContext("2d");
 const stepsEl = $("steps"), bar = $("bar");
 
 let file = null;
-let styleName = "clean";
+let styleName = "punch";
 let transcriptOverride = null;
 let audioCtx = null;
 let mediaNode = null;
@@ -114,7 +114,7 @@ async function decodeAudio16k(f) {
 }
 
 function transcribe(samples, model, language) {
-  if (!worker) worker = new Worker(new URL("./whisper-worker.js?v=4", import.meta.url), { type: "module" });
+  if (!worker) worker = new Worker(new URL("./whisper-worker.js?v=5", import.meta.url), { type: "module" });
   const files = {};
   return new Promise((resolve, reject) => {
     worker.onmessage = (e) => {
@@ -209,6 +209,106 @@ function drawCaption(cap, st, W, H, opts) {
   });
 }
 
+// ---------- looks: big word, person cut-out, whoosh ----------
+function drawBigWord(word, W, H, age, opts) {
+  if (!word) return;
+  const short = Math.min(W, H);
+  let size = short * 0.34;
+  ctx.font = `900 ${size}px Montserrat, "Arial Black", sans-serif`;
+  const w = ctx.measureText(word).width;
+  if (w > W * 0.94) size *= (W * 0.94) / w;
+  const k = Math.min(1, age / 0.18); // slam in
+  const scale = 1.25 - 0.25 * (1 - Math.pow(1 - k, 3));
+  ctx.save();
+  ctx.globalAlpha = 0.92 * k;
+  ctx.translate(W / 2, H * (H > W ? 0.38 : 0.42));
+  ctx.scale(scale, scale);
+  ctx.font = `900 ${size}px Montserrat, "Arial Black", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = opts.highlight || "#FF4D6D";
+  ctx.shadowColor = "rgba(0,0,0,0.35)";
+  ctx.shadowBlur = size * 0.08;
+  ctx.fillText(word, 0, 0);
+  ctx.restore();
+}
+
+let segPromise = null;
+function getSegmenter() {
+  if (!segPromise) {
+    segPromise = (async () => {
+      try {
+        const v = "0.10.14";
+        const { FilesetResolver, ImageSegmenter } = await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${v}`);
+        const files = await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${v}/wasm`);
+        const make = (delegate) => ImageSegmenter.createFromOptions(files, {
+          baseOptions: {
+            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite",
+            delegate,
+          },
+          runningMode: "VIDEO", outputCategoryMask: false, outputConfidenceMasks: true,
+        });
+        return await make("GPU").catch(() => make("CPU"));
+      } catch (e) {
+        console.warn("Person cut-out unavailable", e);
+        return null;
+      }
+    })();
+  }
+  return segPromise;
+}
+
+const maskCanvas = document.createElement("canvas");
+const personCanvas = document.createElement("canvas");
+let lastTs = 0;
+function drawPerson(seg, frame, W, H) {
+  let res;
+  try {
+    lastTs = Math.max(lastTs + 1, Math.round(performance.now()));
+    res = seg.segmentForVideo(frame, lastTs);
+  } catch { return; }
+  const mask = res.confidenceMasks && res.confidenceMasks[0];
+  if (!mask) return;
+  const mw = mask.width, mh = mask.height, conf = mask.getAsFloat32Array();
+  maskCanvas.width = mw; maskCanvas.height = mh;
+  const mctx = maskCanvas.getContext("2d");
+  const img = mctx.createImageData(mw, mh);
+  for (let i = 0; i < conf.length; i++) {
+    const a = Math.max(0, Math.min(1, (conf[i] - 0.35) / 0.3)); // soft edge
+    img.data[i * 4 + 3] = a * 255;
+  }
+  mctx.putImageData(img, 0, 0);
+  res.close && res.close();
+  personCanvas.width = W; personCanvas.height = H;
+  const p = personCanvas.getContext("2d");
+  p.drawImage(frame, 0, 0);
+  p.globalCompositeOperation = "destination-in";
+  p.imageSmoothingEnabled = true;
+  p.drawImage(maskCanvas, 0, 0, W, H);
+  p.globalCompositeOperation = "source-over";
+  ctx.drawImage(personCanvas, 0, 0);
+}
+
+function whoosh(dest) {
+  const t0 = audioCtx.currentTime;
+  const len = 0.35;
+  const buf = audioCtx.createBuffer(1, Math.ceil(audioCtx.sampleRate * len), audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const n = audioCtx.createBufferSource();
+  n.buffer = buf;
+  const bp = audioCtx.createBiquadFilter();
+  bp.type = "bandpass"; bp.Q.value = 1.2;
+  bp.frequency.setValueAtTime(400, t0);
+  bp.frequency.exponentialRampToValueAtTime(3500, t0 + len);
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.08);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+  n.connect(bp).connect(g).connect(dest);
+  n.start(t0); n.stop(t0 + len);
+}
+
 // ---------- rendering (real time, canvas + MediaRecorder) ----------
 async function render(segments, chunks, st, opts) {
   await waitMeta(src);
@@ -217,9 +317,21 @@ async function render(segments, chunks, st, opts) {
   canvas.width = W;
   canvas.height = H;
   const crop = opts.aspect === "original" ? [0, 0, vw, vh] : cropRect(vw, vh, W, H);
+  const frame = document.createElement("canvas");
+  frame.width = W; frame.height = H;
+  const fctx = frame.getContext("2d");
+  const segmenter = st.bigWord ? await getSegmenter() : null;
   const draw = (t) => {
-    ctx.drawImage(src, crop[0], crop[1], crop[2], crop[3], 0, 0, W, H);
-    if (chunks) drawCaption(captionAt(chunks, t), st, W, H, opts);
+    const z = zoomAt(chunks, t, st.zoom);
+    const cw = crop[2] / z, ch = crop[3] / z;
+    fctx.drawImage(src, crop[0] + (crop[2] - cw) / 2, crop[1] + (crop[3] - ch) / 2, cw, ch, 0, 0, W, H);
+    ctx.drawImage(frame, 0, 0);
+    const cap = chunks ? captionAt(chunks, t) : null;
+    if (st.bigWord && cap) {
+      drawBigWord(keyWord(cap.chunk), W, H, t - cap.chunk.start, opts);
+      if (segmenter) drawPerson(segmenter, frame, W, H);
+    }
+    if (cap) drawCaption(cap, st, W, H, opts);
   };
 
   canvas.classList.remove("idle");
@@ -244,7 +356,7 @@ async function render(segments, chunks, st, opts) {
   for (const [s, e] of segments) {
     await seek(src, s);
     draw(offset);
-    if (!started) { rec.start(1000); started = true; } else rec.resume();
+    if (!started) { rec.start(1000); started = true; } else { rec.resume(); if (st.whoosh) whoosh(dest); }
     await src.play();
     await new Promise((resolve) => {
       const tick = async () => {
@@ -391,4 +503,25 @@ function showResult(blob, outWords, words, duration) {
 // pre-load the caption font so the first frame already uses it
 if (document.fonts) {
   ["700", "800", "900"].forEach((w) => document.fonts.load(`${w} 40px Montserrat`).catch(() => {}));
+}
+
+// ---------- before / after showcase ----------
+{
+  const raw = $("showRaw"), edit = $("showEdit");
+  document.querySelectorAll("#showTabs .tab").forEach((b) => {
+    b.onclick = () => {
+      document.querySelectorAll("#showTabs .tab").forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+      edit.src = `samples/${b.dataset.k}.mp4`;
+      raw.currentTime = 0;
+      edit.play().catch(() => {});
+      raw.play().catch(() => {});
+    };
+  });
+  [raw, edit].forEach((v) => (v.onclick = () => {
+    const other = v === raw ? edit : raw;
+    other.muted = true;
+    v.muted = !v.muted;
+    if (v.paused) v.play().catch(() => {});
+  }));
 }

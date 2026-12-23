@@ -25,7 +25,7 @@
   select, input[type=range], input[type=color] { width:100%; }
   select { background:#0f1115; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px; font-size: 14px; }
   .row { display:flex; align-items:center; gap:10px; font-size:14px; }
-  .styles { display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; }
+  .styles { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; }
   @media (max-width: 520px) { .styles { grid-template-columns: repeat(2, 1fr); } }
   .style { border:1px solid var(--line); border-radius:10px; padding:10px 6px; text-align:center; cursor:pointer; background:#0f1115; }
   .style.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
@@ -47,6 +47,17 @@
   details summary { cursor:pointer; color: var(--muted); font-size: 13px; }
   canvas#out { display:block; width:100%; max-height:60vh; object-fit:contain; border-radius:10px; background:#000; margin-top:12px; }
   canvas#out.idle { display:none; }
+  .show { margin-bottom: 14px; }
+  .tabs { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+  .tab { border:1px solid var(--line); background:#0f1115; color:var(--text); border-radius:999px; padding:8px 14px; font-weight:600; cursor:pointer; font-size:14px; }
+  .tab.on { background: var(--accent); color:#111; border-color: var(--accent); }
+  .pair { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+  .pair figure { margin:0; }
+  .pair video { width:100%; aspect-ratio: 9/16; object-fit: cover; max-height:none; }
+  .pair figcaption { font-size:12px; color:var(--muted); margin-top:6px; display:flex; justify-content:space-between; }
+  .pair figcaption b { color: var(--text); }
+  .layers { display:flex; gap:6px; flex-wrap:wrap; margin-top:12px; }
+  .layers span { font-size:12px; border:1px solid var(--line); border-radius:999px; padding:4px 10px; color: var(--muted); }
   .hidden { display:none !important; }
   .offscreen { position:fixed; left:-9999px; top:0; width:2px; height:2px; opacity:0; pointer-events:none; }
 </style>
@@ -56,7 +67,25 @@
   <h1>AI Video Editor</h1>
   <p class="sub">Cut pauses and add word-by-word captions. Everything runs in your browser — your video is never uploaded.</p>
 
+  <div class="card show">
+    <h2>BEFORE AND AFTER</h2>
+    <div class="tabs" id="showTabs">
+      <button class="tab on" data-k="punch">Punch</button>
+      <button class="tab" data-k="bigword">Big Word</button>
+      <button class="tab" data-k="clean">Clean</button>
+    </div>
+    <div class="pair">
+      <figure><video id="showRaw" src="samples/raw.mp4" poster="samples/poster.jpg" muted loop playsinline autoplay preload="metadata"></video>
+        <figcaption><b>Raw</b><span>24 s</span></figcaption></figure>
+      <figure><video id="showEdit" src="samples/punch.mp4" muted loop playsinline autoplay preload="metadata"></video>
+        <figcaption><b>Edited</b><span id="showLen">17 s · pauses cut</span></figcaption></figure>
+    </div>
+    <div class="layers"><span>✂ Pauses cut</span><span>Aa Word-by-word captions</span><span>⤢ Zoom punch-ins</span><span>♪ Whoosh on cuts</span><span>◼ Giant word</span></div>
+    <p class="note">Sample made with a computer voice and edited by this tool. Tap a video for sound.</p>
+  </div>
+
   <div class="card">
+    <h2>EDIT YOUR VIDEO</h2>
     <label class="drop" id="drop">
       <input type="file" id="file" accept="video/*">
       <span id="dropText">Tap to choose a video</span>
@@ -64,7 +93,7 @@
   </div>
 
   <div class="card">
-    <h2>CAPTION STYLE</h2>
+    <h2>LOOK</h2>
     <div class="styles" id="styles"></div>
   </div>
 
@@ -110,7 +139,7 @@
     <div style="margin-top:12px; display:flex; gap:18px; flex-wrap:wrap">
       <label class="row"><input type="checkbox" id="doCut" checked> Cut pauses</label>
       <label class="row"><input type="checkbox" id="doCaptions" checked> Add captions</label>
-      <label class="row">Highlight <input type="color" id="highlight" value="#ffe600" style="width:44px"></label>
+      <label class="row">Highlight <input type="color" id="highlight" value="#ffd21f" style="width:44px"></label>
     </div>
     <details style="margin-top:12px">
       <summary>Advanced</summary>
@@ -149,6 +178,6 @@
 </main>
 
 <video id="src" playsinline preload="auto" class="offscreen"></video>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

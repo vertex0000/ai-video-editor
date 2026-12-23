@@ -151,6 +151,8 @@ Tip: copy the file path with **Shift + right-click → Copy as path** (Windows) 
 
 | Style | Look |
 |---|---|
+| `punch` | Big UPPERCASE words, zoom punch-ins, whoosh on cuts |
+| `bigword` | One giant word per phrase behind the captions, whoosh on cuts |
 | `clean` (default) | White text, black outline, active word yellow with a small pop |
 | `bold` | Big UPPERCASE, 2 words at a time, active word green — Reels look |
 | `minimal` | One word at a time, white |

@@ -72,12 +72,14 @@ def add_captions(
     highlight_color: str | None = None,
     model_size: str = "small",
     language: str | None = None,
+    cut_times: list[float] | None = None,
 ) -> dict:
     transcript = get_words(video_path, transcript_json, model_size, language)
     out_path = out_path or output_path(video_path, "_captions")
     res = cap.burn_captions(
         video_path, transcript["words"], out_path, style=style, position=position,
         font=font, max_words=max_words, highlight_color=highlight_color, aspect=aspect,
+        cut_times=cut_times,
     )
     srt_path = os.path.splitext(out_path)[0] + ".srt"
     with open(srt_path, "w", encoding="utf-8") as f:
@@ -128,12 +130,16 @@ def edit_video(
             json.dump({**transcript, "words": new_words}, f, ensure_ascii=False, indent=2)
         cut["transcript_json"] = cut_json
 
+    cut_points, acc = [], 0.0
+    for s, e in cut["kept_segments"][:-1]:
+        acc += e - s
+        cut_points.append(round(acc, 3))
     result = {"cut": {k: v for k, v in cut.items() if k != "kept_segments"}, "transcript_text": transcript.get("text", "")}
     if captions:
         result["captions"] = add_captions(
             cut_target, final, style=style, position=position, aspect=aspect,
             transcript_json=cut["transcript_json"], font=font, max_words=max_words,
-            highlight_color=highlight_color,
+            highlight_color=highlight_color, cut_times=cut_points,
         )
     result["output"] = final
     return result
