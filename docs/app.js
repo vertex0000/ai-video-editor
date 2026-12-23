@@ -1,9 +1,12 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
-  uid, clipsLength, clipStart, locate, splitAt, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=6";
-import { loadFonts, drawCaption, drawBigWord, loadPerson, personReady, cutOutPerson, headTop } from "./draw.js?v=6";
-import { audio, whoosh, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=6";
+  uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
+} from "./core.js?v=7";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop } from "./draw.js?v=7";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=7";
+import { ICONS } from "./icons.js?v=7";
+import { planAuto, pace } from "./auto.js?v=7";
+import { audio, whoosh, findScenes, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=7";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -11,15 +14,22 @@ const scroller = $("scroller"), content = $("content");
 const phone = matchMedia("(max-width: 760px)");
 
 // ---------- project ----------
+/** The settings a caption style starts with; all of them can then be changed. */
+function styleDefaults(name) {
+  const st = STYLES[name];
+  return { style: name, highlight: st.highlight, textColor: st.color, font: st.font, caps: st.upper, glow: st.glow, zoom: st.zoom };
+}
 const media = new Map(); // id -> loaded video (never changes with undo)
 let P = { // everything undo can bring back
   clips: [], graphics: [], words: {},
-  style: "punch", position: "bottom", highlight: STYLES.punch.highlight, maxWords: "",
+  ...styleDefaults("stack"), capSize: 1, capY: 0.72, maxWords: "",
+  behind: false, behindY: 0.3, // stack captions behind the person, and how high
+  trLen: 0.4, trColor: "#ffffff", trSound: true, // for every transition; its type sits on the clip it brings in
   aspect: "original", showCaptions: true, showGraphics: true, sound: true,
 };
 let undoStack = [], redoStack = [], lastKey = null, lastKeyAt = 0;
 let lastCut = null; // lets "cut the pauses" run again with new settings from the uncut version
-let total = 0, words = [], captions = []; // worked out from P
+let total = 0, words = [], captions = [], look = null; // worked out from P
 let selected = null; // { type: "clip" | "graphic", id } or { type: "caption", start }
 let T = 0; // playhead, seconds
 let busy = false, exporting = false;
@@ -59,9 +69,12 @@ function refresh() {
   total = clipsLength(P.clips);
   words = timelineWords(P.clips, P.words);
   captions = chunkWords(words, parseInt(P.maxWords, 10) || STYLES[P.style].maxWords);
+  const st = STYLES[P.style];
+  look = { ...st, font: P.font, color: P.textColor, highlight: P.highlight, upper: P.caps, glow: P.glow, scale: P.capSize, y: P.capY, behindY: P.behindY };
+  if (P.font !== st.font) look.keyFont = null; // a chosen font also applies to the big word
   T = Math.min(T, total);
   if (selected && !getSelected()) selected = null;
-  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => g.text).join("") || "Aa").then(repaint);
+  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => g.text).join("") || "Aa", [P.font, "inter"]).then(repaint);
   if (needsPerson() && !personReady()) startPerson();
   sizeView();
   renderControls();
@@ -70,7 +83,8 @@ function refresh() {
   show(T);
 }
 
-const needsPerson = () => P.graphics.some((g) => g.behind);
+const stackBehind = () => P.behind && STYLES[P.style].layout === "stack";
+const needsPerson = () => stackBehind() || P.graphics.some((g) => g.behind);
 function startPerson() {
   return loadPerson().then(repaint, (err) => {
     console.error(err);
@@ -87,21 +101,55 @@ function sizeView() {
   const [W, H] = outputSize(first.videoWidth, first.videoHeight, P.aspect);
   if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
 }
-function paint(video, t) {
+function drawFrame(to, video, zoom = 1) {
   const W = view.width, H = view.height;
   const [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, W, H);
-  const z = zoomAt(captions, t, STYLES[P.style].zoom);
-  ctx.drawImage(video, cx + (cw - cw / z) / 2, cy + (ch - ch / z) / 2, cw / z, ch / z, 0, 0, W, H);
-  if (P.showGraphics) {
-    // where big words overlap, the one that started last shows
-    const g = P.graphics.filter((o) => t >= o.start && t < o.end).reduce((a, o) => (a && a.start > o.start ? a : o), null);
-    if (g) {
-      const person = g.behind && personReady() ? cutOutPerson(view) : null;
-      drawBigWord(ctx, g, t, W, H);
-      if (person) ctx.drawImage(person, 0, 0);
-    }
-  }
-  if (P.showCaptions) drawCaption(ctx, captionAt(captions, t), STYLES[P.style], W, H, P);
+  to.drawImage(video, cx + (cw - cw / zoom) / 2, cy + (ch - ch / zoom) / 2, cw / zoom, ch / zoom, 0, 0, W, H);
+}
+
+// the last picture of the clip before a transition
+const still = document.createElement("canvas"), stillCtx = still.getContext("2d");
+let stillKey = null;
+const keyOf = (clip) => `${clip.mediaId}:${clip.e}:${view.width}x${view.height}:${P.zoom}`;
+function keepStill(clip, t) {
+  if (still.width !== view.width || still.height !== view.height) { still.width = view.width; still.height = view.height; }
+  drawFrame(stillCtx, media.get(clip.mediaId).video, zoomAt(captions, t, P.zoom));
+  stillKey = keyOf(clip);
+}
+/** The transition running at time t: { type, prev, start, p } or null. */
+function transitionAt(t) {
+  const at = locate(P.clips, t), type = at?.i > 0 && at.clip.tr;
+  if (!type) return null;
+  const p = (t - at.offset) / Math.min(P.trLen, (at.clip.e - at.clip.s) * 0.8);
+  return p < 1 ? { type, prev: P.clips[at.i - 1], start: at.offset, p: Math.max(0, p) } : null;
+}
+async function fetchStill(t) {
+  const tr = transitionAt(t);
+  if (!tr || stillKey === keyOf(tr.prev)) return;
+  const m = media.get(tr.prev.mediaId);
+  await seek(m.video, Math.min(tr.prev.e, m.duration) - 0.03);
+  if (!run || run.video !== m.video || m.video.paused) keepStill(tr.prev, tr.start - 0.01);
+}
+
+function paint(video, t) {
+  const W = view.width, H = view.height;
+  drawFrame(ctx, video, zoomAt(captions, t, P.zoom));
+  const tr = transitionAt(t);
+  if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor);
+
+  const cap = P.showCaptions ? captionAt(captions, t) : null;
+  const on = P.showGraphics ? P.graphics.filter((o) => t >= o.start && t < o.end) : [];
+  // where big words overlap, the one that started last shows
+  const word = on.filter((o) => !o.icon).reduce((a, o) => (a && a.start > o.start ? a : o), null);
+  const shown = [...(word ? [word] : []), ...on.filter((o) => o.icon)];
+  const draw = (g) => (g.icon ? drawCard : drawBigWord)(ctx, g, t, W, H);
+  const capBehind = cap && stackBehind() && !word; // a big word already fills that place
+  const person = (capBehind || shown.some((g) => g.behind)) && personReady() ? cutOutPerson(view) : null;
+  shown.filter((g) => g.behind).forEach(draw);
+  if (capBehind) drawCaption(ctx, cap, look, W, H, t, "back");
+  if (person) ctx.drawImage(person, 0, 0);
+  shown.filter((g) => !g.behind).forEach(draw);
+  if (cap) drawCaption(ctx, cap, look, W, H, t, capBehind ? "front" : "all");
 }
 
 let showing = false, showAgain = false;
@@ -116,6 +164,7 @@ async function show(t) {
     const at = locate(P.clips, T);
     if (!at || run) break;
     const m = media.get(at.clip.mediaId);
+    await fetchStill(T);
     await seek(m.video, Math.min(at.src, m.duration - 0.03));
     if (!run) paint(m.video, T);
   } while (showAgain);
@@ -148,6 +197,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
   const live = () => run === me;
   const from = locate(P.clips, t);
   let offset = from.offset, prev = null;
+  await fetchStill(t);
   for (let i = from.i; i < P.clips.length && live(); i++) {
     const c = P.clips[i], v = media.get(c.mediaId).video;
     const smooth = prev && prev.mediaId === c.mediaId && Math.abs(prev.e - c.s) < 0.02 && !v.paused;
@@ -158,9 +208,9 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
       if (!live()) break;
       paint(v, offset + v.currentTime - c.s);
       onRoll();
-      if (prev && STYLES[P.style].whoosh) whoosh(connectSound.out);
+      if (prev && (STYLES[P.style].whoosh || (c.tr && P.trSound))) whoosh(connectSound.out);
       await v.play();
-    }
+    } else if (c.tr && P.trSound) whoosh(connectSound.out);
     await new Promise((done) => {
       const tick = async () => {
         if (!live()) return done();
@@ -173,6 +223,8 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
         const src = v.currentTime;
         T = Math.max(offset, Math.min(offset + c.e - c.s, offset + src - c.s));
         paint(v, T);
+        // keep the last picture before the cut; by the time the cut is noticed, the next shot may already show
+        if (P.clips[i + 1]?.tr && src > c.e - 0.3 && src < c.e - 0.02) keepStill(c, T);
         movePlayhead(true);
         if (src >= c.e - 0.02 || v.ended) return done();
         requestAnimationFrame(tick);
@@ -180,6 +232,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
       requestAnimationFrame(tick);
     });
     offset += c.e - c.s;
+    if (live() && P.clips[i + 1]?.tr && stillKey !== keyOf(c)) keepStill(c, offset - 0.01);
     prev = c;
   }
   me.video?.pause();
@@ -271,6 +324,7 @@ function renderTimeline() {
   $("clips").replaceChildren(...P.clips.map((c, i) => {
     const b = place(el("button", "clip" + (isOn("clip", c.id) ? " on" : "")), offset, offset + c.e - c.s);
     b.dataset.clip = c.id;
+    if (i && c.tr) b.append(el("span", "join"));
     b.setAttribute("aria-label", `Clip ${i + 1}, ${(c.e - c.s).toFixed(1)} seconds`);
     b.append(el("span", "grip l"), el("span", "grip r"));
     offset += c.e - c.s;
@@ -392,7 +446,7 @@ content.addEventListener("click", (e) => { // a click, unlike pointerdown, is no
   if (clip) select({ type: "clip", id: clip.dataset.clip });
   else if (cap) select({ type: "caption", start: +cap.dataset.caption });
   else select(null);
-  if (cap) show(+cap.dataset.caption + 0.01);
+  if (cap) show(getSelected().end - 0.03); // by then every word of it is on screen
   else if (e.detail) show(timeAt(e));
 });
 
@@ -467,6 +521,13 @@ function input(type, value, oninput, attrs = {}) {
   i.oninput = () => oninput(i.value);
   return i;
 }
+function choice(options, value, onpick) {
+  const s = el("select");
+  for (const [v, label] of Object.entries(options)) s.append(new Option(label, v));
+  s.value = value;
+  s.onchange = () => onpick(s.value);
+  return s;
+}
 const pair = (...nodes) => { const d = el("div", "pair"); d.append(...nodes); return d; };
 
 let propsKey = null;
@@ -493,23 +554,31 @@ function renderProps() {
       el("p", "hint", `${(s.e - s.s).toFixed(1)} s from ${media.get(s.mediaId).name}. Drag its yellow edges to trim.`),
       pair(button("Split here", split), button("Delete", removeSelected)),
       el("p"), pair(earlier, later),
+      ...(i ? [field("Transition into this clip", choice({ "": "None", ...TRANSITIONS }, s.tr || "", (v) => {
+        change(() => { P.clips = P.clips.map((c) => (c.id === s.id ? { ...c, tr: v } : c)); });
+        preview(clipStart(P.clips, i));
+      }))] : []),
     );
   } else if (selected.type === "graphic") {
     const set = (k, v) => change(() => { Object.assign(P.graphics.find((g) => g.id === s.id), { [k]: v, auto: false }); }, `g${s.id}${k}`);
     const where = input("checkbox", "on", () => set("behind", where.checked), { checked: s.behind });
+    const card = !!s.icon;
+    const names = Object.fromEntries(Object.keys(ICONS).map((k) => [k, k[0].toUpperCase() + k.slice(1).replaceAll("-", " ")]));
+    const echo = input("checkbox", "on", () => set("echo", echo.checked), { checked: !!s.echo });
     box.replaceChildren(
-      el("h2", "", "Big word"),
+      el("h2", "", card ? "Icon card" : "Big word"),
       field("Text", input("text", s.text, (v) => set("text", v))),
+      ...(card ? [field("Icon", choice(names, s.icon, (v) => set("icon", v)))] : []),
       field("Behind the person", where, true),
-      field("Height on screen", input("range", s.y, (v) => set("y", +v), { min: 0.05, max: 0.95, step: 0.01 })),
-      field("Size", input("range", s.size, (v) => set("size", +v), { min: 0.3, max: 1.3, step: 0.01 })),
+      ...(card ? [field("Left to right", input("range", s.x, (v) => set("x", +v), { min: 0.05, max: 0.95, step: 0.01 }))] : [field("Faded repeats below", echo, true)]),
+      field("Up and down", input("range", s.y, (v) => set("y", +v), { min: 0.05, max: 0.95, step: 0.01 })),
+      field("Size", input("range", s.size, (v) => set("size", +v), { min: 0.3, max: 1.6, step: 0.01 })),
       field("Colour", input("color", s.color, (v) => set("color", v)), true),
-      button("Delete word", removeSelected, "btn block"),
+      button(card ? "Delete card" : "Delete word", removeSelected, "btn block"),
     );
     // range inputs clamp to 0..100 until min and max are set, so set their values last
-    const [y, size] = box.querySelectorAll("input[type=range]");
-    y.value = s.y;
-    size.value = s.size;
+    const sliders = [...box.querySelectorAll("input[type=range]")];
+    (card ? ["x", "y", "size"] : ["y", "size"]).forEach((k, n) => { sliders[n].value = s[k]; });
   } else {
     const text = input("textarea", s.words.map((w) => w.word).join(" "), () => {});
     box.replaceChildren(
@@ -638,28 +707,43 @@ async function cutPauses() {
   return `${saved.toFixed(1)} s of pauses cut. ${clock(total)} is left.`;
 }
 
-async function autoHeight() {
-  await show(T);
-  const at = locate(P.clips, T), m = media.get(at.clip.mediaId);
-  const frame = document.createElement("canvas"); // a clean frame, without captions
+/** The current frame without captions or graphics. */
+function cleanFrame() {
+  const frame = document.createElement("canvas");
   frame.width = view.width;
   frame.height = view.height;
-  frame.getContext("2d").drawImage(m.video, ...cropRect(m.video.videoWidth, m.video.videoHeight, frame.width, frame.height), 0, 0, frame.width, frame.height);
-  const top = headTop(frame);
-  return top === null ? 0.3 : Math.min(0.6, Math.max(0.14, top)); // the head covers the lower half of the word
+  drawFrame(frame.getContext("2d"), media.get(locate(P.clips, T).clip.mediaId).video);
+  return frame;
+}
+const wordHeight = (top) => Math.min(0.6, Math.max(0.14, top)); // the head covers the lower half of the word
+async function autoHeight() {
+  await show(T);
+  const top = headTop(cleanFrame());
+  return top === null ? 0.3 : wordHeight(top);
+}
+async function needPerson() {
+  say("Loading the AI that finds you in the video", { value: null });
+  await loadPerson().catch((err) => {
+    console.error(err);
+    throw new Error("Couldn't load the AI that finds you in the video. Check your internet and try again.");
+  });
+}
+const makeWord = (y, o) => ({ id: uid(), size: 1, echo: $("wordEcho").checked, color: $("wordColor").value, behind: true, y, ...o });
+const makeCard = (o) => ({ id: uid(), size: 1, x: 0.2, y: stackBehind() ? 0.5 : 0.22, color: P.highlight, behind: false, ...o });
+function addCard() {
+  const start = Math.min(T, Math.max(0, total - 0.5)), g = makeCard({ icon: "star", text: "Label", start, end: Math.min(total, start + 2) });
+  change(() => { P.graphics.push(g); P.showGraphics = true; });
+  select({ type: "graphic", id: g.id });
+  show(start + 0.5);
 }
 async function bigWords(fromSpeech) {
   if (fromSpeech && !words.length) {
     const message = await makeCaptions();
     if (!words.length) return message;
   }
-  say("Loading the AI that finds you in the video", { value: null });
-  await loadPerson().catch((err) => {
-    console.error(err);
-    throw new Error("Couldn't load the AI that finds you in the video. Check your internet and try again.");
-  });
+  await needPerson();
   const y = await autoHeight();
-  const make = (o) => ({ id: uid(), size: 1, color: $("wordColor").value, behind: true, y, ...o });
+  const make = (o) => makeWord(y, o);
   if (!fromSpeech) {
     const start = Math.min(T, Math.max(0, total - 0.5));
     const g = make({ text: "Word", start, end: Math.min(total, start + 2) });
@@ -671,11 +755,96 @@ async function bigWords(fromSpeech) {
   const picks = pickBigWords(words).map((o) => make({ ...o, end: Math.min(o.end, total), auto: true }));
   if (!picks.length) return "Couldn't find a strong word in the speech. Add one yourself.";
   change(() => {
-    P.graphics = [...P.graphics.filter((g) => !g.auto), ...picks].sort((a, b) => a.start - b.start);
+    P.graphics = [...P.graphics.filter((g) => !g.auto || g.icon), ...picks].sort((a, b) => a.start - b.start);
     P.showGraphics = true;
   });
   show(picks[0].start + 0.3);
   return `${picks.length} big words added. Tap one on the timeline to change it.`;
+}
+
+// ---------- transitions ----------
+/** Play a moment around a cut so the transition can be judged. */
+async function preview(at) {
+  stop();
+  await connectSound();
+  const playing = playFrom(Math.max(0, at - 0.6)), mine = run;
+  playIcon();
+  setTimeout(() => { if (run === mine) { stop(); show(at + P.trLen + 0.1); } }, 1300 + P.trLen * 1000);
+  playing.then(playIcon, () => {});
+}
+function setAllTransitions(pick) {
+  if (P.clips.length < 2) return say("Transitions sit between clips. Cut the pauses or split the video first.");
+  change(() => { P.clips = P.clips.map((c, i) => ({ ...c, tr: i ? pick(i) : "" })); });
+  if (pick(1)) preview(clipStart(P.clips, 1));
+}
+
+// ---------- auto edit ----------
+async function autoEdit() {
+  const before = JSON.stringify(P), depth = undoStack.length, use = (id) => $(id).checked;
+  if (use("autoCaptions") || use("autoWords") || use("autoCards")) if (!words.length) await makeCaptions();
+  const found = [];
+  const length = total;
+  if (use("autoPauses")) {
+    await cutPauses();
+    if (length - total > 0.05) found.push(`${(length - total).toFixed(1)} s of pauses cut`);
+  }
+
+  // look for places where the picture itself changes
+  const scenes = new Set();
+  if (use("autoTransitions")) for (const m of usedMedia()) {
+    say(`Looking for scene changes in ${m.name}`, { value: null });
+    const times = await findScenes(m);
+    if (!times.length) continue;
+    change(() => setClips(splitAtSource(P.clips, m.id, times)));
+    for (const c of P.clips) if (c.mediaId === m.id && times.some((t) => Math.abs(t - c.s) < 0.2)) scenes.add(c.id);
+  }
+
+  // is somebody in the picture, and how bright is it?
+  let person = false, y = 0.3;
+  if (use("autoWords")) {
+    try {
+      await needPerson();
+      await show(Math.min(1, total / 2));
+      const top = headTop(cleanFrame());
+      person = top !== null;
+      if (person) y = wordHeight(top);
+    } catch { found.push("couldn't load the AI that finds you, so no big words"); }
+  }
+
+  say("Choosing the edit", { value: null });
+  const speed = pace(words), energetic = $("autoEnergy").value ? $("autoEnergy").value === "high" : speed >= 2.8;
+  const loudness = (a, b) => {
+    let sum = 0, n = 0;
+    for (let t = a; t < b; t += 0.05) {
+      const at = locate(P.clips, t), peaks = media.get(at.clip.mediaId).peaks;
+      if (peaks) { sum += peaks[Math.floor(at.src * PEAKS_PER_SEC)] || 0; n++; }
+    }
+    return n ? sum / n : 0;
+  };
+  const plan = planAuto({ clips: P.clips, words, loudness, scenes, person, energetic });
+  const cards = use("autoCards") ? plan.cards : [], big = use("autoWords") ? plan.big : [];
+  change(() => {
+    P.showCaptions = use("autoCaptions");
+    P.zoom = energetic ? 1.08 : 1;
+    if (use("autoTransitions")) P.clips = P.clips.map((c) => ({ ...c, tr: plan.transitions[c.id] || "" }));
+    P.graphics = [
+      ...P.graphics.filter((g) => !g.auto),
+      ...big.map((o) => makeWord(y, { ...o, auto: true })),
+      ...cards.map((o) => makeCard({ ...o, auto: true })),
+    ].sort((a, b) => a.start - b.start);
+    P.showGraphics = true;
+  });
+  undoStack.length = Math.min(depth, undoStack.length); // one undo takes back the whole auto edit
+  undoStack.push(before);
+  setScale(fitScale());
+  show(0);
+  const count = (n, one, many = `${one}s`) => { if (n) found.push(`${n} ${n === 1 ? one : many}`); };
+  if (use("autoCaptions")) count(captions.length, "caption");
+  if (use("autoTransitions")) { count(scenes.size, "scene change"); count(Object.keys(plan.transitions).length, "transition"); }
+  count(big.length, "big word");
+  count(cards.length, "icon card");
+  const feel = speed ? ` ${energetic ? "Fast, energetic" : "Calm"} edit.` : "";
+  return `Auto edit done: ${found.join(", ") || "nothing needed changing"}.${feel} Press play, then change anything you like.`;
 }
 
 // ---------- library ----------
@@ -820,6 +989,11 @@ function showResult(blob) {
 }
 
 // ---------- controls ----------
+/** Inputs that simply show and change one project setting. */
+const BOUND = [
+  ["aspect", "aspect"], ["maxWords", "maxWords"], ["highlight", "highlight"], ["textColor", "textColor"], ["font", "font"], ["caps", "caps"],
+  ["glow", "glow"], ["capSize", "capSize"], ["capY", "capY"], ["zoomAmount", "zoom"], ["trLen", "trLen"], ["trColor", "trColor"], ["trSound", "trSound"],
+];
 function openTab(tab) {
   document.body.dataset.tab = tab;
   for (const b of $("rail").children) b.classList.toggle("on", b.dataset.tab === tab);
@@ -832,8 +1006,12 @@ function renderControls() {
   $("redoBtn").disabled = busy || !redoStack.length;
   $("deleteBtn").disabled = busy || !selected;
   $("projectName").textContent = none ? "" : media.get(P.clips[0].mediaId).name;
-  for (const id of ["aspect", "position", "highlight", "maxWords"]) $(id).value = P[id];
+  for (const [id, key] of BOUND) $(id)[$(id).type === "checkbox" ? "checked" : "value"] = P[key];
   [...$("styles").children].forEach((b) => b.classList.toggle("on", b.dataset.style === P.style));
+  $("behind").checked = P.behind;
+  $("behind").disabled = none || busy;
+  $("behindRow").hidden = STYLES[P.style].layout !== "stack";
+  $("capY").disabled = stackBehind();
   $("captionBtn").textContent = words.length ? "Make captions again" : "Make captions";
   for (const [id, on, icon] of [["showCaptions", P.showCaptions, "eye"], ["showGraphics", P.showGraphics, "eye"], ["soundBtn", P.sound, "sound"]]) {
     $(id).classList.toggle("off", !on);
@@ -843,19 +1021,27 @@ function renderControls() {
 }
 
 for (const [name, st] of Object.entries(STYLES)) {
-  const b = el("button", name);
+  const b = el("button", name), label = el("span", "", st.upper || st.keyUpper ? st.label.toUpperCase() : st.label);
   b.dataset.style = name;
-  b.title = st.desc;
-  const label = el("span", "", st.upper ? st.label.toUpperCase() : st.label);
-  if (st.highlight) label.style.color = st.highlight;
+  label.style.color = st.highlight;
   b.append(label);
-  b.onclick = () => change(() => { P.style = name; if (st.highlight) P.highlight = st.highlight.toLowerCase(); });
+  b.onclick = () => change(() => Object.assign(P, styleDefaults(name)));
   $("styles").append(b);
 }
-P.highlight = P.highlight.toLowerCase();
+for (const [k, f] of Object.entries(FONTS)) $("font").append(new Option(f.label, k));
+for (const [k, label] of Object.entries({ "": "None", ...TRANSITIONS })) {
+  const b = el("button", "", label);
+  b.onclick = () => { if (!busy) setAllTransitions(() => k); };
+  $("transitions").append(b);
+}
+$("mixBtn").onclick = () => setAllTransitions((i) => Object.keys(TRANSITIONS)[(i * 3) % 7]);
+$("cardBtn").onclick = addCard;
 
 for (const b of $("rail").children) b.onclick = () => openTab(b.dataset.tab);
-for (const id of ["aspect", "position", "highlight", "maxWords"]) $(id).oninput = (e) => change(() => { P[id] = e.target.value; }, id);
+for (const [id, key] of BOUND) $(id).oninput = ({ target: i }) => {
+  const v = i.type === "checkbox" ? i.checked : i.type === "range" ? +i.value : i.value;
+  change(() => { P[key] = v; }, key);
+};
 for (const [id, key] of [["showCaptions", "showCaptions"], ["showGraphics", "showGraphics"], ["soundBtn", "sound"]]) $(id).onclick = () => change(() => { P[key] = !P[key]; });
 const sliders = () => {
   $("minSilVal").textContent = `${$("minSilence").value} s`;
@@ -866,14 +1052,29 @@ $("minSilence").oninput = $("padding").oninput = sliders;
 $("file").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
 $("captionBtn").onclick = $("quickCaptions").onclick = () => task(makeCaptions);
 $("cutBtn").onclick = $("quickCut").onclick = () => task(cutPauses);
-$("autoBtn").onclick = () => task(async () => {
-  const heard = words.length ? "" : await makeCaptions();
-  const cut = await cutPauses();
-  return [heard, cut].filter(Boolean).join(" ");
-});
+$("autoBtn").onclick = $("quickAuto").onclick = () => task(autoEdit);
 $("wordFillBtn").onclick = $("quickWord").onclick = () => task(() => bigWords(true));
 $("wordAddBtn").onclick = () => task(() => bigWords(false));
-$("wordColor").oninput = (e) => { if (P.graphics.length) change(() => P.graphics.forEach((g) => { g.color = e.target.value; }), "wordColor"); };
+$("wordColor").oninput = (e) => { if (P.graphics.length) change(() => P.graphics.forEach((g) => { if (!g.icon) g.color = e.target.value; }), "wordColor"); };
+$("wordEcho").onchange = (e) => { if (P.graphics.length) change(() => P.graphics.forEach((g) => { if (!g.icon) g.echo = e.target.checked; })); };
+$("behind").onchange = (e) => {
+  if (!e.target.checked) return change(() => { P.behind = false; });
+  task(async () => {
+    if (P.clips.length) {
+      await needPerson();
+      const y = await autoHeight();
+      change(() => { P.behind = true; P.behindY = y; });
+    }
+  });
+};
+for (const [name, color] of [["Lime", "#d4f53c"], ["Yellow", "#f2e30c"], ["Red", "#ff2a2a"], ["Green", "#2fe07a"], ["Light grey", "#d5d7da"]]) {
+  const b = el("button");
+  b.style.background = color;
+  b.title = name;
+  b.setAttribute("aria-label", name);
+  b.onclick = () => change(() => { P.highlight = color; });
+  $("swatches").append(b);
+}
 $("restoreBtn").onclick = () => {
   change(() => setClips(usedMedia().map((m) => ({ id: uid(), mediaId: m.id, s: 0, e: m.duration }))));
   setScale(fitScale());

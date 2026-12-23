@@ -19,7 +19,10 @@ Everything runs locally. No paid API, no upload.
 Open **https://vertex0000.github.io/ai-video-editor/** on any phone or computer and add a video. It opens in an editor with a library, a preview and a timeline (Captions, Graphics and Video tracks).
 Everything happens inside your browser; the video is never uploaded.
 
-- **Do both in one tap** makes word-by-word captions and cuts the pauses. Each can also be run alone.
+- **Auto edit** makes captions, cuts pauses, and adds transitions, big words and icon cards. It goes by your words, loudness, pauses, scene changes and whether a person is in the picture. It does not understand what the picture shows. One undo takes it all back.
+- 14 caption styles. Colours, font, size, height, glow, capitals and zoom can be changed for each.
+- 7 transitions (Zoom, Whip, Flash, Fade, Slide, Circle, Glitch) for all cuts or just one, with length, colour and sound settings.
+- Caption style **Stack** shows one big coloured word with the small words around it, in front of the speaker or behind their head. **Duo** is two slanted lines, white then coloured.
 - Caption styles **Punch** and **Soft** also zoom in on every other phrase and add a whoosh on cuts.
 - **Big word behind you** puts one large word per phrase behind the speaker's head. You can change its text, colour, size and place.
 - On the timeline: tap a caption to fix its text, drag a clip's edges to trim, split, delete, reorder, undo.
@@ -27,6 +30,7 @@ Everything happens inside your browser; the video is never uploaded.
 - First run downloads the speech AI once (40–250 MB, then cached).
 - The final video is recorded in real time, so keep the tab open and the screen on.
 - Chrome 126+ and Safari save MP4; older browsers save WebM.
+- Icons are from Lucide (ISC License).
 - Finding the person uses MediaPipe (Apache 2.0), downloaded once (about 14 MB).
 - The browser version can't be controlled by Claude. For that, use the desktop version below.
 

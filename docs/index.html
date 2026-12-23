@@ -7,8 +7,8 @@
 <title>AI Video Editor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Poppins:wght@800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=6">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body data-tab="library">
 
@@ -16,6 +16,7 @@
   <symbol id="i-library" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-captions" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 11h4M14 11h3M7 15h7M17 15h0"/></symbol>
   <symbol id="i-word" viewBox="0 0 24 24"><path d="M3 9V5h18v4M12 5v5M12 21v-2"/><circle cx="12" cy="12.5" r="2.5"/><path d="M6 21c0-3.300 2.700-5 6-5s6 1.700 6 5"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><path d="M4 20 15 9M13 7l4 4M18 3v4M16 5h4M6 4v3M4.500 5.500h3M19 14v4M17 16h4"/></symbol>
   <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="6.500" r="2.500"/><circle cx="6" cy="17.500" r="2.500"/><path d="M8.200 8 20 17M8.200 16 20 7"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
   <symbol id="i-split" viewBox="0 0 24 24"><path d="M12 3v18M8 7H4v10h4M16 7h4v10h-4"/></symbol>
@@ -50,9 +51,10 @@
 
 <nav class="rail" id="rail" aria-label="Tools">
   <button data-tab="library"><svg><use href="#i-library"/></svg>Library</button>
+  <button data-tab="auto"><svg><use href="#i-auto"/></svg>Auto edit</button>
   <button data-tab="captions"><svg><use href="#i-captions"/></svg>Captions</button>
-  <button data-tab="word"><svg><use href="#i-word"/></svg>Big word</button>
-  <button data-tab="pauses"><svg><use href="#i-cut"/></svg>Pauses</button>
+  <button data-tab="word"><svg><use href="#i-word"/></svg>Graphics</button>
+  <button data-tab="pauses"><svg><use href="#i-cut"/></svg>Cuts</button>
   <button data-tab="edit" class="phone"><svg><use href="#i-edit"/></svg>Edit</button>
 </nav>
 
@@ -66,23 +68,45 @@
     <p class="hint" id="libraryHint">Your videos stay on this device. Nothing is uploaded.</p>
   </section>
 
+  <section data-panel="auto">
+    <h2>Auto edit</h2>
+    <p class="hint">Listens to what you say, finds pauses, loud moments and scene changes, checks if someone is in the picture, then edits to match.</p>
+    <label class="f inline">Captions <input type="checkbox" id="autoCaptions" checked></label>
+    <label class="f inline">Cut the pauses <input type="checkbox" id="autoPauses" checked></label>
+    <label class="f inline">Transitions <input type="checkbox" id="autoTransitions" checked></label>
+    <label class="f inline">Big words behind you <input type="checkbox" id="autoWords" checked></label>
+    <label class="f inline">Icon cards for what you say <input type="checkbox" id="autoCards" checked></label>
+    <label class="f">Energy
+      <select id="autoEnergy">
+        <option value="">Match my speaking speed</option>
+        <option value="low">Calm</option>
+        <option value="high">Energetic</option>
+      </select>
+    </label>
+    <button class="btn primary block" id="autoBtn" data-task>Edit my video</button>
+    <p class="hint">It uses the caption style you picked in Captions. One undo takes the whole edit back.</p>
+  </section>
+
   <section data-panel="captions">
     <h2>Captions</h2>
     <div class="styles" id="styles"></div>
-    <label class="f">Position
-      <select id="position">
-        <option value="bottom">Bottom</option>
-        <option value="middle">Middle</option>
-        <option value="top">Top</option>
-      </select>
-    </label>
-    <label class="f">Words per line
+    <h3>Change this style</h3>
+    <label class="f inline">Key word colour <input type="color" id="highlight"></label>
+    <div class="swatches" id="swatches"></div>
+    <label class="f inline">Text colour <input type="color" id="textColor"></label>
+    <label class="f">Font <select id="font"></select></label>
+    <label class="f">Size <input type="range" id="capSize" min="0.5" max="1.6" step="0.02"></label>
+    <label class="f">Up and down <input type="range" id="capY" min="0.08" max="0.94" step="0.01"></label>
+    <label class="f">Glow <input type="range" id="glow" min="0" max="1" step="0.02"></label>
+    <label class="f inline">All capitals <input type="checkbox" id="caps"></label>
+    <label class="f inline" id="behindRow">Big word behind the person <input type="checkbox" id="behind"></label>
+    <label class="f">Words per caption
       <select id="maxWords">
         <option value="">Style default</option>
-        <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+        <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option>
       </select>
     </label>
-    <label class="f inline">Active word colour <input type="color" id="highlight"></label>
+    <label class="f">Zoom in on every other caption <input type="range" id="zoomAmount" min="1" max="1.3" step="0.01"></label>
     <h3>Speech AI</h3>
     <label class="f">Language
       <select id="language">
@@ -112,9 +136,22 @@
     <button class="btn primary block" id="wordFillBtn" data-task>Pick words from my speech</button>
     <button class="btn block" id="wordAddBtn" data-task>Add one word here</button>
     <label class="f inline">Colour <input type="color" id="wordColor" value="#ffffff"></label>
+    <label class="f inline">Faded repeats below <input type="checkbox" id="wordEcho"></label>
+    <hr>
+    <h2>Icon card</h2>
+    <p class="hint">A small card with an icon and a label. Change both after adding it.</p>
+    <button class="btn block" id="cardBtn" data-task>Add a card here</button>
   </section>
 
   <section data-panel="pauses">
+    <h2>Transitions</h2>
+    <p class="hint">Pick one for every cut. To change just one cut, tap the clip after it.</p>
+    <div class="transitions" id="transitions"></div>
+    <button class="btn block" id="mixBtn" data-task>Mix them</button>
+    <label class="f">Length <input type="range" id="trLen" min="0.15" max="1" step="0.05"></label>
+    <label class="f inline">Flash and circle colour <input type="color" id="trColor"></label>
+    <label class="f inline">Whoosh sound <input type="checkbox" id="trSound"></label>
+    <hr>
     <h2>Cut the pauses</h2>
     <label class="f">Cut pauses longer than <output id="minSilVal"></output>
       <input type="range" id="minSilence" min="0.2" max="1.5" step="0.1" value="0.5">
@@ -141,7 +178,7 @@
   <section id="props"></section>
   <section id="quick">
     <h2>Quick edits</h2>
-    <button class="step" id="autoBtn" data-task><svg><use href="#i-play"/></svg><span><b>Do both in one tap</b><small>Captions, then pauses cut</small></span></button>
+    <button class="step" id="quickAuto" data-task><svg><use href="#i-auto"/></svg><span><b>Auto edit</b><small>Does all of this for you</small></span></button>
     <button class="step" id="quickCaptions" data-task><svg><use href="#i-captions"/></svg><span><b>Add captions</b><small>Word by word, in your style</small></span></button>
     <button class="step" id="quickCut" data-task><svg><use href="#i-cut"/></svg><span><b>Cut the pauses</b><small>Removes the silent parts</small></span></button>
     <button class="step" id="quickWord" data-task><svg><use href="#i-word"/></svg><span><b>Big word behind you</b><small>One for each phrase</small></span></button>
@@ -204,6 +241,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>
