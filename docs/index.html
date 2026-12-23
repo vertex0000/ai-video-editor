@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <title>AI Video Editor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body data-tab="library">
 
@@ -17,6 +17,7 @@
   <symbol id="i-captions" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 11h4M14 11h3M7 15h7M17 15h0"/></symbol>
   <symbol id="i-word" viewBox="0 0 24 24"><path d="M3 9V5h18v4M12 5v5M12 21v-2"/><circle cx="12" cy="12.5" r="2.5"/><path d="M6 21c0-3.300 2.700-5 6-5s6 1.700 6 5"/></symbol>
   <symbol id="i-auto" viewBox="0 0 24 24"><path d="M4 20 15 9M13 7l4 4M18 3v4M16 5h4M6 4v3M4.500 5.500h3M19 14v4M17 16h4"/></symbol>
+  <symbol id="i-motion" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2.500"/><path d="M19 7v10M22 9v6M7 15v-3M10 15V9M13 15v-5"/></symbol>
   <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="6.500" r="2.500"/><circle cx="6" cy="17.500" r="2.500"/><path d="M8.200 8 20 17M8.200 16 20 7"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
   <symbol id="i-split" viewBox="0 0 24 24"><path d="M12 3v18M8 7H4v10h4M16 7h4v10h-4"/></symbol>
@@ -31,13 +32,25 @@
   <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.500 6A9 9 0 0 1 12 5.500c6 0 9.500 6.500 9.500 6.500a16 16 0 0 1-2.700 3.400M6 8a16 16 0 0 0-3.500 4S6 18.500 12 18.500a9 9 0 0 0 3.700-.8"/></symbol>
   <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"/></symbol>
   <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
+  <symbol id="i-claude" viewBox="0 0 24 24"><path d="M4.500 6.500a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H11l-4.500 4v-4.200a3 3 0 0 1-2-2.800z"/><path d="M12 7v6M9.400 8.500l5.200 3M14.600 8.500l-5.200 3"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
 </svg>
 
+<nav class="rail" id="rail" aria-label="Tools">
+  <button data-tab="library" data-name="Library"><svg><use href="#i-library"/></svg><span>Library</span></button>
+  <button data-tab="auto" data-name="Claude"><svg><use href="#i-claude"/></svg><span>Claude</span></button>
+  <button data-tab="captions" data-name="Captions"><svg><use href="#i-captions"/></svg><span>Captions</span></button>
+  <button data-tab="motion" data-name="Motion"><svg><use href="#i-motion"/></svg><span>Motion</span></button>
+  <button data-tab="word" data-name="Graphics"><svg><use href="#i-word"/></svg><span>Graphics</span></button>
+  <button data-tab="pauses" data-name="Cuts"><svg><use href="#i-cut"/></svg><span>Cuts</span></button>
+  <button data-tab="edit" data-name="Edit" class="phone"><svg><use href="#i-edit"/></svg><span>Edit</span></button>
+</nav>
+
 <header class="top">
   <h1>AI Video Editor</h1>
-  <span class="project" id="projectName"></span>
+  <p class="facts" id="facts" hidden></p>
   <label class="shape"><span class="sr">Video shape</span>
     <select id="aspect">
       <option value="original">Original</option>
@@ -49,42 +62,30 @@
   <button class="btn primary" id="exportBtn" disabled>Export</button>
 </header>
 
-<nav class="rail" id="rail" aria-label="Tools">
-  <button data-tab="library"><svg><use href="#i-library"/></svg>Library</button>
-  <button data-tab="auto"><svg><use href="#i-auto"/></svg>Auto edit</button>
-  <button data-tab="captions"><svg><use href="#i-captions"/></svg>Captions</button>
-  <button data-tab="word"><svg><use href="#i-word"/></svg>Graphics</button>
-  <button data-tab="pauses"><svg><use href="#i-cut"/></svg>Cuts</button>
-  <button data-tab="edit" class="phone"><svg><use href="#i-edit"/></svg>Edit</button>
-</nav>
-
 <aside class="panel" id="panel">
   <section data-panel="library">
-    <h2>Library</h2>
-    <label class="btn block"><svg><use href="#i-plus"/></svg>Add video
-      <input type="file" id="file" accept="video/*" multiple class="sr">
-    </label>
+    <div class="title">
+      <h2>Your videos</h2>
+      <label class="round" title="Add a video"><svg><use href="#i-plus"/></svg><span class="sr">Add a video</span>
+        <input type="file" id="file" accept="video/*" multiple class="sr">
+      </label>
+    </div>
     <div class="media" id="media"></div>
-    <p class="hint" id="libraryHint">Your videos stay on this device. Nothing is uploaded.</p>
+    <p class="hint" id="libraryHint"></p>
   </section>
 
   <section data-panel="auto">
-    <h2>Auto edit</h2>
-    <p class="hint">Listens to what you say, finds pauses, loud moments and scene changes, checks if someone is in the picture, then edits to match.</p>
-    <label class="f inline">Captions <input type="checkbox" id="autoCaptions" checked></label>
-    <label class="f inline">Cut the pauses <input type="checkbox" id="autoPauses" checked></label>
-    <label class="f inline">Transitions <input type="checkbox" id="autoTransitions" checked></label>
-    <label class="f inline">Big words behind you <input type="checkbox" id="autoWords" checked></label>
-    <label class="f inline">Icon cards for what you say <input type="checkbox" id="autoCards" checked></label>
-    <label class="f">Energy
-      <select id="autoEnergy">
-        <option value="">Match my speaking speed</option>
-        <option value="low">Calm</option>
-        <option value="high">Energetic</option>
-      </select>
-    </label>
-    <button class="btn primary block" id="autoBtn" data-task>Edit my video</button>
-    <p class="hint">It uses the caption style you picked in Captions. One undo takes the whole edit back.</p>
+    <h2>Claude</h2>
+    <div id="autoLocal" hidden>
+      <p class="hint">Claude listens to the video and looks at it, then makes the whole edit: captions, cuts, transitions, motion scenes and icons for what is said. All of it can be changed.</p>
+      <label class="f inline">Start as soon as I add a video <input type="checkbox" id="autoStart" checked></label>
+      <button class="btn primary block" id="autoBtn" data-task>Let Claude edit it</button>
+      <p class="hint">Still pictures from the video and the words said in it go to Claude, through your own Claude account, and count towards your plan. The video file stays on this computer. The language and quality of the speech AI are set in Captions.</p>
+    </div>
+    <div id="autoWeb">
+      <p class="hint" id="autoWhy">Claude listens to a video, looks at it, and makes the whole edit. That works in the desktop version, because this web page can't reach your Claude.</p>
+      <a class="btn block" href="https://github.com/vertex0000/ai-video-editor#1-set-it-up-once" target="_blank" rel="noopener">How to set it up</a>
+    </div>
   </section>
 
   <section data-panel="captions">
@@ -129,6 +130,13 @@
     </label>
   </section>
 
+  <section data-panel="motion">
+    <h2>Motion scenes</h2>
+    <p class="hint">Animated screens that cover the video for a moment while your voice goes on. Pick a look, then tap one to add it at the playhead.</p>
+    <div class="themes" id="themes"></div>
+    <div class="templates" id="templates"></div>
+  </section>
+
   <section data-panel="word">
     <h2>Big word behind you</h2>
     <div class="look" aria-hidden="true"><b>WORD</b><i></i></div>
@@ -163,25 +171,31 @@
     <button class="btn block" id="restoreBtn" data-task>Bring everything back</button>
     <p class="hint">More accurate after captions are made, because it then cuts between words.</p>
   </section>
+  <a class="promo" id="promo" href="https://github.com/vertex0000/ai-video-editor#1-set-it-up-once" target="_blank" rel="noopener">Let Claude edit for you<small>Runs on your computer with your Claude plan</small></a>
 </aside>
 
 <main class="stage" id="stage">
   <canvas id="view" width="16" height="9" hidden></canvas>
-  <label class="empty" id="empty" for="file">
-    <b>Drop a video here</b>
-    <span>or tap to choose one from this device</span>
-  </label>
 </main>
 
-<aside class="inspector" id="inspector">
-  <div class="status" id="status" role="status" hidden><p></p><progress max="1"></progress></div>
+<aside class="side" id="side">
   <section id="props"></section>
-  <section id="quick">
-    <h2>Quick edits</h2>
-    <button class="step" id="quickAuto" data-task><svg><use href="#i-auto"/></svg><span><b>Auto edit</b><small>Does all of this for you</small></span></button>
-    <button class="step" id="quickCaptions" data-task><svg><use href="#i-captions"/></svg><span><b>Add captions</b><small>Word by word, in your style</small></span></button>
-    <button class="step" id="quickCut" data-task><svg><use href="#i-cut"/></svg><span><b>Cut the pauses</b><small>Removes the silent parts</small></span></button>
-    <button class="step" id="quickWord" data-task><svg><use href="#i-word"/></svg><span><b>Big word behind you</b><small>One for each phrase</small></span></button>
+  <section class="chat" id="chat" aria-label="Chat">
+    <div class="talk" id="talk" role="log"></div>
+    <div class="status" id="status" role="status" hidden><p></p><progress max="1"></progress></div>
+    <div class="quick" id="quick" hidden>
+      <button class="btn" id="quickCaptions" data-task>Add captions</button>
+      <button class="btn" id="quickCut" data-task>Cut the pauses</button>
+      <button class="btn" id="quickWord" data-task>Big words behind you</button>
+    </div>
+    <form class="composer" id="composer">
+      <label class="drop" id="empty" for="file"><svg><use href="#i-plus"/></svg><span><b>Add a video</b><small>Tap to choose one, or drop it anywhere on this page</small></span></label>
+      <div class="ask" id="ask" hidden>
+        <label class="sr" for="wish">Message to Claude</label>
+        <textarea id="wish" rows="1" placeholder="Tell Claude what you want"></textarea>
+        <button class="round dark" id="sendBtn" aria-label="Send"><svg><use href="#i-send"/></svg></button>
+      </div>
+    </form>
   </section>
 </aside>
 
@@ -241,6 +255,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>

@@ -1,3 +1,3 @@
-"""ai-video-editor: a local, Claude-connected video editing toolkit (pause cutting + word-by-word captions)."""
+"""ai-video-editor: a local, Claude-connected video editor."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

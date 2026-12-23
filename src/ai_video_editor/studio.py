@@ -1,0 +1,180 @@
+"""Serves the editor page on this computer only, and hands it videos with the edits Claude made for them."""
+
+from __future__ import annotations
+
+import atexit
+import json
+import mimetypes
+import shutil
+import sys
+import tempfile
+import threading
+import uuid
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from . import brain
+from .plan import WEB, check
+from .watch import watch
+
+PORT = 8765
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png"}
+
+
+class Job:
+    """Work that takes minutes, done in the background while somebody asks how far it is."""
+
+    def __init__(self, work):
+        self.status, self.result, self.error = "Starting", None, None
+        self.thread = threading.Thread(target=self._run, args=(work,), daemon=True)
+        self.thread.start()
+
+    def _run(self, work):
+        try:
+            self.result = work(self._say)
+        except Exception as err:  # noqa: BLE001 - shown to the user
+            print(f"{type(err).__name__}: {err}", file=sys.stderr)
+            self.error = str(err) or type(err).__name__
+
+    def _say(self, text: str):
+        self.status = text
+
+
+class Studio:
+    def __init__(self):
+        self.edits: dict[str, dict] = {}  # id -> { name, path, words, plan, and for changes: seen, raw }
+        self.jobs: dict[str, Job] = {}
+        self.server = None
+        self.lock = threading.Lock()
+
+    def start(self) -> str:
+        """Start serving, if not already. Returns the address."""
+        with self.lock:
+            if not self.server:
+                handler = type("Handler", (_Handler,), {"studio": self})
+                try:
+                    self.server = _Server(("127.0.0.1", PORT), handler)
+                except OSError:  # already used, for example by a second copy
+                    self.server = _Server(("127.0.0.1", 0), handler)
+                self.folder = Path(tempfile.mkdtemp(prefix="video_editor_"))
+                atexit.register(shutil.rmtree, self.folder, ignore_errors=True)
+                threading.Thread(target=self.server.serve_forever, daemon=True).start()
+            return f"http://127.0.0.1:{self.server.server_port}/"
+
+    def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None) -> str:
+        """raw: the plan as Claude wrote it. Raises PlanError if something in it is wrong."""
+        plan = check(raw, seen["words"], seen["length"])
+        key = uuid.uuid4().hex
+        self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw}
+        return key
+
+    def _job(self, work) -> str:
+        key = uuid.uuid4().hex
+        self.jobs[key] = Job(work)
+        return key
+
+    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str) -> str:
+        def work(say):
+            seen = watch(str(path), model_size=model, language=language, on_status=say)
+            seen["brief"] = seen["brief"].replace(path.name, name, 1)
+            return self.add_edit(str(path), seen, brain.make_plan(seen, wish, on_status=say), name)
+
+        return self._job(work)
+
+    def change(self, edit: dict, wish: str) -> str:
+        return self._job(lambda say: self.add_edit(edit["path"], edit["seen"], brain.make_plan(edit["seen"], wish, edit["raw"], say), edit["name"]))
+
+    def show(self, edit: str | None = None) -> str:
+        url = self.start() + (f"?edit={edit}" if edit else "")
+        webbrowser.open(url)
+        return url
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = sys.platform != "win32"  # on Windows this would let two copies share the port
+
+
+class _Handler(BaseHTTPRequestHandler):
+    studio: Studio
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):  # stdout belongs to the Claude connection
+        pass
+
+    def _own(self) -> bool:
+        """Only this computer's own editor page may talk to us, not other websites open in the browser."""
+        port = self.server.server_port
+        host, origin = self.headers.get("Host"), self.headers.get("Origin")
+        return host == f"127.0.0.1:{port}" and origin in (None, f"http://127.0.0.1:{port}")
+
+    def _json(self, data: dict, code: int = 200):
+        self._bytes(json.dumps(data, ensure_ascii=False).encode(), "application/json", code)
+
+    def _bytes(self, body: bytes, kind: str, code: int = 200):
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _file(self, path: Path, kind: str):
+        with path.open("rb") as f:
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(path.stat().st_size))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            shutil.copyfileobj(f, self.wfile, 1 << 20)
+
+    def do_GET(self):
+        if not self._own():
+            return self._json({"error": "Not allowed"}, 403)
+        parts = [unquote(p) for p in urlsplit(self.path).path.strip("/").split("/")]
+        if parts[0] != "api":
+            path = (WEB / ("/".join(parts) or "index.html")).resolve()
+            if path.is_file() and path.is_relative_to(WEB.resolve()) and path.suffix in TYPES:
+                return self._file(path, TYPES[path.suffix])
+        elif parts[1:] == ["hello"]:
+            return self._json({"claude": bool(brain.find_claude())})
+        elif len(parts) == 3 and parts[1] == "jobs" and (job := self.studio.jobs.get(parts[2])):
+            return self._json({"status": job.status, "edit": job.result, "error": job.error})
+        elif len(parts) >= 3 and parts[1] == "edits" and (edit := self.studio.edits.get(parts[2])):
+            if parts[3:] == ["video"]:
+                if not Path(edit["path"]).is_file():
+                    return self._json({"error": "The video was moved or deleted."}, 404)
+                return self._file(Path(edit["path"]), mimetypes.guess_type(edit["path"])[0] or "video/mp4")
+            return self._json({k: edit[k] for k in ("name", "words", "plan")})
+        self._json({"error": "This edit isn't here any more. Ask Claude to make it again."}, 404)
+
+    def do_POST(self):
+        url = urlsplit(self.path)
+        # a page from elsewhere can't send this header without asking first, and we never say yes
+        if not self._own() or self.headers.get("X-Editor") != "1":
+            self.close_connection = True
+            return self._json({"error": "Not allowed"}, 403)
+        left = int(self.headers.get("Content-Length", 0))
+        parts = url.path.strip("/").split("/")
+        if len(parts) == 4 and parts[3] == "change" and (edit := self.studio.edits.get(parts[2])) and left < 20_000:
+            return self._json({"job": self.studio.change(edit, self.rfile.read(left).decode("utf-8", "replace"))})
+        if url.path != "/api/videos":
+            self.close_connection = True
+            return self._json({"error": "This edit isn't here any more. Add the video again."}, 404)
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        name = Path(q.get("name", "video.mp4").replace("\\", "/")).name
+        path = self.studio.folder / f"{uuid.uuid4().hex}{Path(name).suffix}"
+        with path.open("wb") as f:
+            while left and (part := self.rfile.read(min(left, 1 << 20))):
+                f.write(part)
+                left -= len(part)
+        if left:
+            return path.unlink()
+        # the page offers the small models for browsers; this computer can do better
+        model = {"tiny": "base", "base": "small", "small": "medium"}.get(q.get("model", ""), "small")
+        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""))})
+
+
+studio = Studio()

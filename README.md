@@ -1,139 +1,68 @@
-# AI Video Editor (Claude + MCP)
+# AI Video Editor
 
-Your own video editing tool that Claude can use on your computer.
-Give Claude a raw clip, and it will:
+Give it a video and Claude edits it. Claude hears what is said and looks at the picture, then adds captions, cuts, transitions, motion scenes, and icons for the words that call for one. Everything it adds stays editable.
 
-1. **Transcribe** it (every word gets a timestamp) — free, runs on your PC with Whisper
-2. **Cut pauses / dead air** — FFmpeg
-3. **Add word-by-word captions** (active word highlighted) — burned into the video, plus `.srt` / `.ass` files
-4. **Reframe** to 9:16 for Reels / Shorts if you want
+There are two ways to use it:
 
-Everything runs locally. No paid API, no upload.
+| | Desktop version | Web page |
+|---|---|---|
+| Open | "AI Video Editor" on your desktop, or ask in the Claude app | **https://vertex0000.github.io/ai-video-editor/** |
+| Claude makes the edit | Yes | No, you edit by hand |
+| Setup | Once, below | None |
 
-> Version 0.1 — pause cutting + captions. Motion graphics, text-behind-head, SFX and music come later.
+**What leaves your computer:** the desktop version sends still pictures from the video (up to 40, small) and the words said in it to Claude, through your own Claude account. This counts towards your plan. The video file stays on your computer. There is no API key and no other paid service. The web page sends nothing.
 
 ---
 
-## 0. Browser version (no install)
+## 1. Set it up once
 
-Open **https://vertex0000.github.io/ai-video-editor/** on any phone or computer and add a video. It opens in an editor with a library, a preview and a timeline (Captions, Graphics and Video tracks).
-Everything happens inside your browser; the video is never uploaded.
+### Windows
 
-- **Auto edit** makes captions, cuts pauses, and adds transitions, big words and icon cards. It goes by your words, loudness, pauses, scene changes and whether a person is in the picture. It does not understand what the picture shows. One undo takes it all back.
-- 14 caption styles. Colours, font, size, height, glow, capitals and zoom can be changed for each.
-- 7 transitions (Zoom, Whip, Flash, Fade, Slide, Circle, Glitch) for all cuts or just one, with length, colour and sound settings.
-- Caption style **Stack** shows one big coloured word with the small words around it, in front of the speaker or behind their head. **Duo** is two slanted lines, white then coloured.
-- Caption styles **Punch** and **Soft** also zoom in on every other phrase and add a whoosh on cuts.
-- **Big word behind you** puts one large word per phrase behind the speaker's head. You can change its text, colour, size and place.
-- On the timeline: tap a caption to fix its text, drag a clip's edges to trim, split, delete, reorder, undo.
-- Keys: Space play, S split, Delete remove, Ctrl+Z undo, Ctrl+Y redo.
-- First run downloads the speech AI once (40–250 MB, then cached).
-- The final video is recorded in real time, so keep the tab open and the screen on.
+1. On this page click **Code → Download ZIP**, then unzip it.
+2. Double-click **setup-windows.bat**. If Windows warns you, choose *More info → Run anyway*.
+3. Sign in to Claude when the browser asks.
+
+It installs Python and Claude Code if they are missing, connects the Claude app, and puts **AI Video Editor** on your desktop.
+
+### Mac
+
+Install [Python](https://www.python.org/downloads/) 3.10 or newer and [Claude Code](https://code.claude.com/docs/en/setup). Then open a terminal in the unzipped folder and run:
+
+```
+python3 -m venv ~/.ai-video-editor
+~/.ai-video-editor/bin/python -m pip install .
+~/.ai-video-editor/bin/python -m ai_video_editor setup
+```
+
+Claude Code needs a Pro plan or higher. Without it, the Claude app can still make the edits (second way below).
+
+## 2. Edit a video
+
+**In the editor:** double-click **AI Video Editor** and add a video. Claude starts by itself. Afterwards, tell it in the chat what to change, or change it yourself.
+
+**In the Claude app:** say "Edit `C:\Users\you\Videos\reel1.mp4`". The finished edit opens in the editor.
+
+The first video takes longer, because the speech AI (about 500 MB) downloads once. Press **Export** to save the video. It records in real time, so a one-minute video takes about a minute.
+
+How it works: the tool writes down the words with their times (Whisper, on your computer), measures loudness, finds new shots, and puts still pictures on sheets. Claude reads all of that and writes an edit plan. The tool checks the plan before opening it: for example, a number that nobody said is sent back to Claude.
+
+### In the editor
+
+- **Captions:** 14 styles. Colours, font, size, height, glow, capitals and zoom can be changed for each.
+- **Motion:** animated full-screen scenes (bold text, AI search bar, big number, floating icons with your own logo, bar and line charts, price card, checklist, phone chat, connected nodes, app screen with your own screenshot) in neon green, purple, blue or light.
+- **Graphics:** one giant word behind the speaker's head, and icon cards (209 icons).
+- **Cuts:** 7 transitions (Zoom, Whip, Flash, Fade, Slide, Circle, Glitch) with length, colour and sound; pause cutting.
+- **Timeline:** tap a caption to fix its text, drag edges to trim, split, delete, undo.
+- **Keys:** Space play, S split, Delete remove, Ctrl+Z undo, Ctrl+Y redo.
+- When Claude changes an edit, what you changed or deleted by hand stays that way, unless you ask for that same thing to change.
 - Chrome 126+ and Safari save MP4; older browsers save WebM.
-- Icons are from Lucide (ISC License).
-- Finding the person uses MediaPipe (Apache 2.0), downloaded once (about 14 MB).
-- The browser version can't be controlled by Claude. For that, use the desktop version below.
-
-Code: `docs/` (served by GitHub Pages from the `main` branch, `/docs` folder).
-
-## 1. One-time setup (desktop version, works with Claude)
-
-### Step 1 — Install Python (3.10 or newer)
-
-- **Windows:** download from <https://www.python.org/downloads/>. In the installer, **tick "Add python.exe to PATH"**, then Install.
-- **Mac:** download the macOS installer from the same page and install it.
-
-Check it worked (open Command Prompt on Windows / Terminal on Mac):
-
-```
-python --version
-```
-
-(On Mac use `python3` instead of `python` everywhere in this guide.)
-
-### Step 2 — Install FFmpeg
-
-- **Windows:** open Command Prompt and run:
-  ```
-  winget install Gyan.FFmpeg
-  ```
-  Close and reopen Command Prompt afterwards.
-- **Mac:** install Homebrew from <https://brew.sh> if you don't have it, then:
-  ```
-  brew install ffmpeg
-  ```
-
-Check: `ffmpeg -version` should print a version.
-
-### Step 3 — Install this tool
-
-1. On this GitHub page click **Code → Download ZIP**, and unzip it (for example to `Documents\ai-video-editor`).
-2. Open a terminal **inside that folder**
-   (Windows: open the folder, click the address bar, type `cmd`, press Enter. Mac: right-click the folder → *New Terminal at Folder*).
-3. Run:
-   ```
-   python -m pip install .
-   ```
-
-### Step 4 — Quick test without Claude
-
-```
-python -m ai_video_editor edit "C:\Users\you\Videos\clip.mp4" --style bold --aspect 9:16
-```
-
-The first run downloads the Whisper speech model once (the `small` model is about 500 MB).
-The result is saved next to your clip as `clip_edited.mp4`.
+- Icons are from Lucide (ISC License). Finding the person uses MediaPipe (Apache 2.0), downloaded once (about 14 MB).
 
 ---
 
-## 2. Connect it to Claude
+## 3. Plain MP4 without the editor
 
-### Claude Desktop
-
-1. Open Claude Desktop → **Settings → Developer → Edit Config**.
-   This opens `claude_desktop_config.json`
-   (Windows: `%APPDATA%\Claude\claude_desktop_config.json`, Mac: `~/Library/Application Support/Claude/claude_desktop_config.json`).
-2. Paste this (if the file already has `"mcpServers"`, just add the `"ai-video-editor"` part inside it):
-
-**Windows**
-```json
-{
-  "mcpServers": {
-    "ai-video-editor": {
-      "command": "python",
-      "args": ["-m", "ai_video_editor.server"]
-    }
-  }
-}
-```
-
-**Mac**
-```json
-{
-  "mcpServers": {
-    "ai-video-editor": {
-      "command": "python3",
-      "args": ["-m", "ai_video_editor.server"]
-    }
-  }
-}
-```
-
-3. Save, then **fully quit and reopen Claude Desktop**. You should see the video editor tools in the tools menu.
-
-If Claude says it can't start the server, put the full path of Python in `"command"`.
-Find it with `where python` (Windows) or `which python3` (Mac). On Windows write backslashes twice, like
-`"C:\\Users\\you\\AppData\\Local\\Programs\\Python\\Python313\\python.exe"`.
-
-### Claude Code
-
-```
-claude mcp add ai-video-editor -- python -m ai_video_editor.server
-```
-
----
-
-## 3. What to say to Claude
+The Claude app can also cut pauses and burn in simple captions directly. This needs FFmpeg (`winget install Gyan.FFmpeg` on Windows, `brew install ffmpeg` on Mac).
 
 - "Edit `C:\Users\you\Videos\reel1.mp4`: cut the pauses, add bold captions, make it 9:16."
 - "Cut silences in `D:\shoot\chair-demo.mov` but keep it relaxed, only pauses longer than 0.8 seconds."
@@ -150,7 +79,9 @@ Tip: copy the file path with **Shift + right-click → Copy as path** (Windows) 
 
 | Tool | What it does |
 |---|---|
-| `edit_video` | Full edit in one go: transcript → cut pauses → captions → `_edited.mp4` |
+| `watch_video` | Shows Claude the words, times and pictures of a video |
+| `open_edit` | Checks Claude's edit plan and opens it in the editor |
+| `edit_video` | Direct edit in one go: transcript → cut pauses → captions → `_edited.mp4` |
 | `cut_silences` | Only removes pauses. `method="audio"` (fast) or `"words"` (uses the transcript, ignores background noise) |
 | `add_captions` | Only adds word-by-word captions. Also saves `.srt` (for Premiere / Resolve / CapCut) and `.ass` |
 | `transcribe` | Speech → text with word timings, saved as `.transcript.json` |
@@ -194,17 +125,11 @@ python -m ai_video_editor transcribe clip.mp4 --language hi
 
 ---
 
-## Roadmap
-
-- Motion graphics / animated titles (Remotion or After Effects)
-- Text behind the speaker's head (background removal model)
-- Sound effects + music from a royalty-free library
-- More caption looks as "style files"
-- Zoom-ins on key words, B-roll suggestions
-
 ## Troubleshooting
 
-- **"ffmpeg was not found"** → redo Step 2 and reopen the terminal / Claude.
+- **"Claude couldn't answer"** in the editor → open a terminal, run `claude`, sign in, and try again. The message also says if your plan's limit is reached.
+- **Words are misheard** → choose the language, and a better speech AI, in Captions before adding the video.
+- **"ffmpeg was not found"** → install it (section 3) and reopen the terminal / Claude.
 - **Captions use a different font** → that font isn't installed; pass `font` with one you have.
 - **Slow transcription** → use `model_size="base"` or `"tiny"`. A computer with an NVIDIA GPU is much faster.
 - **Words cut too tightly** → raise `padding` to `0.25` or `min_silence` to `0.7`.

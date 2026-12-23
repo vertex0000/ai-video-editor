@@ -1,6 +1,6 @@
 // Everything that is painted on top of a video frame: captions, big words, and the person cut-out.
-import { strongest, isStrong } from "./core.js?v=7";
-import { ICONS } from "./icons.js?v=7";
+import { strongest, isStrong } from "./core.js?v=8";
+import { ICONS } from "./icons.js?v=8";
 
 const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const PERSON_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
@@ -33,13 +33,13 @@ export function loadFonts(text = "Aa", keys = Object.keys(FONTS)) {
 // A "look" is a caption style with the editor's changes applied:
 // { layout, font, color, highlight, upper, glow 0..1, scale, y 0..1, ... }
 
-function setFont(ctx, key, size, light = false, italic = false) {
+export function setFont(ctx, key, size, light = false, italic = false) {
   const f = FONTS[key];
   ctx.font = `${f.italic || italic ? "italic " : ""}${light ? f.light : f.weight} ${size}px ${f.css}, Poppins, Arial, sans-serif`;
   ctx.letterSpacing = `${(f.tight || 0) * size}px`;
 }
 const fadeIn = (t, start, len = 0.14) => Math.min(1, Math.max(0, (t - start) / len + 0.15));
-const alpha = (hex, a) => hex + Math.round(Math.min(1, Math.max(0, a)) * 255).toString(16).padStart(2, "0");
+export const alpha = (hex, a) => hex + Math.round(Math.min(1, Math.max(0, a)) * 255).toString(16).padStart(2, "0");
 const wordText = (w, upper) => (upper ? w.word.toUpperCase() : w.word);
 
 /** Glow in the text's own colour, or a soft dark shadow that keeps it readable. */
@@ -345,6 +345,13 @@ function drawCount(ctx, cap, look, W, H, t, part) {
 
 // ---------- icon card ----------
 const iconPaths = {};
+export function iconPath(name) {
+  if (!iconPaths[name]) {
+    iconPaths[name] = new Path2D();
+    for (const d of ICONS[name] || ICONS.star) iconPaths[name].addPath(new Path2D(d));
+  }
+  return iconPaths[name];
+}
 /** A small tilted glass card with an icon and a label. g.x and g.y are its centre. */
 export function drawCard(ctx, g, t, W, H) {
   const u = Math.min(W, H) * 0.27 * g.size, into = Math.min(1, Math.max(0, (t - g.start) / 0.35)), left = Math.min(1, Math.max(0, (g.end - t) / 0.2));
@@ -375,7 +382,7 @@ export function drawCard(ctx, g, t, W, H) {
   ctx.strokeStyle = g.color;
   ctx.lineWidth = 2;
   ctx.lineCap = ctx.lineJoin = "round";
-  ctx.stroke((iconPaths[g.icon] ||= new Path2D(ICONS[g.icon])));
+  ctx.stroke(iconPath(g.icon));
   ctx.restore();
   if (g.text) {
     let size = u * 0.155;
@@ -461,13 +468,17 @@ function findPerson(frame) {
   return out;
 }
 
-/** The person alone, cut out of the frame, on a transparent canvas of the same size. */
-export function cutOutPerson(frame) {
+/**
+ * The person alone, cut out of the frame, on a transparent canvas of the same size.
+ * tight trims the edge more, for when a new background would show a rim of the old one.
+ */
+export function cutOutPerson(frame, tight = false) {
+  const from = tight ? 0.62 : 0.3, span = tight ? 0.33 : 0.45;
   const { data, w, h } = findPerson(frame);
   if (mask.width !== w || mask.height !== h) { mask.width = w; mask.height = h; }
   const img = maskCtx.createImageData(w, h);
   for (let i = 0; i < data.length; i++) {
-    const v = Math.min(1, Math.max(0, (data[i] - 0.3) / 0.45)); // tighten the soft edge
+    const v = Math.min(1, Math.max(0, (data[i] - from) / span)); // tighten the soft edge
     img.data[i * 4 + 3] = v * v * (3 - 2 * v) * 255;
   }
   maskCtx.putImageData(img, 0, 0);
