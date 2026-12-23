@@ -1,198 +1,392 @@
 // Everything that is painted on top of a video frame: captions, big words, and the person cut-out.
-import { strongest } from "./core.js?v=7";
+import { strongest, isStrong } from "./core.js?v=7";
+import { ICONS } from "./icons.js?v=7";
 
 const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const PERSON_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
 
-const CAPTION_FONT = 'Montserrat, Poppins, "Arial Black", Arial, sans-serif'; // Poppins covers Hindi
-const STACK_FONT = '"Inter Tight", Poppins, "Helvetica Neue", Arial, sans-serif';
-const DUO_FONT = '"Exo 2", Poppins, "Arial Black", Arial, sans-serif';
+/** Fonts to choose from. Poppins follows each one because it also covers Hindi. */
+export const FONTS = {
+  inter: { label: "Inter Tight", css: '"Inter Tight"', weight: 700, light: 500, tight: -0.045 },
+  montserrat: { label: "Montserrat", css: "Montserrat", weight: 800, light: 700 },
+  poppins: { label: "Poppins", css: "Poppins", weight: 800, light: 800 },
+  anton: { label: "Anton", css: "Anton", weight: 400, light: 400 },
+  bebas: { label: "Bebas Neue", css: '"Bebas Neue"', weight: 400, light: 400 },
+  exo: { label: "Exo italic", css: '"Exo 2"', weight: 800, light: 800, italic: true },
+  serif: { label: "Instrument Serif", css: '"Instrument Serif"', weight: 400, light: 400 },
+  hand: { label: "Caveat (handwritten)", css: "Caveat", weight: 700, light: 700 },
+};
 const BIG_FONT = 'Anton, Poppins, Impact, sans-serif';
 
 /** Load the fonts these texts need (canvas text does not trigger font loading by itself). */
-export function loadFonts(text = "Aa") {
+export function loadFonts(text = "Aa", keys = Object.keys(FONTS)) {
   if (!document.fonts) return Promise.resolve();
-  const fonts = ["700 40px Montserrat", "800 40px Montserrat", "900 40px Montserrat", "400 40px Anton", "800 40px Poppins",
-    "500 40px 'Inter Tight'", "700 40px 'Inter Tight'", "italic 800 40px 'Exo 2'"];
-  return Promise.all(fonts.map((f) => document.fonts.load(f, text).catch(() => {})));
+  const want = ["400 40px Anton", "500 40px Poppins", "800 40px Poppins"];
+  for (const k of keys) {
+    const f = FONTS[k];
+    for (const w of [f.weight, f.light]) want.push(`${f.italic ? "italic " : ""}${w} 40px ${f.css}`);
+  }
+  return Promise.all([...new Set(want)].map((f) => document.fonts.load(f, text).catch(() => {})));
 }
 
 // ---------- captions ----------
-export function drawCaption(ctx, cap, st, W, H, opts) {
-  if (!cap) return;
-  const short = Math.min(W, H);
-  const size = Math.round(short * st.size);
-  ctx.font = `${st.font} ${size}px ${CAPTION_FONT}`;
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
-  const words = cap.chunk.words.map((w) => (st.upper ? w.word.toUpperCase() : w.word));
-  const space = ctx.measureText(" ").width;
-  const widths = words.map((w) => ctx.measureText(w).width);
-  const maxW = W * 0.86;
+// A "look" is a caption style with the editor's changes applied:
+// { layout, font, color, highlight, upper, glow 0..1, scale, y 0..1, ... }
 
+function setFont(ctx, key, size, light = false, italic = false) {
+  const f = FONTS[key];
+  ctx.font = `${f.italic || italic ? "italic " : ""}${light ? f.light : f.weight} ${size}px ${f.css}, Poppins, Arial, sans-serif`;
+  ctx.letterSpacing = `${(f.tight || 0) * size}px`;
+}
+const fadeIn = (t, start, len = 0.14) => Math.min(1, Math.max(0, (t - start) / len + 0.15));
+const alpha = (hex, a) => hex + Math.round(Math.min(1, Math.max(0, a)) * 255).toString(16).padStart(2, "0");
+const wordText = (w, upper) => (upper ? w.word.toUpperCase() : w.word);
+
+/** Glow in the text's own colour, or a soft dark shadow that keeps it readable. */
+function lightUp(ctx, size, color, glow) {
+  ctx.shadowColor = glow > 0.05 ? alpha(color, 0.35 + glow * 0.6) : "rgba(0,0,0,0.5)";
+  ctx.shadowBlur = size * (glow > 0.05 ? 0.12 + glow * 0.4 : 0.2);
+}
+
+/** Break words into lines no wider than maxW. measure(i) gives a word's width. */
+function wrap(words, measure, space, maxW) {
   const lines = [];
-  let cur = [], curW = 0;
+  let cur = [], w = 0;
   words.forEach((_, i) => {
-    const add = (cur.length ? space : 0) + widths[i];
-    if (cur.length && curW + add > maxW) { lines.push(cur); cur = []; curW = 0; }
-    curW += (cur.length ? space : 0) + widths[i];
+    const add = measure(i) + (cur.length ? space : 0);
+    if (cur.length && w + add > maxW) { lines.push({ idx: cur, w }); cur = []; w = 0; }
+    w += measure(i) + (cur.length ? space : 0);
     cur.push(i);
   });
-  if (cur.length) lines.push(cur);
+  if (cur.length) lines.push({ idx: cur, w });
+  return lines;
+}
 
-  const lineH = size * 1.3;
-  const blockH = lines.length * lineH;
-  const centerY = opts.position === "top" ? H * 0.16 : opts.position === "middle" ? H * 0.5 : H * (H > W ? 0.72 : 0.84);
-  const hl = st.highlight ? opts.highlight || st.highlight : null;
+/**
+ * Paint one caption. part is "all", or for a stack behind the person: "back" for the big word and what
+ * comes before it (at look.behindY), then "front" for the words after it, over the body.
+ */
+export function drawCaption(ctx, cap, look, W, H, t, part = "all") {
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const draw = { line: drawLine, stack: drawStack, flow: drawFlow, duo: drawDuo, curve: drawCurve, count: drawCount }[look.layout];
+  draw(ctx, cap, look, W, H, t, part);
+  ctx.restore();
+}
 
-  lines.forEach((idxs, li) => {
-    const lineW = idxs.reduce((a, i) => a + widths[i], 0) + space * (idxs.length - 1);
-    let x = (W - lineW) / 2;
-    const y = centerY - blockH / 2 + lineH * (li + 0.5);
-    if (st.box) {
+/** Plain lines with the spoken word highlighted. */
+function drawLine(ctx, cap, look, W, H, t) {
+  const short = Math.min(W, H), size = Math.round(short * look.size * look.scale);
+  setFont(ctx, look.font, size);
+  const words = cap.chunk.words.map((w) => wordText(w, look.upper));
+  const space = ctx.measureText(" ").width, widths = words.map((w) => ctx.measureText(w).width);
+  const lines = wrap(words, (i) => widths[i], space, W * 0.86), lineH = size * 1.3;
+  lines.forEach((l, n) => {
+    let x = (W - l.w) / 2;
+    const y = H * look.y + lineH * (n + 0.5 - lines.length / 2);
+    if (look.box) {
       const pad = size * 0.35;
       ctx.fillStyle = "rgba(0,0,0,0.68)";
       ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(x - pad, y - lineH / 2, lineW + pad * 2, lineH, size * 0.25);
-      else ctx.rect(x - pad, y - lineH / 2, lineW + pad * 2, lineH);
+      ctx.roundRect(x - pad, y - lineH / 2, l.w + pad * 2, lineH, size * 0.25);
       ctx.fill();
     }
-    for (const i of idxs) {
-      const active = i === cap.active;
-      const scale = active ? st.pop : 1;
+    for (const i of l.idx) {
+      const active = i === cap.active, color = active ? look.highlight : look.color;
       ctx.save();
       ctx.translate(x + widths[i] / 2, y);
-      if (scale !== 1) ctx.scale(scale, scale);
-      const dx = -widths[i] / 2;
-      if (st.outline > 0) {
-        if (st.shadow) {
-          ctx.shadowColor = "rgba(0,0,0,0.55)";
-          ctx.shadowBlur = size * 0.15;
-          ctx.shadowOffsetY = size * 0.05;
-        }
-        ctx.lineJoin = "round";
-        ctx.lineWidth = Math.max(2, short * st.outline);
-        ctx.strokeStyle = "#000";
-        ctx.strokeText(words[i], dx, 0);
-        ctx.shadowColor = "transparent";
-      } else if (st.shadow) {
-        ctx.shadowColor = "rgba(0,0,0,0.6)";
+      if (active) ctx.scale(look.pop, look.pop);
+      if (look.outline > 0) {
+        ctx.shadowColor = "rgba(0,0,0,0.55)";
         ctx.shadowBlur = size * 0.15;
+        ctx.shadowOffsetY = size * 0.05;
+        ctx.lineJoin = "round";
+        ctx.lineWidth = Math.max(2, short * look.outline);
+        ctx.strokeStyle = "#000";
+        ctx.strokeText(words[i], -widths[i] / 2, 0);
+        ctx.shadowColor = "transparent";
       }
-      ctx.fillStyle = active && hl ? hl : st.color;
-      ctx.fillText(words[i], dx, 0);
+      if (active && look.glow > 0.05) lightUp(ctx, size, color, look.glow);
+      ctx.fillStyle = color;
+      ctx.fillText(words[i], -widths[i] / 2, 0);
       ctx.restore();
       x += widths[i] + space;
     }
   });
 }
 
-const fadeIn = (t, start, len = 0.14) => Math.min(1, Math.max(0, (t - start) / len + 0.15));
-
-/**
- * One big coloured word with the small words tucked around it.
- * part "all" draws everything at centre height y. For the look behind a person, "back" draws the big
- * word and what comes before it, and "front" draws the words after it, to go over the body.
- */
-export function drawStack(ctx, cap, st, W, H, opts, t, y, part = "all") {
+/** One big word with the small words tucked around it. */
+function drawStack(ctx, cap, look, W, H, t, part) {
   const words = cap.chunk.words, short = Math.min(W, H), maxW = W * 0.86;
   let k = strongest(words);
   if (k < 0) k = words.reduce((a, w, i) => (w.word.length > words[a].word.length ? i : a), 0);
+  ctx.textBaseline = "alphabetic";
 
-  const fit = (text, weight, size) => {
-    ctx.font = `${weight} ${size}px ${STACK_FONT}`;
-    ctx.letterSpacing = `${-0.045 * size}px`;
-    const w = ctx.measureText(text).width;
-    return w > maxW ? (size * maxW) / w : size;
-  };
-  const line = (list, weight, size, scale = 1) => { // measured and ready to draw
-    const text = list.map((w) => w.word).join(" ");
-    const s = fit(text, weight, size) * scale;
-    fit(text, weight, s);
+  const line = (list, font, light, upper, size) => {
+    const text = list.map((w) => wordText(w, upper)).join(" ");
+    setFont(ctx, font, size, light);
+    const wide = ctx.measureText(text).width;
+    if (wide > maxW) setFont(ctx, font, size *= maxW / wide, light);
     const m = ctx.measureText(text);
-    return { list, weight, size: s, w: m.width, up: m.actualBoundingBoxAscent, down: m.actualBoundingBoxDescent };
+    return { list, font, light, upper, size, w: m.width, up: m.actualBoundingBoxAscent, down: m.actualBoundingBoxDescent };
   };
-  const paint = (l, x, base, color, glow) => {
-    fit("", l.weight, l.size);
+  const paint = (l, x, base) => {
+    setFont(ctx, l.font, l.size, l.light);
     const space = ctx.measureText(" ").width;
-    ctx.fillStyle = color;
-    ctx.shadowColor = glow || "rgba(0,0,0,0.5)";
-    ctx.shadowBlur = glow ? l.size * 0.28 : l.size * 0.2;
+    ctx.fillStyle = look.color;
+    lightUp(ctx, l.size, look.color, 0);
     for (const w of l.list) {
       ctx.globalAlpha = fadeIn(t, w.start);
-      ctx.fillText(w.word, x, base);
-      x += ctx.measureText(w.word).width + space;
+      ctx.fillText(wordText(w, l.upper), x, base);
+      x += ctx.measureText(wordText(w, l.upper)).width + space;
     }
   };
 
-  ctx.save();
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
   const before = words.slice(0, k), after = words.slice(k + 1);
   if (part === "front") {
     if (after.length) {
-      const l = line(after, 700, short * 0.12);
-      paint(l, (W - l.w) / 2, H * 0.66, st.color);
+      const l = line(after, look.font, false, look.upper, short * 0.12 * look.scale);
+      paint(l, (W - l.w) / 2, H * 0.66);
     }
-    ctx.restore();
     return;
   }
+  const upper = look.upper || !!look.keyUpper;
+  const key = line([words[k]], look.keyFont || look.font, false, upper, short * (look.keyMax || 0.24) * look.scale);
+  const smallSize = Math.max(short * 0.062 * look.scale, Math.min(key.size * 0.4, short * 0.09));
+  const top = before.length ? line(before, look.font, true, look.upper, smallSize) : null;
+  const low = after.length && part === "all" ? line(after, look.font, true, look.upper, smallSize) : null;
+  const gap = Math.max(key.size * 0.07, smallSize * 0.2), left = (W - key.w) / 2;
+  const inside = (x, w) => Math.max(W * 0.05, Math.min(W * 0.95 - w, x));
+  const base = H * (part === "back" ? look.behindY : look.y) + (key.up - key.down) / 2;
+  if (top) paint(top, inside(left + key.size * 0.05, top.w), base - key.up - gap - top.down);
+  if (low) paint(low, inside(left + key.w - low.w - key.size * 0.04, low.w), base + key.down + gap + low.up);
 
-  const key = line([words[k]], 700, short * 0.24);
-  const smallSize = Math.max(short * 0.062, key.size * 0.4);
-  const top = before.length ? line(before, 500, smallSize) : null;
-  const low = after.length && part === "all" ? line(after, 500, smallSize) : null;
-  const gap = key.size * 0.07;
-  const left = (W - key.w) / 2;
-  const inside = (x, w) => Math.max(W * 0.07, Math.min(W * 0.93 - w, x));
-  const base = y + (key.up - key.down) / 2;
-  if (top) paint(top, inside(left + key.size * 0.06, top.w), base - key.up - gap - top.down, st.color);
-  if (low) paint(low, inside(left + key.w - low.w - key.size * 0.04, low.w), base + key.down + gap + low.up, st.color);
-  // the big word lands with a small pop
-  const pop = 0.9 + 0.1 * (1 - (1 - fadeIn(t, words[k].start, 0.2)) ** 3);
+  const start = words[k].start, a = fadeIn(t, start, 0.2);
+  const pop = 0.9 + 0.1 * (1 - (1 - a) ** 3); // the big word lands with a small pop
   ctx.translate(W / 2, base);
   ctx.scale(pop, pop);
-  paint(key, -key.w / 2, 0, opts.highlight, `${opts.highlight}99`);
-  ctx.restore();
+  ctx.globalAlpha = fadeIn(t, start);
+  setFont(ctx, key.font, key.size);
+  lightUp(ctx, key.size, look.highlight, look.glow);
+  ctx.fillStyle = look.highlight;
+  if (look.metal) {
+    const g = ctx.createLinearGradient(0, -key.up, 0, key.down);
+    g.addColorStop(0, look.highlight);
+    g.addColorStop(1, `color-mix(in srgb, ${look.highlight} 55%, #55595f)`);
+    ctx.fillStyle = g;
+  }
+  ctx.fillText(wordText(words[k], upper), -key.w / 2, 0);
+  if (look.strike) { // a quick hand-drawn line through the word
+    const p = Math.min(1, Math.max(0, (t - start - 0.25) / 0.2)), x0 = -key.w * 0.54, x1 = x0 + key.w * 1.08 * p;
+    if (p) {
+      const y0 = -key.up * 0.62, slope = (key.up * 0.36) / (key.w * 1.08);
+      ctx.shadowColor = "rgba(0,0,0,0.4)";
+      ctx.shadowBlur = key.size * 0.05;
+      ctx.fillStyle = look.color;
+      ctx.beginPath(); // thick in the middle, thin at the ends
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo((x0 + x1) / 2, y0 + (slope * (x1 - x0)) / 2 - key.size * 0.05, x1, y0 + slope * (x1 - x0));
+      ctx.quadraticCurveTo((x0 + x1) / 2, y0 + (slope * (x1 - x0)) / 2 + key.size * 0.05, x0, y0);
+      ctx.fill();
+    }
+  }
 }
 
-/** Two slanted lines, the second in colour. */
-export function drawDuo(ctx, cap, st, W, H, opts, t, y) {
-  const words = cap.chunk.words, up = (list) => list.map((w) => w.word.toUpperCase()).join(" ");
+/** Words in a row: quiet ones small and slanted, strong ones big and glowing. */
+function drawFlow(ctx, cap, look, W, H, t) {
+  const size = Math.min(W, H) * 0.115 * look.scale, list = cap.chunk.words;
+  const key = strongest(list), big = list.map((w, i) => isStrong(w.word) || (key < 0 && i === list.length - 1));
+  const font = (i) => setFont(ctx, look.font, big[i] ? size : size * 0.72, !big[i], !big[i]);
+  const text = list.map((w) => wordText(w, look.upper));
+  const widths = text.map((s, i) => { font(i); return ctx.measureText(s).width; });
+  const space = size * 0.2, lines = wrap(list, (i) => widths[i], space, W * 0.8);
+  ctx.textBaseline = "alphabetic";
+  lines.forEach((l, n) => {
+    let x = (W - l.w) / 2;
+    const y = H * look.y + size * (1.08 * (n + 0.5 - lines.length / 2) + 0.3);
+    for (const i of l.idx) {
+      const color = big[i] ? look.highlight : look.color, a = fadeIn(t, list[i].start);
+      font(i);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = color;
+      lightUp(ctx, size, color, big[i] ? look.glow : look.glow * 0.3);
+      ctx.fillText(text[i], x, y + (1 - a) * size * 0.15);
+      if (big[i] && look.glow > 0.6) ctx.fillText(text[i], x, y); // a second pass makes the glow stronger
+      x += widths[i] + space;
+    }
+  });
+}
+
+/** Two lines, the second in colour. */
+function drawDuo(ctx, cap, look, W, H, t) {
+  const words = cap.chunk.words, join = (list) => list.map((w) => wordText(w, look.upper)).join(" ");
   let cut = 0, best = Infinity; // split where the two lines come out closest in length
   for (let i = 1; i < words.length; i++) {
-    const d = Math.abs(up(words.slice(0, i)).length - up(words.slice(i)).length);
+    const d = Math.abs(join(words.slice(0, i)).length - join(words.slice(i)).length);
     if (d < best) { best = d; cut = i; }
   }
   const lines = [words.slice(0, cut), words.slice(cut)].filter((l) => l.length);
-  ctx.save();
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  const font = (s) => { ctx.font = `italic 800 ${s}px ${DUO_FONT}`; };
-  let size = Math.min(W, H) * 0.115;
-  font(size);
-  size *= Math.min(1, (W * 0.86) / Math.max(...lines.map((l) => ctx.measureText(up(l)).width)));
-  font(size);
+  let size = Math.min(W, H) * 0.115 * look.scale;
+  setFont(ctx, look.font, size);
+  size *= Math.min(1, (W * 0.86) / Math.max(...lines.map((l) => ctx.measureText(join(l)).width)));
+  setFont(ctx, look.font, size);
   const space = ctx.measureText(" ").width;
   lines.forEach((l, i) => {
-    const w = ctx.measureText(up(l)).width, ly = y + (i - (lines.length - 1) / 2) * size * 1.02;
+    const w = ctx.measureText(join(l)).width, y = H * look.y + (i - (lines.length - 1) / 2) * size * 1.02;
     let x = (W - w) / 2;
-    if (i === lines.length - 1) {
+    const last = i === lines.length - 1;
+    ctx.fillStyle = look.color;
+    if (last) {
       const g = ctx.createLinearGradient(x, 0, x + w, 0);
-      g.addColorStop(0, opts.highlight);
-      g.addColorStop(0.5, `color-mix(in srgb, ${opts.highlight} 62%, white)`);
-      g.addColorStop(1, opts.highlight);
+      g.addColorStop(0, look.highlight);
+      g.addColorStop(0.5, `color-mix(in srgb, ${look.highlight} 62%, white)`);
+      g.addColorStop(1, look.highlight);
       ctx.fillStyle = g;
-    } else ctx.fillStyle = st.color;
-    ctx.shadowColor = "rgba(0,0,0,0.6)";
-    ctx.shadowBlur = size * 0.22;
+    }
+    lightUp(ctx, size, look.highlight, last ? look.glow : 0);
     for (const word of l) {
-      const a = fadeIn(t, word.start), text = word.word.toUpperCase();
+      const a = fadeIn(t, word.start), text = wordText(word, look.upper);
       ctx.globalAlpha = a;
-      ctx.fillText(text, x - (1 - a) * size * 0.25, ly); // slides in from the left
+      ctx.fillText(text, x - (1 - a) * size * 0.25, y); // slides in from the left
       x += ctx.measureText(text).width + space;
     }
   });
+}
+
+/** Lines bent into a gentle arch. Whole words are tilted, so Hindi letters stay joined. */
+function drawCurve(ctx, cap, look, W, H, t) {
+  const size = Math.min(W, H) * 0.125 * look.scale, list = cap.chunk.words;
+  setFont(ctx, look.font, size);
+  const text = list.map((w) => wordText(w, look.upper)), widths = text.map((s) => ctx.measureText(s).width);
+  const space = ctx.measureText(" ").width, lines = wrap(list, (i) => widths[i], space, W * 0.72);
+  const bend = (size * 0.75) / (W * 0.4) ** 2;
+  lines.forEach((l, n) => {
+    let x = -l.w / 2;
+    const y = H * look.y + (n + 0.5 - lines.length / 2) * size * 0.98;
+    for (const i of l.idx) {
+      const mid = x + widths[i] / 2, a = fadeIn(t, list[i].start);
+      ctx.save();
+      ctx.translate(W / 2 + mid, y + bend * mid * mid);
+      ctx.rotate(Math.atan(2 * bend * mid));
+      ctx.scale(0.85 + 0.15 * a, 0.85 + 0.15 * a);
+      ctx.globalAlpha = a;
+      const color = i === cap.active ? look.highlight : look.color;
+      ctx.fillStyle = color;
+      lightUp(ctx, size, color, look.glow);
+      ctx.fillText(text[i], -widths[i] / 2, 0);
+      ctx.restore();
+      x += widths[i] + space;
+    }
+  });
+}
+
+const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5 };
+/** "3", "50%", "₹500", "three" -> what to show big, or null. */
+export function numberIn(word) {
+  const digits = word.match(/[₹$€£]?[\d०-९][\d०-९.,]*[%xX+KkMm]?/);
+  if (digits) return digits[0].replace(/[.,]+$/, "");
+  const n = NUMBERS[word.toLowerCase().replace(/[^\p{L}\p{M}]/gu, "")];
+  return n ? String(n) : null;
+}
+
+/** A huge number with the rest of the phrase beside it. Phrases without a number become a stack. */
+function drawCount(ctx, cap, look, W, H, t, part) {
+  const words = cap.chunk.words, k = words.findIndex((w) => numberIn(w.word));
+  const rest = words.filter((_, i) => i !== k);
+  if (k < 0 || !rest.length) return drawStack(ctx, cap, look, W, H, t, part);
+  const short = Math.min(W, H), num = numberIn(words[k].word);
+  let big = short * 0.4 * look.scale;
+  setFont(ctx, "anton", big);
+  const wide = ctx.measureText(num).width;
+  if (wide > W * 0.42) setFont(ctx, "anton", big *= (W * 0.42) / wide);
+  const nw = ctx.measureText(num).width, m = ctx.measureText(num);
+
+  const size = short * 0.085 * look.scale, room = W * 0.86 - nw - size * 0.5, key = strongest(rest);
+  const font = (i) => setFont(ctx, look.font, i === key ? size * 1.25 : size * 0.8, i !== key);
+  const text = rest.map((w) => wordText(w, look.upper));
+  const widths = text.map((s, i) => { font(i); return ctx.measureText(s).width; });
+  // the strong word gets a line of its own
+  const groups = [rest.slice(0, Math.max(0, key)), key < 0 ? rest : [rest[key]], key < 0 ? [] : rest.slice(key + 1)].filter((g) => g.length);
+  const lines = groups.flatMap((g) => {
+    const from = rest.indexOf(g[0]);
+    return wrap(g, (i) => widths[from + i], size * 0.2, room).map((l) => ({ idx: l.idx.map((i) => i + from), w: l.w }));
+  });
+  const heights = lines.map((l) => (l.idx.includes(key) ? size * 1.35 : size));
+  const textW = Math.max(...lines.map((l) => l.w)), x0 = (W - nw - size * 0.5 - textW) / 2, y0 = H * look.y;
+
+  const a = fadeIn(t, words[k].start, 0.2);
+  setFont(ctx, "anton", big);
+  ctx.textBaseline = "alphabetic";
+  ctx.globalAlpha = a;
+  const g = ctx.createLinearGradient(0, y0 - big * 0.4, 0, y0 + big * 0.45);
+  g.addColorStop(0, look.highlight);
+  g.addColorStop(1, `color-mix(in srgb, ${look.highlight} 45%, black)`);
+  ctx.fillStyle = g;
+  lightUp(ctx, big, look.highlight, look.glow);
+  ctx.fillText(num, x0, y0 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 + (1 - a) * big * 0.2);
+  ctx.textBaseline = "middle";
+  let y = y0 - heights.reduce((p, h) => p + h, 0) / 2;
+  lines.forEach((l, n) => {
+    let x = x0 + nw + size * 0.5;
+    y += heights[n] / 2;
+    for (const i of l.idx) {
+      const color = i === key ? look.highlight : look.color;
+      font(i);
+      ctx.globalAlpha = fadeIn(t, rest[i].start);
+      ctx.fillStyle = color;
+      lightUp(ctx, size, color, 0);
+      ctx.fillText(text[i], x, y);
+      x += widths[i] + size * 0.2;
+    }
+    y += heights[n] / 2;
+  });
+}
+
+// ---------- icon card ----------
+const iconPaths = {};
+/** A small tilted glass card with an icon and a label. g.x and g.y are its centre. */
+export function drawCard(ctx, g, t, W, H) {
+  const u = Math.min(W, H) * 0.27 * g.size, into = Math.min(1, Math.max(0, (t - g.start) / 0.35)), left = Math.min(1, Math.max(0, (g.end - t) / 0.2));
+  const back = 1 + 2.2 * (into - 1) ** 3 + 1.2 * (into - 1) ** 2; // overshoots a little
+  const side = g.x < 0.5 ? -1 : 1;
+  ctx.save();
+  ctx.globalAlpha = Math.min(into * 2, left);
+  ctx.translate(W * g.x + side * (1 - back) * u, H * g.y + Math.sin((t - g.start) * 1.8) * u * 0.03);
+  ctx.rotate(side * 0.11);
+  ctx.scale(0.6 + 0.4 * back, 0.6 + 0.4 * back);
+  ctx.shadowColor = alpha(g.color, 0.45);
+  ctx.shadowBlur = u * 0.18;
+  const fill = ctx.createLinearGradient(0, -u / 2, 0, u / 2);
+  fill.addColorStop(0, "#2b2e31");
+  fill.addColorStop(1, "#121314");
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.roundRect(-u / 2, -u / 2, u, u, u * 0.2);
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.strokeStyle = alpha(g.color, 0.75);
+  ctx.lineWidth = u * 0.014;
+  ctx.stroke();
+  const k = (u * 0.42) / 24;
+  ctx.save();
+  ctx.translate(-12 * k, -u * (g.text ? 0.34 : 0.21));
+  ctx.scale(k, k);
+  ctx.strokeStyle = g.color;
+  ctx.lineWidth = 2;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.stroke((iconPaths[g.icon] ||= new Path2D(ICONS[g.icon])));
+  ctx.restore();
+  if (g.text) {
+    let size = u * 0.155;
+    setFont(ctx, "inter", size);
+    size *= Math.min(1, (u * 0.84) / ctx.measureText(g.text).width);
+    setFont(ctx, "inter", size);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#fff";
+    ctx.fillText(g.text, 0, u * 0.29);
+  }
   ctx.restore();
 }
 
@@ -217,11 +411,11 @@ export function drawBigWord(ctx, g, t, W, H) {
   const base = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
   ctx.fillText(text, 0, base);
   if (g.echo) { // outlined repeats that fade away below
-    const alpha = ctx.globalAlpha, step = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * 1.08;
+    const solid = ctx.globalAlpha, step = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * 1.08;
     ctx.strokeStyle = g.color;
     ctx.lineWidth = Math.max(1.5, size * 0.008);
     [0.5, 0.28, 0.14].forEach((a, i) => {
-      ctx.globalAlpha = alpha * a;
+      ctx.globalAlpha = solid * a;
       ctx.strokeText(text, 0, base + step * (i + 1));
     });
   }

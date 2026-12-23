@@ -1,46 +1,26 @@
 // Pure logic for the browser editor (no DOM), so it can be tested in Node too.
 
+// Every style can be recoloured and resized in the editor; these are its starting values.
+// layout: how the words are arranged (see draw.js). font: a key of FONTS in draw.js.
+const style = (label, layout, font, highlight, maxWords, more = {}) => ({
+  label, layout, font, highlight, maxWords, color: "#ffffff", upper: false, glow: 0.4, zoom: 1, whoosh: false, ...more,
+});
+
 export const STYLES = {
-  stack: {
-    label: "Stack", desc: "One big coloured word with the small words tucked around it",
-    layout: "stack", color: "#FFFFFF", highlight: "#D4F53C", maxWords: 5,
-  },
-  duo: {
-    label: "Duo", desc: "Two slanted lines, white then coloured",
-    layout: "duo", color: "#FFFFFF", highlight: "#FF2A2A", maxWords: 5,
-  },
-  punch: {
-    label: "Punch", desc: "Big bold words, zoom punch-ins, whoosh on cuts",
-    font: "900", size: 0.09, color: "#FFFFFF", highlight: "#FFD21F", outline: 0.018,
-    shadow: true, box: false, maxWords: 2, upper: true, pop: 1.22,
-    zoom: 1.14, whoosh: true,
-  },
-  bigword: {
-    label: "Soft", desc: "Clean captions, gentle zoom, whoosh on cuts. Goes well with the big word",
-    font: "800", size: 0.065, color: "#FFFFFF", highlight: "#FF4D6D", outline: 0.01,
-    shadow: true, box: false, maxWords: 3, upper: false, pop: 1.1,
-    zoom: 1.06, whoosh: true,
-  },
-  clean: {
-    label: "Clean", desc: "White, black outline, active word yellow",
-    font: "800", size: 0.07, color: "#FFFFFF", highlight: "#FFE600", outline: 0.012,
-    shadow: true, box: false, maxWords: 3, upper: false, pop: 1.12,
-  },
-  bold: {
-    label: "Bold", desc: "Big UPPERCASE, active word green (Reels look)",
-    font: "900", size: 0.085, color: "#FFFFFF", highlight: "#3CFF5A", outline: 0.016,
-    shadow: true, box: false, maxWords: 2, upper: true, pop: 1.2,
-  },
-  minimal: {
-    label: "Minimal", desc: "One word at a time, white",
-    font: "800", size: 0.075, color: "#FFFFFF", highlight: null, outline: 0.006,
-    shadow: true, box: false, maxWords: 1, upper: false, pop: 1.0,
-  },
-  boxed: {
-    label: "Boxed", desc: "White on a dark box, active word yellow",
-    font: "700", size: 0.06, color: "#FFFFFF", highlight: "#FFE600", outline: 0,
-    shadow: false, box: true, maxWords: 4, upper: false, pop: 1.0,
-  },
+  stack: style("Stack", "stack", "inter", "#d4f53c", 5),
+  tall: style("Tall", "stack", "inter", "#ffffff", 5, { keyFont: "anton", keyUpper: true, keyMax: 0.42, glow: 0.5 }),
+  strike: style("Strike", "stack", "inter", "#f03a35", 4, { strike: true, glow: 0.1 }),
+  steel: style("Steel", "stack", "inter", "#e4e6e9", 4, { keyUpper: true, metal: true, glow: 0.1 }),
+  neon: style("Neon", "flow", "inter", "#2fe07a", 5, { glow: 1 }),
+  duo: style("Duo", "duo", "exo", "#ff2a2a", 5, { upper: true, glow: 0 }),
+  curve: style("Curve", "curve", "serif", "#f4e61e", 8, { color: "#f4e61e", glow: 0 }),
+  count: style("Count", "count", "inter", "#d4f53c", 6, { glow: 0.2 }),
+  punch: style("Punch", "line", "montserrat", "#ffd21f", 2, { size: 0.09, outline: 0.018, pop: 1.22, upper: true, glow: 0, zoom: 1.14, whoosh: true }),
+  bigword: style("Soft", "line", "montserrat", "#ff4d6d", 3, { size: 0.065, outline: 0.01, pop: 1.1, glow: 0, zoom: 1.06, whoosh: true }),
+  clean: style("Clean", "line", "montserrat", "#ffe600", 3, { size: 0.07, outline: 0.012, pop: 1.12, glow: 0 }),
+  bold: style("Bold", "line", "montserrat", "#3cff5a", 2, { size: 0.085, outline: 0.016, pop: 1.2, upper: true, glow: 0 }),
+  minimal: style("Minimal", "line", "montserrat", "#ffffff", 1, { size: 0.075, outline: 0.006, pop: 1, glow: 0 }),
+  boxed: style("Boxed", "line", "montserrat", "#ffe600", 4, { size: 0.06, outline: 0, box: true, pop: 1, glow: 0 }),
 };
 
 export const ASPECTS = {
@@ -110,7 +90,8 @@ export function keepSegments(silences, duration, padding = 0.15, minKeep = 0.2) 
 }
 
 // ---------- timeline ----------
-// A clip is { id, mediaId, s, e }: the part s..e (seconds) of one source video.
+// A clip is { id, mediaId, s, e, tr }: the part s..e (seconds) of one source video.
+// tr is the transition that brings it in ("" or missing for a plain cut).
 // Clips play one after another, so a clip's place on the timeline is the sum of the ones before it.
 
 let nextId = 1;
@@ -137,8 +118,17 @@ export function splitAt(clips, t, minLen = 0.1) {
   const at = locate(clips, t);
   if (!at || at.src - at.clip.s < minLen || at.clip.e - at.src < minLen) return clips;
   const out = [...clips];
-  out.splice(at.i, 1, { ...at.clip, e: at.src }, { ...at.clip, id: uid(), s: at.src });
+  out.splice(at.i, 1, { ...at.clip, e: at.src }, { ...at.clip, id: uid(), s: at.src, tr: "" });
   return out;
+}
+
+/** Split one video's clips at these source times (used for scene changes). */
+export function splitAtSource(clips, mediaId, times, minLen = 0.3) {
+  return clips.flatMap((c) => {
+    if (c.mediaId !== mediaId) return [c];
+    const cuts = times.filter((t) => t - c.s >= minLen && c.e - t >= minLen);
+    return [c.s, ...cuts].map((s, i) => ({ ...c, id: i ? uid() : c.id, s, e: cuts[i] ?? c.e, tr: i ? "" : c.tr }));
+  });
 }
 
 /** Remove a..b (timeline seconds); what follows moves left. */
@@ -151,7 +141,7 @@ export function cutRange(clips, a, b, minLen = 0.05) {
     if (to <= from) out.push(c);
     else {
       if (from >= minLen) out.push({ ...c, e: c.s + from });
-      if (len - to >= minLen) out.push({ ...c, id: uid(), s: c.s + to });
+      if (len - to >= minLen) out.push({ ...c, id: uid(), s: c.s + to, tr: "" });
     }
     offset += len;
   }
@@ -165,7 +155,7 @@ export function keepInClips(clips, mediaId, segments, minLen = 0.1) {
     return segments
       .map(([s, e]) => [Math.max(s, c.s), Math.min(e, c.e)])
       .filter(([s, e]) => e - s >= minLen)
-      .map(([s, e], i) => ({ ...c, id: i ? uid() : c.id, s, e }));
+      .map(([s, e], i) => ({ ...c, id: i ? uid() : c.id, s, e, tr: i ? "" : c.tr }));
   });
 }
 
@@ -238,14 +228,20 @@ const SMALL_WORDS = new Set((
   + "और लेकिन क्योंकि आपको अपने अपना नहीं करना करते करता होता होती बहुत मतलब जैसे कैसे कुछ सिर्फ यहाँ"
 ).split(" "));
 
-const bare = (word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}%]+$/gu, "");
+export const bare = (word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}%]+$/gu, "");
+
+/** Does this word carry meaning, rather than being filler? */
+export function isStrong(word) {
+  const text = bare(word);
+  return text.length >= 4 && !SMALL_WORDS.has(text.toLowerCase().replace(/['’]/g, ""));
+}
 
 /** Index of the word that carries the phrase: the longest one that isn't filler, or -1 if all are. */
 export function strongest(words) {
   let best = -1, len = 0;
   words.forEach((w, i) => {
     const text = bare(w.word);
-    if (text.length < 4 || SMALL_WORDS.has(text.toLowerCase().replace(/['’]/g, ""))) return;
+    if (!isStrong(w.word)) return;
     if (text.length > len) { best = i; len = text.length; }
   });
   return best;

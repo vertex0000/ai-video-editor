@@ -88,7 +88,7 @@ export async function loadMedia(file, holder, onUpdate) {
     words: null, // words exactly as heard; edited captions live in the project
   };
   m.sound = readSound(file).then((s) => { m.samples = s; m.peaks = loudness(s); onUpdate(); }, () => {});
-  makeThumbs(m, url, onUpdate).catch((err) => console.warn("thumbnails", err));
+  m.thumbsReady = makeThumbs(m, url, onUpdate).catch((err) => console.warn("thumbnails", err));
   return m;
 }
 
@@ -113,6 +113,44 @@ async function makeThumbs(m, url, onUpdate) {
   }
   v.removeAttribute("src");
   v.load();
+}
+
+/** Average colour difference between two pictures, 0..1, looked at very small. */
+const tiny = document.createElement("canvas");
+tiny.width = 16;
+tiny.height = 9;
+const tinyCtx = tiny.getContext("2d", { willReadFrequently: true });
+function shrink(img) {
+  tinyCtx.drawImage(img, 0, 0, 16, 9);
+  return tinyCtx.getImageData(0, 0, 16, 9).data;
+}
+function difference(a, b) {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) if (i % 4 < 3) sum += Math.abs(a[i] - b[i]);
+  return sum / (16 * 9 * 3 * 255);
+}
+
+/** Times where the picture changes at once, such as a cut to another shot. */
+export async function findScenes(m) {
+  if (m.scenes) return m.scenes;
+  await m.thumbsReady;
+  const small = m.thumbs.map(shrink), times = [], limit = 0.14;
+  const v = await openVideo(m.video.src);
+  for (let i = 1; i < small.length && times.length < 40; i++) {
+    if (difference(small[i - 1], small[i]) < limit) continue;
+    // narrow it down; a pan or a slow change shows no sudden jump at the end of this
+    let lo = (i - 0.5) * m.thumbEvery, hi = lo + m.thumbEvery, a = small[i - 1], b = small[i];
+    while (hi - lo > 0.02) {
+      const mid = (lo + hi) / 2;
+      await seek(v, mid);
+      const c = shrink(v);
+      if (difference(a, c) > difference(c, b)) { hi = mid; b = c; } else { lo = mid; a = c; }
+    }
+    if (difference(a, b) >= limit * 0.8) times.push(lo); // just before the change, so the old clip never shows the new shot
+  }
+  v.removeAttribute("src");
+  v.load();
+  return (m.scenes = times);
 }
 
 let worker = null;
