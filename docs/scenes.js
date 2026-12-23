@@ -1,27 +1,49 @@
 // Motion scenes: full-screen animated graphics that cover the video for a moment while the voice goes on.
-// A scene is a graphic { tpl, theme, color, text, sub, lines, icon, values, graph, image, tilt, y, size, start, end, behind }.
-import { alpha, iconPath, setFont } from "./draw.js?v=8";
+// A scene is a graphic { tpl, bg, color, back, text, sub, lines, icon, values, graph, image, tilt, y, size, start, end, behind }.
+import { alpha, iconPath, isLight, setFont } from "./draw.js?v=9";
 
+/** Looks that Claude can name; the editor turns them into the colours of the scene. */
 export const THEMES = {
-  green: { label: "Neon green", base: "#050a07", glow: ["#19f58a", "#0b8f6a"], accent: "#2dff9a", ink: "#ffffff", soft: "#9fb5a9", panel: "#0e1712" },
-  purple: { label: "Purple", base: "#0a0614", glow: ["#8b3dff", "#e03bd0"], accent: "#b987ff", ink: "#ffffff", soft: "#b3a8c9", panel: "#171024" },
-  blue: { label: "Blue", base: "#040914", glow: ["#1f6bff", "#13c8ff"], accent: "#4fa8ff", ink: "#ffffff", soft: "#9fb0c9", panel: "#0d1626" },
-  light: { label: "Light", base: "#f7f6ff", glow: ["#c4b5ff", "#ffc9a8"], accent: "#5b3df5", ink: "#15131f", soft: "#676379", panel: "#ffffff", light: true },
+  green: { bg: "#050a07", color: "#2dff9a", back: "glow" },
+  purple: { bg: "#0a0614", color: "#b987ff", back: "glow" },
+  blue: { bg: "#040914", color: "#4fa8ff", back: "glow" },
+  light: { bg: "#f7f6ff", color: "#5b3df5", back: "glow" },
+};
+export const BACKS = { glow: "Soft glow", grid: "Grid", dots: "Dots", plain: "Plain" };
+
+/**
+ * look: the colours a new scene starts with. fields: which settings the editor shows.
+ * captions: whether spoken captions stay on over the scene (in upright videos). thumb: shorter texts for the small picture in the panel.
+ */
+export const TEMPLATES = {
+  kinetic: { label: "Bold lines", group: "Text", fields: ["text"], captions: false, look: { bg: "#f3f0ff", color: "#5b3df5", back: "glow" }, start: { text: "Attention\nis expensive" } },
+  highlight: { label: "Marker", group: "Text", fields: ["text"], captions: false, look: { bg: "#fbf8f0", color: "#ffd93b", back: "plain" }, start: { text: "Read this\none more time" }, thumb: { text: "Read\nthis twice" } },
+  swap: { label: "Old to new", group: "Text", fields: ["text"], captions: false, look: { bg: "#15171c", color: "#ff7a45", back: "plain" }, start: { text: "Guessing\nTesting" } },
+  ticker: { label: "Running bands", group: "Text", fields: ["text"], captions: false, look: { bg: "#ffffff", color: "#f0590c", back: "plain" }, start: { text: "Don't scroll" } },
+  quote: { label: "Quote", group: "Text", fields: ["text", "sub"], captions: false, look: { bg: "#e9f1ff", color: "#2463eb", back: "plain" }, start: { text: "Start before you feel ready", sub: "Your name" }, thumb: { text: "Start before you're ready", sub: "" } },
+  stat: { label: "Big number", group: "Numbers", fields: ["text", "sub"], captions: true, look: { bg: "#06120c", color: "#2dff9a", back: "glow" }, start: { text: "50%", sub: "more reach" } },
+  ring: { label: "Ring", group: "Numbers", fields: ["text", "sub"], captions: true, look: { bg: "#ffffff", color: "#12b76a", back: "dots" }, start: { text: "80%", sub: "watch without sound", y: 0.37 }, thumb: { sub: "" } },
+  chart: { label: "Chart", group: "Numbers", fields: ["text", "values", "graph"], captions: true, look: { bg: "#eef2ff", color: "#3b6cf6", back: "grid" }, start: { text: "Growth", values: "10, 24, 38, 70", graph: "bars", tilt: 0 }, thumb: { values: "24, 38, 70" } },
+  price: { label: "Price card", group: "Numbers", fields: ["text", "sub", "lines"], captions: true, look: { bg: "#fff1e8", color: "#f0590c", back: "plain" }, start: { text: "₹999", sub: "Starter plan", lines: "First feature\nSecond feature\nThird feature" }, thumb: { lines: "Feature one\nFeature two" } },
+  steps: { label: "Steps", group: "Lists", fields: ["text", "lines"], captions: true, look: { bg: "#0b1020", color: "#7aa8ff", back: "glow" }, start: { text: "How it works", lines: "Record\nEdit\nPost" }, thumb: { text: "" } },
+  checklist: { label: "Checklist", group: "Lists", fields: ["text", "lines"], captions: true, look: { bg: "#e9f8ef", color: "#0f9d58", back: "plain" }, start: { text: "Before you post", lines: "Strong hook\nClear captions\nOne call to action" }, thumb: { text: "To do", lines: "Hook\nCaptions" } },
+  compare: { label: "Side by side", group: "Lists", fields: ["text", "lines"], captions: true, look: { bg: "#f1f2f5", color: "#14161a", back: "plain" }, start: { text: "Before | After", lines: "Slow | Fast\nMessy | Clear\nCostly | Free" }, thumb: { lines: "Slow | Fast\nMessy | Clear" } },
+  nodes: { label: "Connected", group: "Lists", fields: ["text", "lines"], captions: true, look: { bg: "#ffffff", color: "#d6336c", back: "dots" }, start: { text: "Too many tools", lines: "Email\nSheets\nChat\nCRM\nAds\nNotes" }, thumb: { text: "Tools", lines: "Email\nSheets\nChat\nAds" } },
+  search: { label: "AI search", group: "Apps", fields: ["text", "sub"], captions: false, look: { bg: "#0d0819", color: "#b987ff", back: "glow" }, start: { text: "How do I get more clients?", sub: "Ask anything" }, thumb: { text: "Get clients?" } },
+  alerts: { label: "Notifications", group: "Apps", fields: ["lines", "icon"], captions: true, look: { bg: "#dbe7fb", color: "#2463eb", back: "glow" }, start: { icon: "bell", lines: "New order | Just now\nNew message | Can we talk today?\nNew follower | Say hello" }, thumb: { lines: "New order\nNew message" } },
+  phone: { label: "Phone chat", group: "Apps", fields: ["text", "lines", "sub"], captions: false, look: { bg: "#ece6ff", color: "#6b4df5", back: "plain" }, start: { text: "Customer", lines: "Hi, is this available?\n> Yes, it is!\nGreat, I want two", sub: "New order received" }, thumb: { sub: "", size: 1.6, y: 0.86 } },
+  orbit: { label: "Floating icons", group: "Apps", fields: ["text", "icon", "image", "icons"], captions: true, look: { bg: "#070c1a", color: "#4fa8ff", back: "glow" }, start: { text: "", icon: "rocket", icons: ["mail", "play", "message-circle", "users", "trending-up", "globe"] } },
+  screen: { label: "App screen", group: "Apps", fields: ["text", "image"], captions: true, look: { bg: "#ffe9ef", color: "#e0457b", back: "plain" }, start: { text: "Your app", tilt: 0.5 }, thumb: { text: "" } },
 };
 
-/** fields: which settings the editor shows. captions: whether spoken captions stay on over the scene. */
-export const TEMPLATES = {
-  kinetic: { label: "Bold text", fields: ["text"], captions: false, start: { text: "Attention\nis expensive" } },
-  search: { label: "AI search bar", fields: ["text", "sub"], captions: false, start: { text: "How do I get more clients?", sub: "Ask anything" } },
-  stat: { label: "Big number", fields: ["text", "sub"], captions: true, start: { text: "50%", sub: "more reach" } },
-  orbit: { label: "Floating icons", fields: ["text", "icon", "image", "icons"], captions: true, start: { text: "", icon: "rocket", icons: ["mail", "play", "message-circle", "users", "trending-up", "globe"] } },
-  chart: { label: "Chart", fields: ["text", "values", "graph"], captions: true, start: { text: "Growth", values: "10, 24, 38, 70", graph: "bars", tilt: 0.5 } },
-  price: { label: "Price card", fields: ["text", "sub", "lines"], captions: true, start: { text: "₹999", sub: "Starter plan", lines: "First feature\nSecond feature\nThird feature" } },
-  checklist: { label: "Checklist", fields: ["text", "lines"], captions: true, start: { text: "Before you post", lines: "Strong hook\nClear captions\nOne call to action" } },
-  phone: { label: "Phone chat", fields: ["text", "lines", "sub"], captions: false, start: { text: "Customer", lines: "Hi, is this available?\n> Yes, it is!\nGreat, I want two", sub: "New order received" } },
-  nodes: { label: "Connected nodes", fields: ["text", "lines"], captions: true, start: { text: "Too many tools", lines: "Email\nSheets\nChat\nCRM\nAds\nNotes" } },
-  screen: { label: "App screen", fields: ["text", "image"], captions: true, start: { text: "Your app", tilt: 0.5 } },
-};
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, k) => `#${rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * k).toString(16).padStart(2, "0")).join("")}`;
+/** Every colour a scene needs, from the two that can be chosen. on: text on top of the main colour. */
+function colours({ bg, color }) {
+  const light = isLight(bg), ink = light ? "#15161c" : "#ffffff", [r, g, b] = rgb(color);
+  const near = `#${[g * 0.4 + r * 0.6, b * 0.4 + g * 0.6, r * 0.4 + b * 0.6].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+  return { light, base: bg, ink, soft: mix(ink, bg, 0.4), panel: mix(bg, "#ffffff", light ? 0.85 : 0.07), glow: [color, near], on: isLight(color) ? "#101114" : "#ffffff" };
+}
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const out = (p) => 1 - (1 - clamp(p)) ** 3;
@@ -40,31 +62,50 @@ function box(ctx, x, y, w, h, r) {
   ctx.roundRect(x, y, w, h, r);
 }
 
-function background(ctx, th, color, t, W, H) {
+function background(ctx, th, back, t, W, H) {
   ctx.fillStyle = th.base;
   ctx.fillRect(0, 0, W, H);
-  const big = Math.max(W, H);
-  [[0.12, 0.06, color, 0.6], [0.95, 0.5, th.glow[0], 0.62], [0.35, 0.68, th.glow[1], 0.4]].forEach(([x, y, c, a], i) => {
-    const cx = W * (x + 0.08 * Math.sin(t * 0.7 + i * 2)), cy = H * (y + 0.05 * Math.cos(t * 0.6 + i));
-    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, big * (th.light ? 0.45 : 0.34));
-    g.addColorStop(0, alpha(c, a));
-    g.addColorStop(0.45, alpha(c, a * 0.25)); // bright core, quick fall to dark
-    g.addColorStop(1, alpha(c, 0));
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-  });
-  const step = Math.min(W, H) / 12; // a faint grid, stronger near the middle
-  ctx.strokeStyle = alpha(th.ink, th.light ? 0.05 : 0.045);
-  ctx.lineWidth = Math.max(1, step * 0.015);
-  ctx.beginPath();
-  for (let x = (W % step) / 2; x < W; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
-  for (let y = (t * step * 0.25) % step; y < H; y += step) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
-  ctx.stroke();
+  const step = Math.min(W, H) / 12;
+  if (back === "glow") {
+    const big = Math.max(W, H), k = th.light ? 0.5 : 1;
+    [[0.12, 0.06, th.glow[0], 0.6], [0.95, 0.5, th.glow[0], 0.5], [0.35, 0.68, th.glow[1], 0.4]].forEach(([x, y, c, a], i) => {
+      const cx = W * (x + 0.08 * Math.sin(t * 0.7 + i * 2)), cy = H * (y + 0.05 * Math.cos(t * 0.6 + i));
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, big * (th.light ? 0.45 : 0.34));
+      g.addColorStop(0, alpha(c, a * k));
+      g.addColorStop(0.45, alpha(c, a * k * 0.25)); // bright core, quick fall
+      g.addColorStop(1, alpha(c, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    });
+  } else if (back === "grid") {
+    ctx.strokeStyle = alpha(th.ink, 0.07);
+    ctx.lineWidth = Math.max(1, step * 0.015);
+    ctx.beginPath();
+    for (let x = (W % step) / 2; x < W; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let y = (t * step * 0.25) % step; y < H; y += step) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+  } else if (back === "dots") {
+    ctx.fillStyle = alpha(th.ink, 0.13);
+    ctx.beginPath();
+    for (let x = (W % step) / 2; x < W; x += step) for (let y = (t * step * 0.25) % step; y < H; y += step) { ctx.moveTo(x, y); ctx.arc(x, y, step * 0.05, 0, 7); }
+    ctx.fill();
+  }
 }
+
+/** Break a text into rows no wider than max, in the font that is set. */
+function wrap(ctx, text, max) {
+  const rows = [""];
+  for (const word of text.split(/\s+/)) {
+    const next = rows.at(-1) ? `${rows.at(-1)} ${word}` : word;
+    if (rows.at(-1) && ctx.measureText(next).width > max) rows.push(word); else rows[rows.length - 1] = next;
+  }
+  return rows;
+}
+const pairOf = (line) => { const [a, ...b] = line.split("|"); return [a.trim(), b.join("|").trim()]; };
 
 function panel(ctx, th, color, x, y, w, h, r) {
   ctx.save();
-  ctx.shadowColor = th.light ? "rgba(60,40,140,0.22)" : alpha(color, 0.45);
+  ctx.shadowColor = th.light ? "rgba(20,24,50,0.16)" : alpha(color, 0.45);
   ctx.shadowBlur = Math.min(w, h) * 0.22;
   ctx.fillStyle = th.panel;
   box(ctx, x, y, w, h, r);
@@ -101,6 +142,240 @@ export function countTo(text, p) {
 
 // Each template draws around (0, 0). u is the short side of the video; age is seconds since it began.
 const DRAW = {
+  highlight(ctx, g, th, u, age) { // the last line gets a marker swept over it
+    const lines = g.text.split("\n").filter((l) => l.trim());
+    const sizes = lines.map((l) => fit(ctx, l, "inter", u * 0.17, u * 0.8)), total = sizes.reduce((a, b) => a + b * 1.25, 0);
+    let y = -total / 2;
+    lines.forEach((l, i) => {
+      const last = i === lines.length - 1, p = out((age - 0.1 - i * 0.18) / 0.4), s = sizes[i];
+      setFont(ctx, "inter", s);
+      y += s * 0.625;
+      const w = ctx.measureText(l).width + s * 0.36, q = out((age - 0.4 - i * 0.18) / 0.55);
+      if (last && q > 0) {
+        ctx.save();
+        ctx.translate(-w / 2, y);
+        ctx.rotate(-0.018);
+        ctx.fillStyle = g.color;
+        box(ctx, 0, -s * 0.52, w * q, s * 1.08, s * 0.1);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.globalAlpha *= p;
+      ctx.fillStyle = last && q > 0.5 ? th.on : th.ink;
+      ctx.fillText(l, 0, y + (1 - p) * s * 0.3);
+      ctx.restore();
+      y += s * 0.625;
+    });
+  },
+
+  swap(ctx, g, th, u, age) { // the first line is crossed out, the second takes its place
+    const [from = "", ...rest] = g.text.split("\n").filter((l) => l.trim()), to = rest.join(" "), turn = Math.min(1.1, (g.end - g.start) * 0.35);
+    const p = out(age / 0.4), strike = out((age - turn * 0.6) / 0.3), q = spring((age - turn) / 0.45), up = clamp(q);
+    ctx.save();
+    ctx.globalAlpha *= p * (1 - up * 0.5);
+    ctx.translate(0, -u * 0.13 * up);
+    ctx.scale(1 - up * 0.42, 1 - up * 0.42);
+    const s = fit(ctx, from || " ", "inter", u * 0.19, u * 0.84), w = ctx.measureText(from).width;
+    ctx.fillStyle = th.ink;
+    ctx.fillText(from, 0, 0);
+    ctx.fillStyle = g.color;
+    ctx.fillRect(-w / 2 - s * 0.1, -s * 0.02, (w + s * 0.2) * strike, s * 0.09);
+    ctx.restore();
+    if (q <= 0) return;
+    ctx.globalAlpha *= up;
+    ctx.translate(0, u * 0.05);
+    ctx.scale(0.7 + 0.3 * q, 0.7 + 0.3 * q);
+    fit(ctx, to || " ", "inter", u * 0.24, u * 0.88);
+    ctx.fillStyle = g.color;
+    ctx.fillText(to, 0, 0);
+  },
+
+  ticker(ctx, g, th, u, age) { // bands of the same words running past each other
+    const s = u * 0.15, band = s * 1.45, text = `${g.text.replaceAll("\n", " ")}  •  `, half = u * 1.3;
+    ctx.rotate(-0.12);
+    setFont(ctx, "inter", s);
+    ctx.textAlign = "left";
+    const w = Math.max(s, ctx.measureText(text).width);
+    for (let r = -2; r <= 2; r++) {
+      const p = out((age - Math.abs(r) * 0.07) / 0.5), way = r % 2 ? -1 : 1, shift = (((age * u * 0.16 * way) % w) + w) % w;
+      ctx.save();
+      ctx.globalAlpha *= p;
+      ctx.translate((1 - p) * way * -u, r * band);
+      if (!r) { ctx.fillStyle = g.color; ctx.fillRect(-half * 1.5, -band / 2, half * 3, band); }
+      ctx.fillStyle = r ? alpha(th.ink, Math.abs(r) === 1 ? 0.85 : 0.3) : th.on;
+      for (let x = -half - w + shift; x < half; x += w) ctx.fillText(text, x, s * 0.03);
+      ctx.restore();
+    }
+  },
+
+  quote(ctx, g, th, u, age) {
+    let s = u * 0.115, rows;
+    do { setFont(ctx, "inter", s, true); rows = wrap(ctx, g.text.replaceAll("\n", " "), u * 0.8); s *= 0.94; } while (rows.length * s > u * 0.6 && s > u * 0.04);
+    s /= 0.94;
+    const top = (-rows.length * s * 1.2) / 2, x0 = -u * 0.4, pace = Math.min(0.09, ((g.end - g.start) * 0.5) / g.text.split(/\s+/).length);
+    ctx.textAlign = "left";
+    ctx.save();
+    const p = spring(age / 0.45);
+    ctx.translate(x0, top - u * 0.09);
+    ctx.scale(p, p);
+    ctx.fillStyle = g.color; // the quote marks
+    for (const x of [0, u * 0.085]) {
+      ctx.beginPath();
+      ctx.arc(x + u * 0.032, 0, u * 0.032, 0, 7);
+      ctx.moveTo(x, 0);
+      ctx.quadraticCurveTo(x, -u * 0.06, x + u * 0.05, -u * 0.07);
+      ctx.lineTo(x + u * 0.055, -u * 0.05);
+      ctx.quadraticCurveTo(x + u * 0.03, -u * 0.045, x + u * 0.032, -u * 0.02);
+      ctx.fill();
+    }
+    ctx.restore();
+    setFont(ctx, "inter", s, true);
+    const space = ctx.measureText(" ").width;
+    let n = 0;
+    rows.forEach((row, i) => {
+      let x = x0;
+      for (const w of row.split(" ")) {
+        ctx.save();
+        ctx.globalAlpha *= 0.15 + 0.85 * out((age - 0.25 - n++ * pace) / 0.3);
+        ctx.fillStyle = th.ink;
+        ctx.fillText(w, x, top + s * 1.2 * (i + 0.5));
+        ctx.restore();
+        x += ctx.measureText(w).width + space;
+      }
+    });
+    if (!g.sub) return;
+    ctx.globalAlpha *= out((age - 0.6) / 0.4);
+    ctx.fillStyle = g.color;
+    ctx.fillRect(x0, -top + u * 0.08, u * 0.07, u * 0.008);
+    fit(ctx, g.sub, "inter", u * 0.05, u * 0.66, true);
+    ctx.fillStyle = th.soft;
+    ctx.fillText(g.sub, x0 + u * 0.1, -top + u * 0.084);
+  },
+
+  ring(ctx, g, th, u, age) {
+    const share = g.text.match(/(\d+(\.\d+)?)\s?%/), part = share ? Math.min(1, share[1] / 100) : 1, p = out((age - 0.15) / 1.1), r = u * 0.27;
+    if (g.sub) ctx.translate(0, -u * 0.06);
+    ctx.lineWidth = u * 0.055;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = alpha(th.ink, 0.08);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = g.color;
+    ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.001, part * p)); ctx.stroke();
+    fit(ctx, g.text || " ", "inter", u * 0.16, r * 1.55);
+    ctx.fillStyle = th.ink;
+    ctx.fillText(countTo(g.text, p), 0, u * 0.008);
+    if (!g.sub) return;
+    ctx.globalAlpha *= out((age - 0.4) / 0.4);
+    fit(ctx, g.sub, "inter", u * 0.068, u * 0.86, true);
+    ctx.fillText(g.sub, 0, r + u * 0.11);
+  },
+
+  steps(ctx, g, th, u, age) {
+    const lines = linesOf(g).slice(0, 6), row = u * (lines.length > 4 ? 0.15 : 0.19), r = u * 0.055, h = (lines.length - 1) * row, x = -u * 0.33;
+    if (g.text) {
+      ctx.save();
+      ctx.globalAlpha *= out(age / 0.4);
+      fit(ctx, g.text, "inter", u * 0.09, u * 0.8);
+      ctx.fillStyle = th.ink;
+      ctx.textAlign = "left";
+      ctx.fillText(g.text, x - r, -h / 2 - u * 0.17);
+      ctx.restore();
+    }
+    ctx.textAlign = "left";
+    const wait = Math.min(0.6, ((g.end - g.start) * 0.6) / Math.max(1, lines.length));
+    lines.forEach((l, i) => {
+      const y = -h / 2 + i * row, at = age - 0.25 - i * wait, q = spring(at / 0.35), next = clamp((at - 0.15) / Math.max(0.15, wait - 0.1));
+      if (i < lines.length - 1) {
+        ctx.fillStyle = alpha(th.ink, 0.14);
+        ctx.fillRect(x - u * 0.004, y + r, u * 0.008, row - r * 2);
+        ctx.fillStyle = g.color;
+        ctx.fillRect(x - u * 0.004, y + r, u * 0.008, (row - r * 2) * next);
+      }
+      ctx.fillStyle = mix(th.base, th.ink, 0.12);
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      if (q > 0) { ctx.fillStyle = g.color; ctx.beginPath(); ctx.arc(x, y, r * q, 0, 7); ctx.fill(); }
+      ctx.textAlign = "center";
+      setFont(ctx, "inter", r * 1.05);
+      ctx.fillStyle = q > 0.5 ? th.on : th.soft;
+      ctx.fillText(String(i + 1), x, y);
+      ctx.textAlign = "left";
+      ctx.save();
+      ctx.globalAlpha *= 0.3 + 0.7 * clamp(q);
+      fit(ctx, l, "inter", u * 0.088, u * 0.64);
+      ctx.fillStyle = th.ink;
+      ctx.fillText(l, x + r + u * 0.05, y);
+      ctx.restore();
+    });
+  },
+
+  compare(ctx, g, th, u, age) { // two cards; every line is "left | right"
+    const rows = linesOf(g).slice(0, 6).map(pairOf), heads = pairOf(g.text), w = u * 0.43, row = u * 0.115, h = u * 0.2 + rows.length * row;
+    [0, 1].forEach((side) => {
+      const p = spring((age - side * 0.25) / 0.5), good = side === 1;
+      ctx.save();
+      ctx.globalAlpha *= clamp(p);
+      ctx.translate((good ? 1 : -1) * (u * 0.225 + (1 - p) * u * 0.25), 0);
+      if (good) {
+        ctx.fillStyle = g.color;
+        box(ctx, -w / 2, -h / 2, w, h, u * 0.045);
+        ctx.fill();
+      } else panel(ctx, th, mix(th.soft, th.base, 0.5), -w / 2, -h / 2, w, h, u * 0.045);
+      const ink = good ? th.on : th.ink;
+      ctx.textAlign = "left";
+      const x = -w / 2 + u * 0.04;
+      fit(ctx, heads[side] || " ", "inter", u * 0.068, w - u * 0.08);
+      ctx.fillStyle = ink;
+      ctx.fillText(heads[side], x, -h / 2 + u * 0.085);
+      rows.forEach((r, i) => {
+        const y = -h / 2 + u * 0.21 + i * row, q = out((age - 0.45 - i * 0.18 - side * 0.2) / 0.35);
+        ctx.save();
+        ctx.globalAlpha *= q;
+        icon(ctx, good ? "check" : "circle-x", x + u * 0.02, y, u * 0.05, good ? ink : th.soft);
+        fit(ctx, r[side] || " ", "inter", u * 0.056, w - u * 0.14, true);
+        ctx.fillStyle = good ? ink : th.soft;
+        ctx.fillText(r[side], x + u * 0.06, y);
+        ctx.restore();
+      });
+      ctx.restore();
+    });
+  },
+
+  alerts(ctx, g, th, u, age) { // notifications dropping in; a line is "title | message"
+    const lines = linesOf(g).slice(0, 5), w = u * 0.86, h = u * 0.17, gap = h * 1.16, wait = Math.min(0.6, ((g.end - g.start) * 0.55) / Math.max(1, lines.length));
+    lines.forEach((raw, i) => {
+      const [title, message] = pairOf(raw), p = spring((age - 0.15 - i * wait) / 0.45), y = (i - (lines.length - 1) / 2) * gap;
+      if (p <= 0) return;
+      ctx.save();
+      ctx.globalAlpha *= clamp(p);
+      ctx.translate(0, y - (1 - p) * h);
+      ctx.scale(0.85 + 0.15 * p, 0.85 + 0.15 * p);
+      ctx.save();
+      ctx.shadowColor = "rgba(10,16,40,0.2)";
+      ctx.shadowBlur = h * 0.3;
+      ctx.shadowOffsetY = h * 0.08;
+      ctx.fillStyle = th.panel;
+      box(ctx, -w / 2, -h / 2, w, h, h * 0.28);
+      ctx.fill();
+      ctx.restore();
+      const c = h * 0.6, x = -w / 2 + h * 0.2;
+      ctx.fillStyle = g.color;
+      box(ctx, x, -c / 2, c, c, c * 0.28);
+      ctx.fill();
+      icon(ctx, g.icon || "bell", x + c / 2, 0, c * 0.56, th.on);
+      ctx.textAlign = "left";
+      fit(ctx, title || " ", "inter", h * (message ? 0.3 : 0.36), w - h * 1.3);
+      ctx.fillStyle = th.ink;
+      ctx.fillText(title, x + c + h * 0.2, message ? -h * 0.17 : 0);
+      if (message) {
+        fit(ctx, message, "inter", h * 0.25, w - h * 1.3, true);
+        ctx.fillStyle = th.soft;
+        ctx.fillText(message, x + c + h * 0.2, h * 0.19);
+      }
+      ctx.restore();
+    });
+  },
+
   kinetic(ctx, g, th, u, age, room) {
     const lines = g.text.split("\n").filter((l) => l.trim());
     const count = lines.join(" ").split(/\s+/).length, pace = Math.min(0.13, (g.end - g.start) * 0.5 / Math.max(1, count));
@@ -119,7 +394,7 @@ const DRAW = {
         ctx.globalAlpha *= p;
         ctx.translate(0, (1 - p) * sizes[i] * 0.7);
         const last = i === lines.length - 1;
-        if (last) { ctx.shadowColor = alpha(g.color, th.light ? 0.3 : 0.75); ctx.shadowBlur = sizes[i] * 0.35; }
+        if (last && !th.light) { ctx.shadowColor = alpha(g.color, 0.75); ctx.shadowBlur = sizes[i] * 0.35; }
         ctx.fillStyle = last ? g.color : th.ink;
         ctx.fillText(w, x, y);
         ctx.restore();
@@ -137,11 +412,7 @@ const DRAW = {
     const size = u * 0.056, pad = u * 0.05;
     setFont(ctx, "inter", size, true);
     ctx.textAlign = "left";
-    const words = (typed || g.sub).split(" "), rows = [""];
-    for (const word of words) {
-      const next = rows.at(-1) ? `${rows.at(-1)} ${word}` : word;
-      if (ctx.measureText(next).width > w - pad * 2 && rows.at(-1)) rows.push(word); else rows[rows.length - 1] = next;
-    }
+    const rows = wrap(ctx, typed || g.sub, w - pad * 2);
     ctx.fillStyle = typed ? th.ink : th.soft;
     const show = rows.slice(-2);
     show.forEach((r, i) => ctx.fillText(r, -w / 2 + pad, -h / 2 + pad + size * (0.5 + i * 1.2)));
@@ -154,7 +425,7 @@ const DRAW = {
     ctx.beginPath();
     ctx.arc(w / 2 - u * 0.075, by, u * 0.04 * pulse, 0, 7);
     ctx.fill();
-    ctx.strokeStyle = th.light ? "#fff" : th.base;
+    ctx.strokeStyle = th.on;
     ctx.lineWidth = u * 0.008;
     ctx.lineCap = ctx.lineJoin = "round";
     ctx.beginPath();
@@ -226,7 +497,7 @@ const DRAW = {
       ctx.clip();
       ctx.drawImage(image, (-image.width * k) / 2, (-image.height * k) / 2, image.width * k, image.height * k);
       ctx.restore();
-    } else icon(ctx, g.icon, 0, 0, c * 0.52, th.light ? "#fff" : th.base);
+    } else icon(ctx, g.icon, 0, 0, c * 0.52, th.on);
     if (g.text) {
       fit(ctx, g.text, "inter", u * 0.09, u * 0.88);
       ctx.globalAlpha *= out((age - 0.4) / 0.4);
@@ -319,7 +590,7 @@ const DRAW = {
         ctx.fillStyle = g.color;
         box(ctx, -s / 2, -s / 2, s, s, s * 0.28);
         ctx.fill();
-        icon(ctx, "check", 0, 0, s * 0.75, th.light ? "#fff" : th.base);
+        icon(ctx, "check", 0, 0, s * 0.75, th.on);
         ctx.restore();
       }
       fit(ctx, l, "inter", u * 0.056, w - u * 0.24, true);
@@ -338,7 +609,7 @@ const DRAW = {
     const pad = w * 0.07, size = w * 0.062;
     ctx.fillStyle = g.color;
     ctx.beginPath(); ctx.arc(-w / 2 + pad + w * 0.06, -h / 2 + h * 0.095, w * 0.06, 0, 7); ctx.fill();
-    icon(ctx, "users", -w / 2 + pad + w * 0.06, -h / 2 + h * 0.095, w * 0.065, th.light ? "#fff" : th.base);
+    icon(ctx, "users", -w / 2 + pad + w * 0.06, -h / 2 + h * 0.095, w * 0.065, th.on);
     ctx.textAlign = "left";
     fit(ctx, g.text || " ", "inter", w * 0.07, w * 0.65);
     ctx.fillStyle = th.ink;
@@ -350,11 +621,7 @@ const DRAW = {
     lines.forEach((raw, i) => { // a line that starts with ">" is the reply, on the right
       const mine = raw.startsWith(">"), q = spring((age - 0.35 - i * wait) / 0.35);
       setFont(ctx, "inter", size, true);
-      const rows = [""];
-      for (const word of raw.replace(/^>\s*/, "").split(" ")) {
-        const next = rows.at(-1) ? `${rows.at(-1)} ${word}` : word;
-        if (rows.at(-1) && ctx.measureText(next).width > w * 0.62) rows.push(word); else rows[rows.length - 1] = next;
-      }
+      const rows = wrap(ctx, raw.replace(/^>\s*/, ""), w * 0.62);
       const bw = Math.max(...rows.map((s) => ctx.measureText(s).width)) + size * 1.3, bh = rows.length * size * 1.25 + size * 0.8;
       if (q > 0) {
         ctx.save();
@@ -365,7 +632,7 @@ const DRAW = {
         ctx.fillStyle = mine ? g.color : alpha(th.ink, 0.12);
         box(ctx, x, -bh, bw, bh, size * 0.8);
         ctx.fill();
-        ctx.fillStyle = mine ? (th.light ? "#fff" : th.base) : th.ink;
+        ctx.fillStyle = mine ? th.on : th.ink;
         rows.forEach((s, n) => ctx.fillText(s, x + size * 0.65, -bh + size * (1.02 + n * 1.25)));
         ctx.restore();
       }
@@ -414,7 +681,7 @@ const DRAW = {
       size = fit(ctx, text || " ", "inter", size, u * (main ? 0.42 : 0.26), !main);
       const w = ctx.measureText(text).width + size * 1.5, h = size * 2.1;
       panel(ctx, main ? { ...th, panel: g.color } : th, g.color, -w / 2, -h / 2, w, h, h * 0.32);
-      ctx.fillStyle = main ? (th.light ? "#fff" : th.base) : th.ink;
+      ctx.fillStyle = main ? th.on : th.ink;
       ctx.fillText(text, 0, 0);
       ctx.restore();
     };
@@ -481,9 +748,12 @@ const DRAW = {
   },
 };
 
-/** Paint a scene. It rises in as a rounded sheet and fades out. image: the picture for "screen", if any. */
-export function drawScene(ctx, g, t, W, H, image) {
-  const age = t - g.start, th = THEMES[g.theme], u = Math.min(W, H), rise = out(age / 0.38), left = clamp((g.end - t) / 0.2);
+/**
+ * Paint a scene. It rises in as a rounded sheet and fades out. image: the picture for "screen" or "orbit", if any.
+ * bare: without its background, to find out where its contents are.
+ */
+export function drawScene(ctx, g, t, W, H, image, bare = false) {
+  const age = t - g.start, th = colours(g), u = Math.min(W, H), rise = out(age / 0.38), left = clamp((g.end - t) / 0.2);
   ctx.save();
   ctx.globalAlpha = left;
   if (rise < 1) {
@@ -492,8 +762,8 @@ export function drawScene(ctx, g, t, W, H, image) {
     ctx.clip();
     ctx.translate(0, H * (1 - rise) * 0.5);
   }
-  background(ctx, th, g.color, age, W, H * 1.5);
-  ctx.translate(W / 2, H * g.y);
+  if (!bare) background(ctx, th, g.back, age, W, H * 1.5);
+  ctx.translate(W * g.x, H * g.y);
   ctx.scale(g.size, g.size);
   if (g.tilt) { // leans as if seen from the side, and drifts a little
     const a = g.tilt * (1 + 0.15 * Math.sin(age * 0.9));

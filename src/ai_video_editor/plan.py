@@ -29,6 +29,14 @@ TEMPLATES = {  # name: (what it shows, the texts it needs, the texts it can have
     "checklist": ("steps or points being ticked off; lines has one per line", ["text", "lines"], []),
     "nodes": ("boxes joined to a middle box (text), for parts of one thing; lines has one box per line", ["text", "lines"], []),
     "price": ("a price (text), what it is for (sub), what is in it (lines)", ["text", "sub", "lines"], []),
+    "highlight": ("a short line with a marker swept over its last part; \\n between lines, the last one is marked", ["text"], []),
+    "swap": ("an old idea crossed out and replaced: \"old\\nnew\"", ["text"], []),
+    "ticker": ("two or three words running over the screen in bands, for energy", ["text"], []),
+    "quote": ("a sentence worth remembering, word by word; sub is who said it, only if the video tells", ["text"], ["sub"]),
+    "ring": ("a percentage as a ring filling up; sub says what it is", ["text", "sub"], []),
+    "steps": ("numbered steps in order; lines has one per line", ["text", "lines"], []),
+    "compare": ("two sides against each other; text is \"left title | right title\", every line is \"left | right\", the better side on the right", ["text", "lines"], []),
+    "alerts": ("notifications dropping in; every line is \"title | message\", only for things the speaker says come in", ["lines"], ["icon"]),
     "phone": ("a chat on a phone; only for a conversation the speaker retells. text is the other person, a line starting with > is the reply", ["text", "lines"], ["sub"]),
 }
 
@@ -46,12 +54,12 @@ Times are seconds in the original video. Anything with a length can say "words":
 
 {{
   "about": "2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video's.",
-  "look": {{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capY": 0.1-0.92 height of the captions (0 is the top), "capSize": 0.6-1.5, "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb"}},
+  "look": {{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb"}},
   "fixes": [{{"words": [3, 5], "text": "what was really said"}}],
   "key": [positions of the words that carry the meaning, about one per caption],
   "cuts": [{{"start": 4.1, "end": 5.0, "why": "pause"}}],
   "transitions": [{{"at": 12.4, "type": one of TRANSITIONS}}],
-  "scenes": [{{"tpl": one of TEMPLATES, "words": [20, 27], "theme": one of THEMES, ...its texts}}],
+  "scenes": [{{"tpl": one of TEMPLATES, "words": [20, 27], "theme": one of THEMES (optional), "color" and "bg": "#rrggbb" (optional), ...its texts}}],
   "big_words": [{{"text": "FREEDOM", "words": [30, 33], "behind": true}}],
   "icons": [{{"word": 14, "icon": "banknote", "text": "Money", "x": 0.2, "y": 0.25}}]
 }}
@@ -61,13 +69,13 @@ Only "about" and "look" with a "style" are required, but a good edit uses what t
 STYLES: {"; ".join(f"{k} ({v})" for k, v in STYLES.items())}
 FONTS: {", ".join(FONTS)} (leave out to keep the style's own)
 TRANSITIONS: {", ".join(TRANSITIONS)}
-THEMES: {", ".join(THEMES)}
+THEMES: {", ".join(THEMES)} (the first three are dark with a glow; without a theme each template keeps its own colours. Keep the scenes of one video in one family of colours that suits it)
 TEMPLATES:
 {chr(10).join(f"- {k}: {what}. Needs {', '.join(need)}{'; can have ' + ', '.join(can) if can else ''}" for k, (what, need, can) in TEMPLATES.items())}
 ICONS: {", ".join(icons())}
 
 What makes it good:
-- Read the pictures. Keep captions, icons and big words off faces and off text that is already in the video. x and y of an icon are its middle, 0 to 1 from the left and the top.
+- Read the pictures. Keep captions, icons and big words off faces and off text that is already in the video. x and y are the middle of an icon, scene or big word, 0 to 1 from the left and the top; leave them out of scenes and big words unless something is in the way.
 - Captions show the words by themselves; do not write them again. Use "fixes" for misheard words, names, spelling and full stops (a full stop also ends a caption). Keep the speaker's language and meaning.
 - Cut long pauses, false starts and repeats. Leave about 0.1 s around words, and never cut into a word you keep. Leave pauses that carry feeling or show something.
 - Transitions belong where the subject, place or shot changes, not on every cut. Use one or two kinds.
@@ -164,7 +172,7 @@ def check(plan: dict, words: list[dict], length: float) -> dict:
         look |= color(given, k, "look")
     if given.get("font") is not None and one_of(given["font"], FONTS, "look.font"):
         look["font"] = given["font"]
-    for k, lo, hi in (("capY", 0.1, 0.92), ("capSize", 0.6, 1.5), ("zoom", 1, 1.2), ("trLen", 0.15, 1), ("maxWords", 1, 6)):
+    for k, lo, hi in (("capX", 0.1, 0.9), ("capY", 0.1, 0.92), ("capSize", 0.6, 1.5), ("zoom", 1, 1.2), ("trLen", 0.15, 1), ("maxWords", 1, 6)):
         if given.get(k) is not None and (v := num(given, k, lo, hi, "look")) is not None:
             look[k] = round(v) if k == "maxWords" else v
     look["behind"] = given.get("behind") is True
@@ -210,7 +218,7 @@ def check(plan: dict, words: list[dict], length: float) -> dict:
 
     def extras(o: dict, where: str) -> dict:
         out = color(o, "color", where)
-        for k, lo, hi in (("y", 0.05, 0.95), ("size", 0.4, 1.5), ("tilt", -1, 1)):
+        for k, lo, hi in (("x", 0.05, 0.95), ("y", 0.05, 0.95), ("size", 0.4, 1.5), ("tilt", -1, 1)):
             if o.get(k) is not None and (v := num(o, k, lo, hi, where)) is not None:
                 out[k] = v
         return out
@@ -221,7 +229,7 @@ def check(plan: dict, words: list[dict], length: float) -> dict:
         if not one_of(o.get("tpl"), list(TEMPLATES), f"{where}.tpl"):
             continue
         _, need, can = TEMPLATES[o["tpl"]]
-        scene = {"tpl": o["tpl"], **extras(o, where), "behind": o.get("behind") is True}
+        scene = {"tpl": o["tpl"], **extras(o, where), **color(o, "bg", where), "behind": o.get("behind") is True}
         if o.get("theme") is not None and one_of(o["theme"], THEMES, f"{where}.theme"):
             scene["theme"] = o["theme"]
         for k in [*need, *can]:

@@ -1,6 +1,6 @@
 // Turns an edit plan written by Claude into clips, captions and graphics. No DOM, so it can be tested in Node.
 // The plan is checked by the desktop tool (plan.py) first. All its times are seconds in the original video.
-import { uid, cutRange, remapItems, retimeText, splitAtSource } from "./core.js?v=8";
+import { uid, cutRange, remapItems, retimeText, splitAtSource } from "./core.js?v=9";
 
 /** The words as heard, with Claude's corrections and the words it wants to stand out. */
 export function planWords(words, { fixes = [], key = [] }) {

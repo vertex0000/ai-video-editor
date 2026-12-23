@@ -1,6 +1,6 @@
 // Everything that is painted on top of a video frame: captions, big words, and the person cut-out.
-import { strongest, isStrong } from "./core.js?v=8";
-import { ICONS } from "./icons.js?v=8";
+import { strongest, isStrong } from "./core.js?v=9";
+import { ICONS } from "./icons.js?v=9";
 
 const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const PERSON_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
@@ -42,9 +42,13 @@ const fadeIn = (t, start, len = 0.14) => Math.min(1, Math.max(0, (t - start) / l
 export const alpha = (hex, a) => hex + Math.round(Math.min(1, Math.max(0, a)) * 255).toString(16).padStart(2, "0");
 const wordText = (w, upper) => (upper ? w.word.toUpperCase() : w.word);
 
+export const isLight = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return (r * 0.299 + g * 0.587 + b * 0.114) / 255 > 0.55;
+};
 /** Glow in the text's own colour, or a soft dark shadow that keeps it readable. */
 function lightUp(ctx, size, color, glow) {
-  ctx.shadowColor = glow > 0.05 ? alpha(color, 0.35 + glow * 0.6) : "rgba(0,0,0,0.5)";
+  ctx.shadowColor = glow > 0.05 ? alpha(color, 0.35 + glow * 0.6) : isLight(color) ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)";
   ctx.shadowBlur = size * (glow > 0.05 ? 0.12 + glow * 0.4 : 0.2);
 }
 
@@ -70,6 +74,9 @@ export function drawCaption(ctx, cap, look, W, H, t, part = "all") {
   ctx.save();
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
+  const at = part === "front" ? null : cap.chunk.words.find((w) => w.at)?.at; // this caption was moved by itself
+  if (at) look = { ...look, x: at[0], y: at[1], behindY: at[1] };
+  ctx.translate(W * ((part === "front" ? look.frontX : look.x) - 0.5), 0);
   const draw = { line: drawLine, stack: drawStack, flow: drawFlow, duo: drawDuo, curve: drawCurve, count: drawCount }[look.layout];
   draw(ctx, cap, look, W, H, t, part);
   ctx.restore();
@@ -147,7 +154,7 @@ function drawStack(ctx, cap, look, W, H, t, part) {
   if (part === "front") {
     if (after.length) {
       const l = line(after, look.font, false, look.upper, short * 0.12 * look.scale);
-      paint(l, (W - l.w) / 2, H * 0.66);
+      paint(l, (W - l.w) / 2, H * look.frontY);
     }
     return;
   }
@@ -412,7 +419,7 @@ export function drawBigWord(ctx, g, t, W, H) {
   const left = Math.min(1, Math.max(0, (g.end - t) / 0.12));
   const ease = 1 - (1 - into) ** 3;
   ctx.globalAlpha = Math.min(ease, left);
-  ctx.translate(W / 2, H * g.y);
+  ctx.translate(W * g.x, H * g.y);
   ctx.scale(1.18 - 0.18 * ease, 1.18 - 0.18 * ease);
   ctx.fillStyle = g.color;
   const base = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
