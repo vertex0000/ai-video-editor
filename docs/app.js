@@ -615,10 +615,10 @@ function sceneProps(box, s) {
   }, { accept: "image/*" });
   const color = input("color", s.color, (v) => put({ color: v }, "color"));
   const makers = {
-    text: () => field(s.tpl === "kinetic" ? "Text (the last line is coloured)" : { stat: "Number", price: "Price", search: "What gets typed" }[s.tpl] || "Title",
+    text: () => field(s.tpl === "kinetic" ? "Text (the last line is coloured)" : { stat: "Number", price: "Price", search: "What gets typed", phone: "Name in the chat", nodes: "Middle box" }[s.tpl] || "Title",
       input(s.tpl === "kinetic" ? "textarea" : "text", s.text, (v) => put({ text: v }, "text"))),
-    sub: () => field({ search: "Hint before typing", stat: "Under the number" }[s.tpl] || "Plan name", input("text", s.sub || "", (v) => put({ sub: v }, "sub"))),
-    lines: () => field("Features, one per line", input("textarea", s.lines || "", (v) => put({ lines: v }, "lines"))),
+    sub: () => field({ search: "Hint before typing", stat: "Under the number", phone: "Notification (leave empty for none)" }[s.tpl] || "Plan name", input("text", s.sub || "", (v) => put({ sub: v }, "sub"))),
+    lines: () => field({ phone: "Messages, one per line. Start a reply with >", nodes: "Boxes, one per line", checklist: "Points, one per line" }[s.tpl] || "Features, one per line", input("textarea", s.lines || "", (v) => put({ lines: v }, "lines"))),
     values: () => field("Numbers, with commas between", input("text", s.values || "", (v) => put({ values: v }, "values"))),
     icon: () => field("Middle icon", choice(names, s.icon, (v) => put({ icon: v }, "icon"))),
     icons: () => {
@@ -629,9 +629,10 @@ function sceneProps(box, s) {
       }))));
       return d;
     },
-    image: () => field("Your screenshot", picture),
+    graph: () => field("Graph", choice({ bars: "Bars", line: "Line" }, s.graph, (v) => put({ graph: v }, "graph"))),
+    image: () => field(s.tpl === "orbit" ? "Your logo in the middle" : "Your screenshot", picture),
   };
-  const sliders = [["Up and down", "y", 0.1, 0.9], ["Size", "size", 0.4, 1.5]].map(([name, k, min, max]) => {
+  const sliders = [["Up and down", "y", 0.1, 0.9], ["Size", "size", 0.4, 1.5], ["3D tilt", "tilt", -1, 1]].map(([name, k, min, max]) => {
     const i = input("range", s[k], (v) => put({ [k]: +v }, k), { min, max, step: 0.01 });
     i.value = s[k]; // again, now that min and max are set
     return field(name, i);
@@ -797,7 +798,7 @@ function addCard() {
 }
 const makeScene = (o) => {
   const theme = o.theme || sceneTheme;
-  return { id: uid(), size: 1, y: o.behind ? 0.22 : 0.42, theme, color: THEMES[theme].accent, behind: false, ...TEMPLATES[o.tpl].start, ...o };
+  return { id: uid(), size: 1, tilt: 0, y: o.behind ? 0.22 : 0.42, theme, color: THEMES[theme].accent, behind: false, ...TEMPLATES[o.tpl].start, ...o };
 };
 function addScene(tpl) {
   if (!P.clips.length || busy) return;

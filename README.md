@@ -19,7 +19,7 @@ Everything runs locally. No paid API, no upload.
 Open **https://vertex0000.github.io/ai-video-editor/** on any phone or computer and add a video. It opens in an editor with a library, a preview and a timeline (Captions, Graphics and Video tracks).
 Everything happens inside your browser; the video is never uploaded.
 
-- **Motion** adds animated full-screen scenes: bold text, AI search bar, big number, floating icons, chart, price card, app screen (with your own screenshot), in neon green, purple, blue or light.
+- **Motion** adds animated full-screen scenes: bold text, AI search bar, big number, floating icons (with your own logo), bar and line charts, price card, checklist, phone chat, connected nodes, app screen (with your own screenshot), in neon green, purple, blue or light.
 - **Auto edit** makes captions, cuts pauses, and adds transitions, motion scenes, big words and icon cards. Numbers and lines on screen come only from what is said. It goes by your words, loudness, pauses, scene changes and whether a person is in the picture. It does not understand what the picture shows. One undo takes it all back.
 - 14 caption styles. Colours, font, size, height, glow, capitals and zoom can be changed for each.
 - 7 transitions (Zoom, Whip, Flash, Fade, Slide, Circle, Glitch) for all cuts or just one, with length, colour and sound settings.

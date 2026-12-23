@@ -1,5 +1,5 @@
 // Motion scenes: full-screen animated graphics that cover the video for a moment while the voice goes on.
-// A scene is a graphic { tpl, theme, color, text, sub, icon, values, image, y, size, start, end, behind }.
+// A scene is a graphic { tpl, theme, color, text, sub, lines, icon, values, graph, image, tilt, y, size, start, end, behind }.
 import { alpha, iconPath, setFont } from "./draw.js?v=8";
 
 export const THEMES = {
@@ -14,10 +14,13 @@ export const TEMPLATES = {
   kinetic: { label: "Bold text", fields: ["text"], captions: false, start: { text: "Attention\nis expensive" } },
   search: { label: "AI search bar", fields: ["text", "sub"], captions: false, start: { text: "How do I get more clients?", sub: "Ask anything" } },
   stat: { label: "Big number", fields: ["text", "sub"], captions: true, start: { text: "50%", sub: "more reach" } },
-  orbit: { label: "Floating icons", fields: ["text", "icon", "icons"], captions: true, start: { text: "", icon: "rocket", icons: ["mail", "play", "message-circle", "users", "trending-up", "globe"] } },
-  chart: { label: "Chart", fields: ["text", "values"], captions: true, start: { text: "Growth", values: "10, 24, 38, 70" } },
+  orbit: { label: "Floating icons", fields: ["text", "icon", "image", "icons"], captions: true, start: { text: "", icon: "rocket", icons: ["mail", "play", "message-circle", "users", "trending-up", "globe"] } },
+  chart: { label: "Chart", fields: ["text", "values", "graph"], captions: true, start: { text: "Growth", values: "10, 24, 38, 70", graph: "bars", tilt: 0.5 } },
   price: { label: "Price card", fields: ["text", "sub", "lines"], captions: true, start: { text: "₹999", sub: "Starter plan", lines: "First feature\nSecond feature\nThird feature" } },
-  screen: { label: "App screen", fields: ["text", "image"], captions: true, start: { text: "Your app" } },
+  checklist: { label: "Checklist", fields: ["text", "lines"], captions: true, start: { text: "Before you post", lines: "Strong hook\nClear captions\nOne call to action" } },
+  phone: { label: "Phone chat", fields: ["text", "lines", "sub"], captions: false, start: { text: "Customer", lines: "Hi, is this available?\n> Yes, it is!\nGreat, I want two", sub: "New order received" } },
+  nodes: { label: "Connected nodes", fields: ["text", "lines"], captions: true, start: { text: "Too many tools", lines: "Email\nSheets\nChat\nCRM\nAds\nNotes" } },
+  screen: { label: "App screen", fields: ["text", "image"], captions: true, start: { text: "Your app", tilt: 0.5 } },
 };
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
@@ -31,6 +34,7 @@ function fit(ctx, text, font, size, maxW, light) {
   if (w > maxW) setFont(ctx, font, size *= maxW / w, light);
   return size;
 }
+const linesOf = (g) => (g.lines || "").split("\n").map((l) => l.trim()).filter(Boolean);
 function box(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
@@ -188,7 +192,7 @@ const DRAW = {
     }
   },
 
-  orbit(ctx, g, th, u, age) {
+  orbit(ctx, g, th, u, age, room, image) {
     const list = g.icons?.length ? g.icons : TEMPLATES.orbit.start.icons, r = u * 0.34, tile = u * 0.15;
     ctx.strokeStyle = alpha(g.color, 0.28);
     ctx.lineWidth = u * 0.003;
@@ -215,7 +219,14 @@ const DRAW = {
     box(ctx, -c / 2, -c / 2, c, c, c * 0.27);
     ctx.fill();
     ctx.restore();
-    icon(ctx, g.icon, 0, 0, c * 0.52, th.light ? "#fff" : th.base);
+    if (image) { // the person's own logo
+      const k = Math.max(c / image.width, c / image.height);
+      ctx.save();
+      box(ctx, -c / 2, -c / 2, c, c, c * 0.27);
+      ctx.clip();
+      ctx.drawImage(image, (-image.width * k) / 2, (-image.height * k) / 2, image.width * k, image.height * k);
+      ctx.restore();
+    } else icon(ctx, g.icon, 0, 0, c * 0.52, th.light ? "#fff" : th.base);
     if (g.text) {
       fit(ctx, g.text, "inter", u * 0.09, u * 0.88);
       ctx.globalAlpha *= out((age - 0.4) / 0.4);
@@ -238,7 +249,40 @@ const DRAW = {
     ctx.strokeStyle = alpha(th.ink, 0.1);
     ctx.lineWidth = u * 0.002;
     for (let i = 0; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(left, floor - (high * i) / 3); ctx.lineTo(left + room, floor - (high * i) / 3); ctx.stroke(); }
-    values.forEach((v, i) => {
+    if (g.graph === "line") {
+      const q = out((age - 0.25) / 1.1), at = (i) => [left + step * (i + 0.5), floor - high * (values[i] / top)];
+      const path = () => { ctx.beginPath(); values.forEach((_, i) => ctx.lineTo(...at(i))); };
+      ctx.save();
+      ctx.beginPath(); // drawn from left to right
+      ctx.rect(left - step, -h, (room + step * 2) * q, h * 2);
+      ctx.clip();
+      const area = ctx.createLinearGradient(0, floor - high, 0, floor);
+      area.addColorStop(0, alpha(g.color, 0.4));
+      area.addColorStop(1, alpha(g.color, 0));
+      path();
+      ctx.lineTo(at(values.length - 1)[0], floor);
+      ctx.lineTo(at(0)[0], floor);
+      ctx.fillStyle = area;
+      ctx.fill();
+      path();
+      ctx.strokeStyle = g.color;
+      ctx.lineWidth = u * 0.012;
+      ctx.lineJoin = ctx.lineCap = "round";
+      ctx.shadowColor = g.color;
+      ctx.shadowBlur = u * 0.04;
+      ctx.stroke();
+      ctx.shadowColor = "transparent";
+      setFont(ctx, "inter", Math.min(u * 0.05, step * 0.34));
+      values.forEach((v, i) => {
+        const [x, y] = at(i);
+        ctx.fillStyle = i === values.length - 1 ? g.color : th.soft;
+        ctx.fillText(String(v), x, y - u * 0.045);
+        ctx.fillStyle = th.panel;
+        ctx.lineWidth = u * 0.006;
+        ctx.beginPath(); ctx.arc(x, y, u * 0.012, 0, 7); ctx.fill(); ctx.stroke();
+      });
+      ctx.restore();
+    } else values.forEach((v, i) => {
       const q = out((age - 0.25 - i * 0.1) / 0.6), bh = Math.max(u * 0.012, (high * v) / top) * q, x = left + step * i + step * 0.18, bw = step * 0.64;
       const last = i === values.length - 1, fill = ctx.createLinearGradient(0, floor - bh, 0, floor);
       fill.addColorStop(0, last ? g.color : alpha(g.color, 0.55));
@@ -252,8 +296,134 @@ const DRAW = {
     });
   },
 
+  checklist(ctx, g, th, u, age) {
+    const lines = linesOf(g).slice(0, 7), p = spring(age / 0.55), w = u * 0.82, row = u * 0.115, h = u * 0.2 + lines.length * row;
+    ctx.translate(0, (1 - p) * u * 0.3);
+    panel(ctx, th, g.color, -w / 2, -h / 2, w, h, u * 0.05);
+    ctx.textAlign = "left";
+    const x = -w / 2 + u * 0.06;
+    fit(ctx, g.text || " ", "inter", u * 0.075, w - u * 0.12);
+    ctx.fillStyle = th.ink;
+    ctx.fillText(g.text, x, -h / 2 + u * 0.085);
+    const wait = Math.min(0.5, ((g.end - g.start) * 0.6) / Math.max(1, lines.length));
+    lines.forEach((l, i) => {
+      const y = -h / 2 + u * 0.215 + i * row, q = spring((age - 0.45 - i * wait) / 0.3), s = u * 0.06;
+      ctx.strokeStyle = alpha(th.ink, 0.3);
+      ctx.lineWidth = u * 0.005;
+      box(ctx, x, y - s / 2, s, s, s * 0.28);
+      ctx.stroke();
+      if (q > 0) {
+        ctx.save();
+        ctx.translate(x + s / 2, y);
+        ctx.scale(q, q);
+        ctx.fillStyle = g.color;
+        box(ctx, -s / 2, -s / 2, s, s, s * 0.28);
+        ctx.fill();
+        icon(ctx, "check", 0, 0, s * 0.75, th.light ? "#fff" : th.base);
+        ctx.restore();
+      }
+      fit(ctx, l, "inter", u * 0.056, w - u * 0.24, true);
+      ctx.fillStyle = q > 0.5 ? th.ink : th.soft;
+      ctx.fillText(l, x + s + u * 0.035, y);
+    });
+  },
+
+  phone(ctx, g, th, u, age, room) {
+    const p = spring(age / 0.6), h = Math.min(room * 1.15, u * 1.15), w = h * 0.52, r = w * 0.13;
+    ctx.translate(0, (1 - p) * h * 0.6);
+    panel(ctx, th, g.color, -w / 2, -h / 2, w, h, r);
+    ctx.fillStyle = alpha(th.ink, 0.85);
+    box(ctx, -w * 0.14, -h / 2 + h * 0.018, w * 0.28, h * 0.022, h);
+    ctx.fill();
+    const pad = w * 0.07, size = w * 0.062;
+    ctx.fillStyle = g.color;
+    ctx.beginPath(); ctx.arc(-w / 2 + pad + w * 0.06, -h / 2 + h * 0.095, w * 0.06, 0, 7); ctx.fill();
+    icon(ctx, "users", -w / 2 + pad + w * 0.06, -h / 2 + h * 0.095, w * 0.065, th.light ? "#fff" : th.base);
+    ctx.textAlign = "left";
+    fit(ctx, g.text || " ", "inter", w * 0.07, w * 0.65);
+    ctx.fillStyle = th.ink;
+    ctx.fillText(g.text, -w / 2 + pad + w * 0.16, -h / 2 + h * 0.095);
+    ctx.fillStyle = alpha(th.ink, 0.1);
+    ctx.fillRect(-w / 2, -h / 2 + h * 0.15, w, h * 0.002);
+    const lines = linesOf(g).slice(0, 7), wait = Math.min(0.7, ((g.end - g.start) * 0.6) / Math.max(1, lines.length));
+    let y = -h / 2 + h * 0.18;
+    lines.forEach((raw, i) => { // a line that starts with ">" is the reply, on the right
+      const mine = raw.startsWith(">"), q = spring((age - 0.35 - i * wait) / 0.35);
+      setFont(ctx, "inter", size, true);
+      const rows = [""];
+      for (const word of raw.replace(/^>\s*/, "").split(" ")) {
+        const next = rows.at(-1) ? `${rows.at(-1)} ${word}` : word;
+        if (rows.at(-1) && ctx.measureText(next).width > w * 0.62) rows.push(word); else rows[rows.length - 1] = next;
+      }
+      const bw = Math.max(...rows.map((s) => ctx.measureText(s).width)) + size * 1.3, bh = rows.length * size * 1.25 + size * 0.8;
+      if (q > 0) {
+        ctx.save();
+        ctx.globalAlpha *= clamp(q);
+        ctx.translate(mine ? w / 2 - pad : -w / 2 + pad, y + bh);
+        ctx.scale(q, q);
+        const x = mine ? -bw : 0;
+        ctx.fillStyle = mine ? g.color : alpha(th.ink, 0.12);
+        box(ctx, x, -bh, bw, bh, size * 0.8);
+        ctx.fill();
+        ctx.fillStyle = mine ? (th.light ? "#fff" : th.base) : th.ink;
+        rows.forEach((s, n) => ctx.fillText(s, x + size * 0.65, -bh + size * (1.02 + n * 1.25)));
+        ctx.restore();
+      }
+      y += bh + h * 0.018;
+    });
+    if (g.sub) { // a notification flies in over the phone
+      const q = spring((age - 0.6 - lines.length * wait * 0.5) / 0.5), nw = w * 1.25, nh = h * 0.12;
+      ctx.globalAlpha *= clamp(q);
+      ctx.translate((1 - q) * w * 0.7, h * 0.33);
+      panel(ctx, th, g.color, -nw / 2, -nh / 2, nw, nh, nh * 0.3);
+      icon(ctx, "bell", -nw / 2 + nh * 0.55, 0, nh * 0.46, g.color);
+      fit(ctx, g.sub, "inter", nh * 0.32, nw - nh * 1.4);
+      ctx.fillStyle = th.ink;
+      ctx.fillText(g.sub, -nw / 2 + nh, 0);
+    }
+  },
+
+  nodes(ctx, g, th, u, age) {
+    const lines = linesOf(g).slice(0, 8), rx = u * 0.33, ry = u * 0.4, n = lines.length;
+    const spots = lines.map((_, i) => {
+      const a = ((i + (n % 4 ? 0 : 0.5)) / n) * Math.PI * 2 - Math.PI / 2; // keeps boxes clear of the middle one's sides
+      return [Math.cos(a) * rx, Math.sin(a) * ry + Math.sin(age * 1.6 + i) * u * 0.008];
+    });
+    spots.forEach(([x, y], i) => {
+      const q = out((age - 0.3 - i * 0.1) / 0.45);
+      const at = (k) => [x * k, y * (k < 0.5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2)]; // a soft S-shaped line
+      ctx.beginPath();
+      for (let k = 0; k <= q + 0.001; k += 0.05) ctx.lineTo(...at(k));
+      ctx.strokeStyle = alpha(g.color, 0.55);
+      ctx.lineWidth = u * 0.005;
+      ctx.stroke();
+      if (q === 1) { // a dot of light running along the line
+        ctx.save();
+        ctx.shadowColor = ctx.fillStyle = g.color;
+        ctx.shadowBlur = u * 0.03;
+        ctx.beginPath(); ctx.arc(...at(1 - ((age * 0.7 + i * 0.23) % 1)), u * 0.009, 0, 7); ctx.fill();
+        ctx.restore();
+      }
+    });
+    const pill = (text, x, y, size, p, main) => {
+      if (p <= 0) return;
+      ctx.save();
+      ctx.globalAlpha *= clamp(p);
+      ctx.translate(x, y);
+      ctx.scale(p, p);
+      size = fit(ctx, text || " ", "inter", size, u * (main ? 0.42 : 0.26), !main);
+      const w = ctx.measureText(text).width + size * 1.5, h = size * 2.1;
+      panel(ctx, main ? { ...th, panel: g.color } : th, g.color, -w / 2, -h / 2, w, h, h * 0.32);
+      ctx.fillStyle = main ? (th.light ? "#fff" : th.base) : th.ink;
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    };
+    spots.forEach(([x, y], i) => pill(lines[i], x, y, u * 0.048, spring((age - 0.45 - i * 0.1) / 0.4)));
+    pill(g.text, 0, 0, u * 0.06, spring(age / 0.5), true);
+  },
+
   price(ctx, g, th, u, age) {
-    const lines = (g.lines || "").split("\n").filter((l) => l.trim()).slice(0, 5), p = spring(age / 0.55);
+    const lines = linesOf(g).slice(0, 5), p = spring(age / 0.55);
     const w = u * 0.72, h = u * (0.42 + lines.length * 0.085);
     ctx.translate(0, (1 - p) * u * 0.35);
     ctx.rotate((1 - p) * 0.08);
@@ -284,7 +454,6 @@ const DRAW = {
     const p = spring(age / 0.65), ratio = image ? Math.min(1.5, Math.max(0.5, image.height / image.width)) : 0.72;
     const bar = u * 0.06, w = Math.min(u * 0.88, (room - u * 0.2) / ratio), h = w * ratio + bar;
     ctx.translate(0, (1 - p) * u * 0.6 + (g.text ? u * 0.07 : 0));
-    ctx.transform(1, -0.05 * p, 0, 1, 0, 0); // a slight lean, as if seen from the side
     ctx.scale(0.86 + 0.14 * p + age * 0.008, 0.86 + 0.14 * p + age * 0.008);
     panel(ctx, th, g.color, -w / 2, -h / 2, w, h, u * 0.04);
     ["#ff5f57", "#febc2e", "#28c840"].forEach((c, i) => {
@@ -326,6 +495,10 @@ export function drawScene(ctx, g, t, W, H, image) {
   background(ctx, th, g.color, age, W, H * 1.5);
   ctx.translate(W / 2, H * g.y);
   ctx.scale(g.size, g.size);
+  if (g.tilt) { // leans as if seen from the side, and drifts a little
+    const a = g.tilt * (1 + 0.15 * Math.sin(age * 0.9));
+    ctx.transform(1 - 0.1 * Math.abs(a), -0.13 * a, 0.05 * a, 1, 0, 0);
+  }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   DRAW[g.tpl](ctx, g, th, u, age, H * 0.62, image);
