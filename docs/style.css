@@ -186,6 +186,13 @@ input[type=checkbox]:disabled { opacity: .4; }
 .ask:focus-within { outline: 2px solid var(--ink); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pair .btn { padding: 0 8px; }
+.photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 0; }
+.photo { position: relative; display: grid; place-items: center; align-content: center; gap: 4px; aspect-ratio: 1; margin: 0; border-radius: 12px; overflow: hidden; background: rgb(20 22 26 / .05); font-size: 12px; cursor: pointer; }
+.photo svg { width: 18px; height: 18px; }
+.photo canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.photo canvas + span { position: absolute; inset: auto 0 0; padding: 3px 0; text-align: center; color: #fff; background: rgb(20 22 26 / .6); }
+.photo input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.photo:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }
 
 /* before there is a video, the chat is the page */
 .home { grid-template: "rail panel top" 60px "rail panel side" minmax(0, 1fr) / 52px 288px minmax(0, 1fr); }

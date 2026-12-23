@@ -1,10 +1,10 @@
 // Looks that a person adds by pasting code: caption styles, motion scenes and transitions.
 // The code is a list of settings (JSON). It is read and checked here and never run as a program.
-import { STYLES, uid } from "./core.js?v=10";
-import { FONTS } from "./draw.js?v=10";
-import { ICONS } from "./icons.js?v=10";
-import { TRANSITIONS } from "./transitions.js?v=10";
-import { TEMPLATES, BACKS } from "./scenes.js?v=10";
+import { STYLES, uid } from "./core.js?v=11";
+import { FONTS } from "./draw.js?v=11";
+import { ICONS } from "./icons.js?v=11";
+import { TRANSITIONS } from "./transitions.js?v=11";
+import { TEMPLATES, BACKS } from "./scenes.js?v=11";
 
 // ---------- what may be in a recipe ----------
 // Each rule takes (value, path, problems) and gives back a safe value. A wrong value is reported and left out.
@@ -145,10 +145,10 @@ export const mine = new Map(); // id -> recipe
 function register(id, r) {
   if (r.kind === "transition") TRANSITIONS[id] = r.name;
   else if (r.kind === "scene") {
-    const fields = [...(r.items.some((o) => o.type === "text") ? ["texts"] : []), ...(r.items.some((o) => o.type === "image") ? ["image"] : [])];
+    const fields = [...(r.items.some((o) => o.type === "text") ? ["texts"] : []), ...(r.items.some((o) => o.type === "image") ? ["photos"] : [])];
     TEMPLATES[id] = {
       label: r.name, group: "Mine", fields, captions: r.captions, recipe: r, look: { bg: r.bg, bg2: r.bg2 || null, color: r.color, back: r.back },
-      start: { y: 0.5, texts: r.items.filter((o) => o.type === "text").map((o) => o.text) },
+      start: { y: 0.5, images: r.items.filter((o) => o.type === "image").map(() => null), texts: r.items.filter((o) => o.type === "text").map((o) => o.text) },
     };
   } else {
     STYLES[id] = styleOf(r);
@@ -237,7 +237,7 @@ Example:
 }
 ITEM is:
 {
-  "type": "text" | "box" | "circle" | "line" | "icon" | "image" (a picture the user adds) | "bar" (progress) | "ring" (progress),
+  "type": "text" | "box" | "circle" | "line" | "icon" | "image" (a photo; the user puts their own photo in each one) | "bar" (progress) | "ring" (progress),
   "x", "y": its middle, measured from the middle of the screen; 1 is the short side of the video, so a phone video goes from x -0.5 to 0.5 and y -0.88 to 0.88. Keep things within x -0.45 to 0.45 and y -0.6 to 0.6,
   "w", "h": size of a box, bar or image, and the widest a text may be; "size": height of letters, or size of a circle, ring or icon; "x2", "y2": the end of a line,
   "text": the words (\\n for a new line), "font": one of FONTS, "weight": "bold" | "normal", "align": "left" | "center" | "right" (then x is that edge),
@@ -246,7 +246,7 @@ ITEM is:
   "enter": "none" | "fade" | "pop" | "rise" | "drop" | "left" | "right" | "grow" | "type" | "count" (a number counts up) | "spin", "at": seconds before it appears (0-6), "time": seconds it takes,
   "loop": "none" | "float" | "pulse" | "spin" | "blink" | "drift"
 }
-A colour is "#rrggbb" or one of: "main" (the main colour), "ink" (readable on the background), "soft" (quieter text), "panel" (cards), "bg", "on" (readable on main). Prefer these names, so that the user can recolour the scene. Scenes last about 3 seconds, so everything should be in by 1.5.
+A colour is "#rrggbb" or one of: "main" (the main colour), "ink" (readable on the background), "soft" (quieter text), "panel" (cards), "bg", "on" (readable on main). Prefer these names, so that the user can recolour the scene. Use a separate "image" item for every photo in the picture, never an icon or box in its place, and a "text" item for all words, so that the user can change each of them. Scenes last about 3 seconds, so everything should be in by 1.5.
 FONTS: ${FONT_LIST}.
 ICONS: ${Object.keys(ICONS).join(", ")}.
 

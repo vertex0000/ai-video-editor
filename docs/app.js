@@ -1,25 +1,40 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=10";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=10";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=10";
-import { ICONS } from "./icons.js?v=10";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=10";
-import { buildEdit } from "./auto.js?v=10";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=10";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=10";
+} from "./core.js?v=11";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=11";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=11";
+import { ICONS } from "./icons.js?v=11";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=11";
+import { buildEdit } from "./auto.js?v=11";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=11";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=11";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
 const scroller = $("scroller"), content = $("content");
 const phone = matchMedia("(max-width: 760px)");
 
-const pictures = new Map(); // id -> image for app screens (never changes with undo)
+const pictures = new Map(); // id -> image for scenes (never changes with undo)
+/** The picture of a scene, or the list of them if its template has places for several. */
+const pictureOf = (g) => (g.images ? g.images.map((id) => pictures.get(id)) : pictures.get(g.image));
+/** Open a picture file, no larger than a video needs. Returns its id. */
+async function addPicture(file) {
+  let img = await createImageBitmap(file);
+  const k = 1440 / Math.min(img.width, img.height);
+  if (k < 1) {
+    const full = img;
+    img = await createImageBitmap(full, { resizeWidth: Math.round(full.width * k), resizeHeight: Math.round(full.height * k), resizeQuality: "high" });
+    full.close();
+  }
+  const id = uid();
+  pictures.set(id, img);
+  return id;
+}
 const isWord = (g) => !g.icon && !g.tpl && !g.sound;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=10";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=10";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=11";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=11";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -164,7 +179,7 @@ function paint(video, t) {
   const { cap, capBehind, scene, shown } = onScreen(t);
   const draw = (g) => (g.icon ? drawCard : drawBigWord)(ctx, g, t, W, H);
   const person = (capBehind || scene?.behind || shown.some((g) => g.behind)) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
-  if (scene) drawScene(ctx, scene, t, W, H, pictures.get(scene.image));
+  if (scene) drawScene(ctx, scene, t, W, H, pictureOf(scene));
   shown.filter((g) => g.behind).forEach(draw);
   if (capBehind) drawCaption(ctx, cap, look, W, H, t, "back");
   if (person) ctx.drawImage(person, 0, 0);
@@ -208,7 +223,7 @@ function movable() {
   shown.filter((g) => !g.behind).reverse().forEach(graphic);
   if (capBehind) caption("back");
   shown.filter((g) => g.behind).reverse().forEach(graphic);
-  if (scene) add({ g: scene }, boundsOf((c, W, H) => drawScene(c, scene, T, W, H, pictures.get(scene.image), true)));
+  if (scene) add({ g: scene }, boundsOf((c, W, H) => drawScene(c, scene, T, W, H, pictureOf(scene), true)));
   return (boxes = list);
 }
 /** The picture's place on the page; the canvas element is larger than what it shows. */
@@ -794,6 +809,34 @@ function colourRow(title, colours, now, set) {
   return box;
 }
 
+const BAD_PICTURE = "Couldn't open that picture. Try a PNG or JPG.";
+/** A tile for each photo in a scene. Several files chosen at once also fill the tiles after it. */
+function photoTiles(s, put) {
+  const d = el("div", "photos");
+  s.images.forEach((id, n) => {
+    const tile = el("label", "photo"), img = pictures.get(id), name = `Photo ${n + 1}`;
+    const file = input("file", "", async () => {
+      const files = [...file.files].slice(0, s.images.length - n);
+      const got = await Promise.all(files.map((f) => addPicture(f).catch(() => null)));
+      const now = P.graphics.find((g) => g.id === s.id);
+      if (got.some(Boolean) && now) put({ images: now.images.map((old, i) => got[i - n] || old) }, `photo${uid()}`);
+      if (got.includes(null)) say(BAD_PICTURE, { bad: true });
+    }, { accept: "image/*", multiple: true });
+    file.setAttribute("aria-label", `${name}: ${img ? "change" : "add"}`);
+    if (img) {
+      const c = el("canvas"), k = 160 / Math.min(img.width, img.height);
+      c.width = c.height = 160;
+      c.getContext("2d").drawImage(img, (160 - img.width * k) / 2, (160 - img.height * k) / 2, img.width * k, img.height * k);
+      tile.append(c);
+    } else tile.append(use("plus"));
+    tile.append(el("span", "", name), file);
+    d.append(tile);
+  });
+  const box = el("div");
+  box.append(d, el("p", "hint", s.images.length > 1 ? "Tap a photo to add or change it. You can choose several at once." : "Tap it to add or change your photo."));
+  return box;
+}
+
 function sceneProps(box, s) {
   const { label, fields } = TEMPLATES[s.tpl];
   const put = (o, key) => change(() => { Object.assign(P.graphics.find((g) => g.id === s.id), o, { auto: false }); }, `g${s.id}${key}`);
@@ -802,11 +845,7 @@ function sceneProps(box, s) {
   const picture = input("file", "", async () => {
     const f = picture.files[0];
     if (!f) return;
-    try {
-      const id = uid();
-      pictures.set(id, await createImageBitmap(f));
-      put({ image: id }, "image");
-    } catch { say("Couldn't open that picture. Try a PNG or JPG.", { bad: true }); }
+    try { put({ image: await addPicture(f) }, "image"); } catch { say(BAD_PICTURE, { bad: true }); }
   }, { accept: "image/*" });
   const makers = {
     texts: () => {
@@ -829,6 +868,7 @@ function sceneProps(box, s) {
       return d;
     },
     graph: () => field("Graph", choice({ bars: "Bars", line: "Line" }, s.graph, (v) => put({ graph: v }, "graph"))),
+    photos: () => photoTiles(s, put),
     image: () => field(s.tpl === "orbit" ? "Your logo in the middle" : "Your screenshot", picture),
   };
   const sliders = [["Left to right", "x", 0.02, 0.98], ["Up and down", "y", 0.02, 0.98], ["Size", "size", 0.4, 1.5], ["3D tilt", "tilt", -1, 1]].map(([name, k, min, max]) => {

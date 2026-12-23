@@ -1,7 +1,7 @@
 // Motion scenes: full-screen animated graphics that cover the video for a moment while the voice goes on.
 // A scene is a graphic { tpl, bg, color, back, text, sub, lines, icon, values, graph, image, tilt, y, size, start, end, behind }.
-import { graphemes } from "./core.js?v=10";
-import { alpha, iconPath, isLight, setFont } from "./draw.js?v=10";
+import { graphemes } from "./core.js?v=11";
+import { alpha, iconPath, isLight, setFont } from "./draw.js?v=11";
 
 /** Looks that Claude can name; the editor turns them into the colours of the scene. */
 export const THEMES = {
@@ -756,11 +756,11 @@ const DRAW = {
 };
 
 /** A scene made from pasted code (see recipe.js). */
-function drawItems(ctx, { items }, g, th, u, age, image) {
+function drawItems(ctx, { items }, g, th, u, age, images) {
   const paint = (c, other = "ink") => { const v = c || other; return v[0] === "#" ? v : { main: g.color, ink: th.ink, soft: th.soft, panel: th.panel, bg: th.base, on: th.on }[v]; };
-  let nth = 0;
+  let nth = 0, photo = 0;
   for (const o of items) {
-    const text = o.type === "text" ? g.texts?.[nth++] ?? o.text : "";
+    const text = o.type === "text" ? g.texts?.[nth++] ?? o.text : "", image = o.type === "image" ? images?.[photo++] : null;
     const p = o.enter === "none" ? 1 : (age - o.at) / o.time;
     if (p <= 0) continue;
     const q = out(p), s = spring(p), beat = age * 2.2 + o.x * 7 + o.y * 5, size = (o.size || (o.type === "text" ? 0.1 : 0.2)) * u, w = (o.w || (o.type === "text" ? 0.9 : 0.3)) * u, h = (o.h || (o.type === "bar" ? 0.03 : 0.3)) * u;
@@ -853,7 +853,8 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
 }
 
 /**
- * Paint a scene. It rises in as a rounded sheet and fades out. image: the picture for "screen" or "orbit", if any.
+ * Paint a scene. It rises in as a rounded sheet and fades out. image: the picture for "screen" or "orbit", if any;
+ * for a pasted recipe, a list with a picture for each of its image items.
  * bare: without its background, to find out where its contents are.
  */
 export function drawScene(ctx, g, t, W, H, image, bare = false) {
