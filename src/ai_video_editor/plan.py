@@ -19,6 +19,12 @@ STYLES = {
 }
 FONTS = ["inter", "montserrat", "poppins", "anton", "bebas", "serif", "hand", "exo"]
 TRANSITIONS = ["zoom", "whip", "flash", "fade", "slide", "circle", "glitch"]
+SOUNDS = {  # the same names as in docs/sounds.js
+    "whoosh": "fast movement", "swipe": "something slides in", "drop": "a water drop, for a small point", "pop": "something appears",
+    "click": "a tap or a choice", "ding": "right, done, a good idea", "bell": "attention, a reminder", "cash": "money comes in or is spent",
+    "sparkle": "magic, something new or beautiful", "shutter": "a photo", "typing": "text being typed", "boom": "a heavy moment, a big number",
+    "riser": "tension before a reveal (1.6 s, starts before it)", "wrong": "a mistake, a no",
+}
 THEMES = ["green", "purple", "blue", "light"]
 TEMPLATES = {  # name: (what it shows, the texts it needs, the texts it can have)
     "kinetic": ("a strong short line in big moving text; \\n between lines, the last one is coloured", ["text"], []),
@@ -54,14 +60,15 @@ Times are seconds in the original video. Anything with a length can say "words":
 
 {{
   "about": "2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video's.",
-  "look": {{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb"}},
+  "look": {{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition}},
   "fixes": [{{"words": [3, 5], "text": "what was really said"}}],
   "key": [positions of the words that carry the meaning, about one per caption],
   "cuts": [{{"start": 4.1, "end": 5.0, "why": "pause"}}],
   "transitions": [{{"at": 12.4, "type": one of TRANSITIONS}}],
   "scenes": [{{"tpl": one of TEMPLATES, "words": [20, 27], "theme": one of THEMES (optional), "color" and "bg": "#rrggbb" (optional), ...its texts}}],
   "big_words": [{{"text": "FREEDOM", "words": [30, 33], "behind": true}}],
-  "icons": [{{"word": 14, "icon": "banknote", "text": "Money", "x": 0.2, "y": 0.25}}]
+  "icons": [{{"word": 14, "icon": "banknote", "text": "Money", "x": 0.2, "y": 0.25}}],
+  "sounds": [{{"word": 14, "sound": one of SOUNDS, "vol": 0.1-0.8}}, {{"at": 12.4, "sound": "boom"}}]
 }}
 
 Only "about" and "look" with a "style" are required, but a good edit uses what the video calls for.
@@ -69,6 +76,7 @@ Only "about" and "look" with a "style" are required, but a good edit uses what t
 STYLES: {"; ".join(f"{k} ({v})" for k, v in STYLES.items())}
 FONTS: {", ".join(FONTS)} (leave out to keep the style's own)
 TRANSITIONS: {", ".join(TRANSITIONS)}
+SOUNDS: {"; ".join(f"{k} ({v})" for k, v in SOUNDS.items())}
 THEMES: {", ".join(THEMES)} (the first three are dark with a glow; without a theme each template keeps its own colours. Keep the scenes of one video in one family of colours that suits it)
 TEMPLATES:
 {chr(10).join(f"- {k}: {what}. Needs {', '.join(need)}{'; can have ' + ', '.join(can) if can else ''}" for k, (what, need, can) in TEMPLATES.items())}
@@ -82,6 +90,7 @@ What makes it good:
 - "icons": when a word names something that can be pictured (money, time, phone, a place, a feeling), show it as that word is said. Choose by meaning in the sentence, not by the word alone. Leave at least a second between them, and none during a scene.
 - "scenes" cover the picture, so use them where the speech explains, counts, lists or asks, and not where the picture itself matters. Usually 1 to 5 seconds, together under 40% of the video, never overlapping. "behind": true keeps the speaker in front of a kinetic scene.
 - "big_words" sit behind a person facing the camera, for the few strongest moments. Give them a "color" that stands out from the background there, and a word the caption is not already showing large.
+- "sounds" make a moment land: when an icon, scene or big word appears, or when a word or something in the picture calls for one (money: cash, a photo: shutter, a wrong answer: wrong). Choose by meaning. Usually one every 3 to 6 seconds at most, "vol" 0.2-0.4 under speech, never two at once, and none in sad or serious moments. You cannot hear the video, only its words and how loud it is, so do not claim to have listened to it.
 - Everything on screen must come from this video. Never make up a number, price, result, quote or chat. Every number has to be among the spoken words; if it was said in words, add "said": "fifty percent" with the exact words.
 - Match the energy: calm speech gets few, soft effects; fast speech can take more.
 - No speech? Then edit to the pictures: cuts, transitions, a few big words or icons about what is seen."""
@@ -175,6 +184,8 @@ def check(plan: dict, words: list[dict], length: float) -> dict:
     for k, lo, hi in (("capX", 0.1, 0.9), ("capY", 0.1, 0.92), ("capSize", 0.6, 1.5), ("zoom", 1, 1.2), ("trLen", 0.15, 1), ("maxWords", 1, 6)):
         if given.get(k) is not None and (v := num(given, k, lo, hi, "look")) is not None:
             look[k] = round(v) if k == "maxWords" else v
+    if given.get("trSound") is not None and one_of(given["trSound"], ["", *SOUNDS], "look.trSound"):
+        look["trSound"] = given["trSound"]
     look["behind"] = given.get("behind") is True
 
     fixes, taken = [], set()
@@ -296,7 +307,19 @@ def check(plan: dict, words: list[dict], length: float) -> dict:
     # a scene has the screen to itself
     cards = [c for c in cards if not any(c["start"] < s["end"] and c["end"] > s["start"] + 0.2 for s in scenes)]
 
+    sounds = []
+    for where, o in items("sounds"):
+        ok = one_of(o.get("sound"), list(SOUNDS), f"{where}.sound")
+        if "word" in o:
+            at = words[o["word"]]["start"] if position(o["word"], where) else None
+        else:
+            at = num(o, "at", 0, length, where)
+        vol = 0.35 if o.get("vol") is None else num(o, "vol", 0.05, 0.8, where)
+        if ok and at is not None and vol is not None:
+            at = min(at, max(0.0, length - 0.3))
+            sounds.append({"sound": o["sound"], "vol": vol, "start": at, "end": min(length, at + 0.3)})  # the editor gives it its full length
+
     if wrong:
         raise PlanError("The plan needs these corrections:\n- " + "\n- ".join(dict.fromkeys(wrong)))
     return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions,
-            "scenes": scenes, "big_words": big, "icons": cards}
+            "scenes": scenes, "big_words": big, "icons": cards, "sounds": sounds}

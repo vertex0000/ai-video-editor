@@ -49,6 +49,8 @@ How it works: the tool writes down the words with their times (Whisper, on your 
 ### In the editor
 
 - **Captions:** 14 styles. Colours, font, size, height, glow, capitals and zoom can be changed for each.
+- **Sounds:** water drop, bell, pop, click, ding, money and more, all made by the editor itself, plus your own sound files. They sit on their own track on the timeline.
+- **Make a look from a picture:** copy the prompt in the Captions, Motion or Cuts panel, send it to Claude with your picture, and paste the answer. It becomes a caption style, a motion template or a transition that is saved in your browser. The code is only settings (JSON); the editor never runs it.
 - **Motion:** 18 animated full-screen scenes, each with its own look: bold lines, marker, old to new, running bands, quote, big number, ring, chart, price card, steps, checklist, side by side, connected boxes, AI search, notifications, phone chat, floating icons with your own logo, app screen with your own screenshot. Main colour, background and backdrop can be changed in every scene.
 - **Graphics:** one giant word behind the speaker's head, and icon cards (209 icons).
 - **Cuts:** 7 transitions (Zoom, Whip, Flash, Fade, Slide, Circle, Glitch) with length, colour and sound; pause cutting.

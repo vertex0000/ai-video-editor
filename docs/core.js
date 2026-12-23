@@ -30,6 +30,10 @@ export const ASPECTS = {
   "16:9": [1920, 1080],
 };
 
+const cutter = globalThis.Intl?.Segmenter && new Intl.Segmenter();
+/** The letters of a text as people see them, so that Hindi signs stay with their letter. */
+export const graphemes = (s) => (cutter ? Array.from(cutter.segment(s), (o) => o.segment) : [...s]);
+
 /** Quiet parts from raw mono samples. Returns [[start, end], ...] in seconds. */
 export function detectSilences(samples, sampleRate, thresholdDb = -35, minSilence = 0.5) {
   const win = Math.max(1, Math.round(sampleRate * 0.02)); // 20 ms windows

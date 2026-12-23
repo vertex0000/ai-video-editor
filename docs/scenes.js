@@ -1,6 +1,7 @@
 // Motion scenes: full-screen animated graphics that cover the video for a moment while the voice goes on.
 // A scene is a graphic { tpl, bg, color, back, text, sub, lines, icon, values, graph, image, tilt, y, size, start, end, behind }.
-import { alpha, iconPath, isLight, setFont } from "./draw.js?v=9";
+import { graphemes } from "./core.js?v=10";
+import { alpha, iconPath, isLight, setFont } from "./draw.js?v=10";
 
 /** Looks that Claude can name; the editor turns them into the colours of the scene. */
 export const THEMES = {
@@ -62,8 +63,14 @@ function box(ctx, x, y, w, h, r) {
   ctx.roundRect(x, y, w, h, r);
 }
 
-function background(ctx, th, back, t, W, H) {
+function background(ctx, th, back, t, W, H, base2) {
   ctx.fillStyle = th.base;
+  if (base2) {
+    const g = ctx.createLinearGradient(0, 0, 0, H / 1.5); // the area is taller than the video, see drawScene
+    g.addColorStop(0, th.base);
+    g.addColorStop(1, base2);
+    ctx.fillStyle = g;
+  }
   ctx.fillRect(0, 0, W, H);
   const step = Math.min(W, H) / 12;
   if (back === "glow") {
@@ -748,6 +755,103 @@ const DRAW = {
   },
 };
 
+/** A scene made from pasted code (see recipe.js). */
+function drawItems(ctx, { items }, g, th, u, age, image) {
+  const paint = (c, other = "ink") => { const v = c || other; return v[0] === "#" ? v : { main: g.color, ink: th.ink, soft: th.soft, panel: th.panel, bg: th.base, on: th.on }[v]; };
+  let nth = 0;
+  for (const o of items) {
+    const text = o.type === "text" ? g.texts?.[nth++] ?? o.text : "";
+    const p = o.enter === "none" ? 1 : (age - o.at) / o.time;
+    if (p <= 0) continue;
+    const q = out(p), s = spring(p), beat = age * 2.2 + o.x * 7 + o.y * 5, size = (o.size || (o.type === "text" ? 0.1 : 0.2)) * u, w = (o.w || (o.type === "text" ? 0.9 : 0.3)) * u, h = (o.h || (o.type === "bar" ? 0.03 : 0.3)) * u;
+    ctx.save();
+    ctx.globalAlpha *= o.opacity * (["none", "type", "grow"].includes(o.enter) ? 1 : clamp(p * 1.6));
+    ctx.translate(o.x * u, o.y * u);
+    if (o.enter === "rise" || o.enter === "drop") ctx.translate(0, (1 - q) * u * (o.enter === "rise" ? 0.18 : -0.18));
+    else if (o.enter === "left" || o.enter === "right") ctx.translate((1 - q) * u * (o.enter === "left" ? -0.5 : 0.5), 0);
+    else if (o.enter === "pop") ctx.scale(0.4 + 0.6 * s, 0.4 + 0.6 * s);
+    else if (o.enter === "spin") { ctx.rotate((1 - q) * -Math.PI); ctx.scale(q, q); }
+    if (o.loop === "float") ctx.translate(0, Math.sin(beat) * u * 0.012);
+    else if (o.loop === "drift") ctx.translate(Math.sin(beat * 0.6) * u * 0.02, Math.cos(beat * 0.5) * u * 0.015);
+    else if (o.loop === "pulse") { const k = 1 + Math.sin(beat * 1.6) * 0.035; ctx.scale(k, k); } else if (o.loop === "spin") ctx.rotate(age * 1.2);
+    else if (o.loop === "blink") ctx.globalAlpha *= Math.sin(beat * 2) > -0.2 ? 1 : 0.15;
+    ctx.rotate((o.rotate * Math.PI) / 180);
+    const main = paint(o.color, ["box", "image"].includes(o.type) ? "panel" : ["bar", "ring", "line", "circle"].includes(o.type) ? "main" : "ink");
+    const high = o.type === "text" ? size : o.type === "box" || o.type === "bar" || o.type === "image" ? h : size;
+    ctx.fillStyle = ctx.strokeStyle = main;
+    if (o.gradient) {
+      const f = ctx.createLinearGradient(0, -high / 2, 0, high / 2);
+      o.gradient.forEach((c, i) => f.addColorStop(i / Math.max(1, o.gradient.length - 1), paint(c)));
+      ctx.fillStyle = ctx.strokeStyle = f;
+    }
+    if (o.glow) { ctx.shadowColor = alpha(main, 0.4 + o.glow * 0.6); ctx.shadowBlur = u * 0.12 * o.glow; }
+    else if (o.shadow) { ctx.shadowColor = `rgba(0,0,0,${0.5 * o.shadow})`; ctx.shadowBlur = u * 0.08 * o.shadow; ctx.shadowOffsetY = u * 0.02 * o.shadow; }
+    const edge = () => { if (!o.border) return; ctx.shadowColor = "transparent"; ctx.strokeStyle = paint(o.border); ctx.lineWidth = o.thick * u; ctx.stroke(); };
+    if (o.type === "text") {
+      const lines = text.split("\n");
+      let fs = size;
+      for (const l of lines) { setFont(ctx, o.font, size, o.weight === "normal"); fs = Math.min(fs, size * Math.min(1, w / Math.max(1, ctx.measureText(l).width))); }
+      setFont(ctx, o.font, fs, o.weight === "normal");
+      const all = graphemes(text).length;
+      let left = o.enter === "type" ? Math.ceil(all * clamp(p)) : Infinity;
+      lines.forEach((l, i) => {
+        const y = (i - (lines.length - 1) / 2) * fs * 1.12, parts = graphemes(l), shown = parts.length > left ? parts.slice(0, Math.max(0, left)).join("") : l;
+        left -= parts.length + 1;
+        ctx.textAlign = shown === l ? o.align : "left";
+        const full = ctx.measureText(l).width;
+        ctx.fillText(o.enter === "count" ? countTo(l, q) : shown, shown === l ? 0 : o.align === "center" ? -full / 2 : o.align === "right" ? -full : 0, y);
+      });
+    } else if (o.type === "box") {
+      const k = o.enter === "grow" ? q : 1;
+      box(ctx, -w / 2, -h / 2, w * k, h, (Math.min(w * k, h) / 2) * o.radius);
+      ctx.fill();
+      edge();
+    } else if (o.type === "circle") {
+      ctx.beginPath();
+      ctx.arc(0, 0, (size / 2) * (o.enter === "grow" ? q : 1), 0, 7);
+      ctx.fill();
+      edge();
+    } else if (o.type === "line") {
+      const k = o.enter === "grow" ? q : 1;
+      ctx.lineWidth = o.thick * u;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo((o.x2 - o.x) * u * k, (o.y2 - o.y) * u * k);
+      ctx.stroke();
+    } else if (o.type === "icon") icon(ctx, o.icon, 0, 0, size * (o.enter === "grow" ? q : 1), ctx.strokeStyle);
+    else if (o.type === "image") {
+      box(ctx, -w / 2, -h / 2, w, h, (Math.min(w, h) / 2) * o.radius);
+      ctx.fill();
+      edge();
+      ctx.shadowColor = "transparent";
+      ctx.clip();
+      if (image) { const k = Math.max(w / image.width, h / image.height); ctx.drawImage(image, (-image.width * k) / 2, (-image.height * k) / 2, image.width * k, image.height * k); }
+      else icon(ctx, "image", 0, 0, Math.min(w, h) * 0.35, th.soft);
+    } else if (o.type === "bar") {
+      ctx.save();
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = alpha(th.ink, 0.14);
+      box(ctx, -w / 2, -h / 2, w, h, h / 2);
+      ctx.fill();
+      ctx.restore();
+      box(ctx, -w / 2, -h / 2, Math.max(h, w * o.value * q), h, h / 2);
+      ctx.fill();
+    } else {
+      const thick = Math.max(o.thick, 0.012) * u;
+      ctx.lineWidth = thick;
+      ctx.lineCap = "round";
+      ctx.save();
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = alpha(th.ink, 0.12);
+      ctx.beginPath(); ctx.arc(0, 0, size / 2, 0, 7); ctx.stroke();
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(0, 0, size / 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.001, o.value * q)); ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
 /**
  * Paint a scene. It rises in as a rounded sheet and fades out. image: the picture for "screen" or "orbit", if any.
  * bare: without its background, to find out where its contents are.
@@ -762,7 +866,7 @@ export function drawScene(ctx, g, t, W, H, image, bare = false) {
     ctx.clip();
     ctx.translate(0, H * (1 - rise) * 0.5);
   }
-  if (!bare) background(ctx, th, g.back, age, W, H * 1.5);
+  if (!bare) background(ctx, th, g.back, age, W, H * 1.5, g.bg2);
   ctx.translate(W * g.x, H * g.y);
   ctx.scale(g.size, g.size);
   if (g.tilt) { // leans as if seen from the side, and drifts a little
@@ -771,6 +875,7 @@ export function drawScene(ctx, g, t, W, H, image, bare = false) {
   }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  DRAW[g.tpl](ctx, g, th, u, age, H * 0.62, image);
+  if (DRAW[g.tpl]) DRAW[g.tpl](ctx, g, th, u, age, H * 0.62, image);
+  else drawItems(ctx, g.recipe || TEMPLATES[g.tpl].recipe, g, th, u, age, image);
   ctx.restore();
 }

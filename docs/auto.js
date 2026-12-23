@@ -1,6 +1,6 @@
 // Turns an edit plan written by Claude into clips, captions and graphics. No DOM, so it can be tested in Node.
 // The plan is checked by the desktop tool (plan.py) first. All its times are seconds in the original video.
-import { uid, cutRange, remapItems, retimeText, splitAtSource } from "./core.js?v=9";
+import { uid, cutRange, remapItems, retimeText, splitAtSource } from "./core.js?v=10";
 
 /** The words as heard, with Claude's corrections and the words it wants to stand out. */
 export function planWords(words, { fixes = [], key = [] }) {
@@ -31,13 +31,13 @@ function clipAt(clips, mediaId, t) {
 /**
  * The edit for one video, on a timeline that starts at 0.
  * now: the clips as they are, when the cuts should stay. from: remembers which wish of Claude a graphic came from.
- * Returns { clips, words, scenes, big, icons }; the last three still need the editor's own defaults.
+ * Returns { clips, words, scenes, big, icons, sounds }; the last four still need the editor's own defaults.
  */
 export function buildEdit(plan, words, mediaId, duration, now = null) {
   const full = [{ id: uid(), mediaId, s: 0, e: duration }];
   const clips = now || cutUp(plan, full, mediaId);
-  const place = (kind) => remapItems(plan[kind].map((o) => ({ ...o, from: `${kind}:${JSON.stringify(o)}` })), full, clips);
-  return { clips, words: planWords(words, plan), scenes: place("scenes"), big: place("big_words"), icons: place("icons") };
+  const place = (kind) => remapItems((plan[kind] || []).map((o) => ({ ...o, from: `${kind}:${JSON.stringify(o)}` })), full, clips);
+  return { clips, words: planWords(words, plan), scenes: place("scenes"), big: place("big_words"), icons: place("icons"), sounds: place("sounds") };
 }
 
 function cutUp(plan, full, mediaId) {

@@ -1,14 +1,14 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=9";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=9";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=9";
-import { ICONS } from "./icons.js?v=9";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=9";
-import { buildEdit } from "./auto.js?v=9";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=9";
-import { audio, whoosh, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=9";
+} from "./core.js?v=10";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=10";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=10";
+import { ICONS } from "./icons.js?v=10";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=10";
+import { buildEdit } from "./auto.js?v=10";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=10";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=10";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -16,23 +16,26 @@ const scroller = $("scroller"), content = $("content");
 const phone = matchMedia("(max-width: 760px)");
 
 const pictures = new Map(); // id -> image for app screens (never changes with undo)
-const isWord = (g) => !g.icon && !g.tpl;
+const isWord = (g) => !g.icon && !g.tpl && !g.sound;
+
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=10";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=10";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
 function styleDefaults(name) {
   const st = STYLES[name];
-  return { style: name, highlight: st.highlight, textColor: st.color, font: st.font, caps: st.upper, glow: st.glow, zoom: st.zoom };
+  return { style: name, highlight: st.highlight, textColor: st.color, font: st.font, caps: st.upper, glow: st.glow, zoom: st.zoom, ...(st.y && { capX: 0.5, capY: st.y }) };
 }
 const media = new Map(); // id -> loaded video (never changes with undo)
 let P = { // everything undo can bring back
-  clips: [], graphics: [], words: {},
+  clips: [], graphics: [], words: {}, // graphics also holds the sounds; they move with the cuts in the same way
   gone: [], // what was deleted from Claude's edit, so that it stays away when Claude changes the edit
   ...styleDefaults("stack"), capSize: 1, capX: 0.5, capY: 0.72, maxWords: "",
   behind: false, behindY: 0.3, // stack captions behind the person, and how high
   frontX: 0.5, frontY: 0.66, // the words of those captions that stay in front
-  trLen: 0.4, trColor: "#ffffff", trSound: true, // for every transition; its type sits on the clip it brings in
-  aspect: "original", showCaptions: true, showGraphics: true, sound: true,
+  trLen: 0.4, trColor: "#ffffff", trSound: "whoosh", // for every transition; its type sits on the clip it brings in
+  aspect: "original", showCaptions: true, showGraphics: true, showSounds: true, sound: true,
 };
 let undoStack = [], redoStack = [], lastKey = null, lastKeyAt = 0;
 let lastCut = null; // lets "cut the pauses" run again with new settings from the uncut version
@@ -81,7 +84,7 @@ function refresh() {
   if (P.font !== st.font) look.keyFont = null; // a chosen font also applies to the big word
   T = Math.min(T, total);
   if (selected && !getSelected()) selected = null;
-  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines].join("")).join("") || "Aa", [P.font, "inter"]).then(repaint);
+  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.flatMap((g) => recipeFonts(TEMPLATES[g.tpl]?.recipe))]).then(repaint);
   if (needsPerson() && !personReady()) startPerson();
   sizeView();
   renderControls();
@@ -90,7 +93,8 @@ function refresh() {
   show(T);
 }
 
-const stackBehind = () => P.behind && STYLES[P.style].layout === "stack";
+const canGoBehind = () => ["stack", "custom"].includes(STYLES[P.style].layout);
+const stackBehind = () => P.behind && canGoBehind();
 const needsPerson = () => stackBehind() || P.graphics.some((g) => g.behind);
 function startPerson() {
   return loadPerson().then(repaint, (err) => {
@@ -155,7 +159,7 @@ function paint(video, t) {
   const W = view.width, H = view.height;
   drawFrame(ctx, video, zoomAt(captions, t, P.zoom));
   const tr = transitionAt(t);
-  if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor);
+  if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor, mine.get(tr.type) || gone.get(tr.type));
 
   const { cap, capBehind, scene, shown } = onScreen(t);
   const draw = (g) => (g.icon ? drawCard : drawBigWord)(ctx, g, t, W, H);
@@ -296,18 +300,39 @@ function connectSound() {
   if (!connectSound.out) {
     connectSound.out = ac.createGain();
     connectSound.out.connect(ac.destination);
+    connectSound.voice = ac.createGain();
+    connectSound.voice.connect(connectSound.out);
   }
   for (const m of media.values()) {
     if (m.node) continue;
     m.node = ac.createMediaElementSource(m.video);
-    m.node.connect(connectSound.out);
+    m.node.connect(connectSound.voice);
     // iPhone only lets a video play later if it was started once during a tap
     m.video.play().then(() => { if (!run || run.video !== m.video) m.video.pause(); }, () => {});
   }
-  connectSound.out.gain.value = P.sound ? 1 : 0;
-  return ac.resume();
+  connectSound.voice.gain.value = P.sound ? 1 : 0;
+  return Promise.all([ac.resume(), loadSounds()]);
 }
 
+const ringing = new Map(); // id of a sound on the timeline -> what stops it
+/** Start the sounds that belong to this moment, also in their middle after a jump. */
+function ring(t) {
+  if (!P.showSounds) return;
+  for (const s of P.graphics) {
+    if (!s.sound || ringing.has(s.id) || t < s.start || t >= s.end - 0.02) continue;
+    const from = t - s.start < 0.08 ? 0 : t - s.start;
+    ringing.set(s.id, playSound(s.sound, connectSound.out, { vol: s.vol, from, len: s.end - s.start - from }));
+  }
+}
+function hush() {
+  ringing.forEach((end) => end());
+  ringing.clear();
+}
+
+function cutSound(clip) {
+  const name = clip.tr ? P.trSound : STYLES[P.style].whoosh && "whoosh";
+  if (name) playSound(name, connectSound.out, { vol: 0.35 });
+}
 async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false } = {}) {
   const me = (run = { video: null });
   const live = () => run === me;
@@ -318,20 +343,21 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
     const c = P.clips[i], v = media.get(c.mediaId).video;
     const smooth = prev && prev.mediaId === c.mediaId && Math.abs(prev.e - c.s) < 0.02 && !v.paused;
     if (!smooth) {
+      hush(); // a jump takes a moment; what still sounds goes on after it
       if (me.video) { me.video.pause(); onJump(); }
       me.video = v;
       await seek(v, i === from.i ? from.src : c.s);
       if (!live()) break;
       paint(v, offset + v.currentTime - c.s);
       onRoll();
-      if (prev && (STYLES[P.style].whoosh || (c.tr && P.trSound))) whoosh(connectSound.out);
+      if (prev) cutSound(c);
       await v.play();
-    } else if (c.tr && P.trSound) whoosh(connectSound.out);
+    } else if (c.tr) cutSound(c);
     await new Promise((done) => {
       const tick = async () => {
         if (!live()) return done();
         if (hold && document.hidden) { // browsers freeze hidden tabs: wait for the tab to come back
-          v.pause(); onJump();
+          v.pause(); hush(); onJump();
           while (document.hidden) await once(document, "visibilitychange");
           if (!live()) return done();
           onRoll(); await v.play();
@@ -341,6 +367,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
         paint(v, T);
         // keep the last picture before the cut; by the time the cut is noticed, the next shot may already show
         if (P.clips[i + 1]?.tr && src > c.e - 0.3 && src < c.e - 0.02) keepStill(c, T);
+        ring(T);
         movePlayhead(true);
         if (src >= c.e - 0.02 || v.ended) return done();
         requestAnimationFrame(tick);
@@ -353,6 +380,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
   }
   me.video?.pause();
   const finished = live();
+  if (finished || !run) hush();
   if (finished) { run = null; T = total; }
   return finished;
 }
@@ -361,6 +389,7 @@ function stop() {
   if (!run || exporting) return;
   run.video?.pause();
   run = null;
+  hush();
   playIcon();
 }
 async function togglePlay() {
@@ -430,12 +459,14 @@ function renderTimeline() {
     b.dataset.caption = c.start;
     return b;
   }));
-  $("laneGfx").replaceChildren(...P.graphics.map((g) => {
-    const b = place(el("button", "item" + (g.tpl ? " scene" : "") + (isOn("graphic", g.id) ? " on" : ""), g.text || TEMPLATES[g.tpl]?.label), g.start, g.end);
+  const item = (g) => {
+    const b = place(el("button", "item" + (g.tpl ? " scene" : "") + (isOn("graphic", g.id) ? " on" : ""), g.sound ? soundName(g.sound) : g.text || TEMPLATES[g.tpl]?.label), g.start, g.end);
     b.dataset.graphic = g.id;
     b.append(el("span", "grip l"), el("span", "grip r"));
     return b;
-  }));
+  };
+  $("laneGfx").replaceChildren(...P.graphics.filter((g) => !g.sound).map(item));
+  $("laneSnd").replaceChildren(...P.graphics.filter((g) => g.sound).map(item));
   let offset = 0;
   $("clips").replaceChildren(...P.clips.map((c, i) => {
     const b = place(el("button", "clip" + (isOn("clip", c.id) ? " on" : "")), offset, offset + c.e - c.s);
@@ -448,6 +479,7 @@ function renderTimeline() {
   }));
   $("laneCaps").classList.toggle("dim", !P.showCaptions);
   $("laneGfx").classList.toggle("dim", !P.showGraphics);
+  $("laneSnd").classList.toggle("dim", !P.showSounds);
   movePlayhead();
   drawStrips();
 }
@@ -677,6 +709,8 @@ function renderProps() {
         preview(clipStart(P.clips, i));
       }))] : []),
     );
+  } else if (s.sound) {
+    soundProps(box, s);
   } else if (s.tpl) {
     sceneProps(box, s);
   } else if (selected.type === "graphic") {
@@ -719,6 +753,26 @@ function renderProps() {
   }
 }
 
+const soundName = (k) => SOUNDS[k]?.label || "Sound";
+function soundProps(box, s) {
+  const put = (o, key) => change(() => { Object.assign(P.graphics.find((g) => g.id === s.id), o, { auto: false }); }, `g${s.id}${key}`);
+  const now = () => P.graphics.find((g) => g.id === s.id);
+  const vol = input("range", s.vol, (v) => put({ vol: +v }, "vol"), { min: 0.02, max: 1, step: 0.02 });
+  vol.value = s.vol;
+  vol.onchange = () => tryOut(s.sound, now().vol);
+  box.replaceChildren(
+    el("h2", "", "Sound"),
+    field("Sound", choice(Object.fromEntries(Object.entries(SOUNDS).map(([k, o]) => [k, o.label])), s.sound, (v) => {
+      put({ sound: v, end: Math.min(total, now().start + Math.max(0.2, SOUNDS[v].len)) }, "sound");
+      tryOut(v, now().vol);
+    })),
+    field("Volume", vol),
+    el("p", "hint", "Drag it on the timeline to move it. Drag its edges to make it shorter."),
+    button("Hear it", () => tryOut(now().sound, now().vol), "btn block"),
+    button("Delete sound", removeSelected, "btn block"),
+  );
+}
+
 /** A folded part of the settings. */
 function more(title, ...parts) {
   const d = el("details", "more");
@@ -755,6 +809,11 @@ function sceneProps(box, s) {
     } catch { say("Couldn't open that picture. Try a PNG or JPG.", { bad: true }); }
   }, { accept: "image/*" });
   const makers = {
+    texts: () => {
+      const d = el("div");
+      s.texts.forEach((t, i) => d.append(field(s.texts.length > 1 ? `Text ${i + 1}` : "Text", input(t.includes("\n") ? "textarea" : "text", t, (v) => put({ texts: P.graphics.find((g) => g.id === s.id).texts.with(i, v) }, `texts${i}`)))));
+      return d;
+    },
     text: () => field(s.tpl === "kinetic" ? "Text (the last line is coloured)" : { stat: "Number", ring: "Number", compare: "Two titles, with | between", swap: "Old line, then new line", highlight: "Text (the last line is marked)", quote: "Quote", price: "Price", search: "What gets typed", phone: "Name in the chat", nodes: "Middle box" }[s.tpl] || "Title",
       input(["kinetic", "swap", "highlight", "quote"].includes(s.tpl) ? "textarea" : "text", s.text, (v) => put({ text: v }, "text"))),
     sub: () => field({ search: "Hint before typing", stat: "Under the number", ring: "Under the ring", quote: "Who said it", phone: "Notification (leave empty for none)" }[s.tpl] || "Plan name", input("text", s.sub || "", (v) => put({ sub: v }, "sub"))),
@@ -781,11 +840,11 @@ function sceneProps(box, s) {
     el("h2", "", label),
     ...fields.map((f) => makers[f]()),
     colourRow("Main colour", ["#5b3df5", "#2463eb", "#12b76a", "#ffd93b", "#f0590c", "#e0457b"], s.color, (v) => put({ color: v }, "color")),
-    colourRow("Background", ["#ffffff", "#f3f0ff", "#e9f1ff", "#fbf8f0", "#15171c", "#0a0f1f"], s.bg, (v) => put({ bg: v }, "bg")),
+    colourRow("Background", ["#ffffff", "#f3f0ff", "#e9f1ff", "#fbf8f0", "#15171c", "#0a0f1f"], s.bg, (v) => put({ bg: v, bg2: null }, "bg")),
     field("Backdrop", choice(BACKS, s.back, (v) => put({ back: v }, "back"))),
     button("Use these colours in all scenes", () => change(() => {
-      const { color, bg, back } = P.graphics.find((g) => g.id === s.id);
-      P.graphics.forEach((g) => { if (g.tpl) Object.assign(g, { color, bg, back, auto: false }); });
+      const { color, bg, bg2, back } = P.graphics.find((g) => g.id === s.id);
+      P.graphics.forEach((g) => { if (g.tpl) Object.assign(g, { color, bg, bg2, back, auto: false }); });
     }), "btn block"),
     more("Position and size", field("Speaker stays in front", where, true), el("p", "hint", "Or drag it on the video."), ...sliders),
     button("Delete scene", removeSelected, "btn block"),
@@ -943,8 +1002,45 @@ function addCard(icon) {
 }
 const makeScene = (o) => {
   const { theme, ...rest } = o, { look, start } = TEMPLATES[o.tpl];
-  return { id: uid(), size: 1, tilt: 0, x: 0.5, y: o.behind ? 0.22 : 0.42, behind: false, ...look, ...(theme && THEMES[theme]), ...start, ...rest };
+  return { id: uid(), size: 1, tilt: 0, x: 0.5, y: o.behind ? 0.22 : 0.42, behind: false, ...look, ...(theme && THEMES[theme]), ...(rest.bg && { bg2: null }), ...start, ...rest };
 };
+const makeSound = (o) => ({ id: uid(), vol: 0.5, ...o });
+function addSound(sound) {
+  if (!P.clips.length || busy) return;
+  const start = Math.min(T, Math.max(0, total - 0.3)), g = makeSound({ sound, start, end: Math.min(total, start + Math.max(0.2, SOUNDS[sound].len)) });
+  change(() => { P.graphics.push(g); P.showSounds = true; });
+  select({ type: "graphic", id: g.id });
+  tryOut(sound, g.vol);
+}
+/** Play a sound by itself, outside the video. */
+async function tryOut(sound, vol = 0.5) {
+  tryOut.end?.();
+  audio().resume();
+  await loadSound(sound);
+  tryOut.end = playSound(sound, audio().destination, { vol, len: 8 });
+}
+function renderSounds() {
+  $("sounds").replaceChildren(...Object.entries(SOUNDS).map(([k, o]) => {
+    const row = el("div", "sound"), hear = el("button", "hear", o.label), add = el("button", "round");
+    hear.prepend(use("play"));
+    hear.title = "Hear it";
+    hear.onclick = () => tryOut(k);
+    add.append(use("plus"));
+    add.title = "Add at the playhead";
+    add.setAttribute("aria-label", `Add ${o.label}`);
+    add.onclick = () => addSound(k);
+    row.append(hear, add);
+    return row;
+  }));
+  $("trSound").replaceChildren(new Option("None", ""), ...Object.entries(SOUNDS).map(([k, o]) => new Option(o.label, k)));
+  $("trSound").value = P.trSound;
+}
+function use(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), u = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  u.setAttribute("href", `#i-${name}`);
+  s.append(u);
+  return s;
+}
 function addScene(tpl) {
   if (!P.clips.length || busy) return;
   const start = Math.min(T, Math.max(0, total - 1)), g = makeScene({ tpl, start, end: Math.min(total, start + 3) });
@@ -1048,7 +1144,7 @@ async function applyEdits(edits) {
   const look = { ...edits[0].plan.look, maxWords: String(edits[0].plan.look.maxWords || "") };
   const built = edits.map(({ m, plan, words: heard }) => ({ m, heard, ...buildEdit(plan, heard, m.id, m.duration, keepClips && P.clips) }));
   let offset = 0;
-  const items = { scenes: [], big: [], icons: [] };
+  const items = { scenes: [], big: [], icons: [], sounds: [] };
   for (const e of built) {
     for (const k of Object.keys(items)) items[k].push(...e[k].map((o) => ({ ...o, start: o.start + offset, end: o.end + offset, auto: true })));
     offset += clipsLength(e.clips);
@@ -1064,7 +1160,7 @@ async function applyEdits(edits) {
     }
     if (!last || last.look.style !== look.style) Object.assign(P, styleDefaults(look.style));
     for (const [k, v] of Object.entries(look)) if (!last || !same(last.look[k], edits[0].plan.look[k])) P[k] = v;
-    P.showCaptions = P.showGraphics = true;
+    P.showCaptions = P.showGraphics = P.showSounds = true;
   });
 
   // words behind the speaker sit at head height, looked up in the video where Claude gave no height
@@ -1087,6 +1183,7 @@ async function applyEdits(edits) {
       ...items.big.filter(wanted).map(({ y: at = y, ...o }) => makeWord(at, { color: "#ffffff", echo: false, ...o })),
       ...items.icons.filter(wanted).map((o) => makeCard({ color, ...o })),
       ...items.scenes.filter(wanted).map((o) => makeScene(o)),
+      ...items.sounds.filter(wanted).map((o) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
     ].sort((a, b) => a.start - b.start);
   });
   undoStack.length = Math.min(depth, undoStack.length);
@@ -1101,6 +1198,7 @@ async function applyEdits(edits) {
   count(items.scenes.length, "motion scene");
   count(items.big.length, "big word");
   count(items.icons.length, "icon");
+  count(items.sounds.length, "sound");
   addMessage(edits.map((e) => e.plan.about).join("\n\n"));
   if (!last) addMessage(`On the timeline now: ${found.join(", ")}. Press play. Tap anything to change it${canAskClaude ? ", or tell me what to change" : ""}.`);
 }
@@ -1298,6 +1396,118 @@ function showResult(blob) {
   $("exportDone").hidden = false;
 }
 
+// ---------- looks made from pasted code (see recipe.js) ----------
+const script = { kind: "caption", id: null, recipe: null };
+function openScript(kind, id = null) {
+  Object.assign(script, { kind, id, recipe: null });
+  $("code").value = id ? JSON.stringify(mine.get(id), null, 1) : "";
+  $("copyPrompt").textContent = "Copy the prompt";
+  readScript();
+  if (!$("scriptDialog").open) { stop(); $("scriptDialog").showModal(); playScript(); }
+}
+function readScript() {
+  const answer = $("code").value.trim();
+  const { recipe, problems } = answer ? readRecipe(answer, script.kind) : { recipe: null, problems: [] };
+  script.recipe = recipe;
+  if (recipe) {
+    script.kind = recipe.kind;
+    loadFonts("Aa₹", recipeFonts(recipe));
+  }
+  for (const b of $("scriptKinds").children) b.classList.toggle("on", b.dataset.kind === script.kind);
+  $("scriptTip").textContent = {
+    caption: "Send it to Claude with a picture of the captions you like.",
+    scene: "Send it to Claude with a picture of the graphic you like.",
+    transition: "Send it to Claude with 3 or 4 screenshots of the transition in order, or say in a line how it moves.",
+  }[script.kind];
+  $("problems").replaceChildren(...problems.slice(0, 6).map((p) => el("li", "", p)));
+  $("problemBox").hidden = !problems.length;
+  $("problemTitle").textContent = recipe ? "It works, but this was left out:" : "This can't be used yet:";
+  $("scriptSave").disabled = !recipe;
+  $("scriptSave").textContent = script.id ? "Save the changes" : "Save and use";
+  $("tryView").hidden = !recipe;
+  const saved = [...mine].filter(([, r]) => r.kind === script.kind);
+  $("savedTitle").hidden = !saved.length;
+  $("saved").replaceChildren(...saved.map(([id, r]) => {
+    const row = el("div", "saved"), name = el("span", "", r.name);
+    row.append(name, button("Edit", () => openScript(r.kind, id)), button("Delete", () => {
+      gone.set(id, r);
+      dropRecipe(id);
+      if (script.id === id) script.id = null;
+      renderLooks();
+      renderControls();
+      readScript();
+    }));
+    return row;
+  }));
+}
+/** The look in motion, over and over, while the window is open. */
+function playScript() {
+  const c = $("tryView"), g = c.getContext("2d"), W = c.width, H = c.height, from = performance.now();
+  const shot = (light) => {
+    const s = document.createElement("canvas"), k = s.getContext("2d");
+    s.width = W;
+    s.height = H;
+    const f = k.createLinearGradient(0, 0, W, H);
+    (light ? ["#c9a27e", "#7b4a35"] : ["#75818f", "#2c343f"]).forEach((v, i) => f.addColorStop(i, v));
+    k.fillStyle = f;
+    k.fillRect(0, 0, W, H);
+    k.fillStyle = light ? "#4c2c20" : "#171c23"; // a plain figure, to see how things sit on a video
+    k.beginPath();
+    k.arc(W / 2, H * 0.4, W * 0.15, 0, 7);
+    k.ellipse(W / 2, H * 0.92, W * 0.36, H * 0.34, 0, 0, 7);
+    k.fill();
+    return s;
+  };
+  const a = shot(false), b = shot(true);
+  const say = "This is how your words look".split(" ").map((word, i) => ({ word, start: 0.15 + i * 0.3, end: 0.4 + i * 0.3 }));
+  const step = () => {
+    if (!$("scriptDialog").open) return;
+    requestAnimationFrame(step);
+    const r = script.recipe, t = (performance.now() - from) / 1000;
+    if (!r) return;
+    if (r.kind === "scene") drawScene(g, tryScene(r), t % 3.4, W, H, null);
+    else if (r.kind === "transition") {
+      const q = t % 2.2, back = Math.floor(t / 2.2) % 2, p = (q - 0.8) / 0.55;
+      g.drawImage(p < 0 === !back ? a : b, 0, 0);
+      if (p >= 0 && p < 1) drawTransition(g, "", back ? b : a, p, W, H, "#ffffff", r);
+    } else {
+      g.drawImage(a, 0, 0);
+      const chunks = chunkWords(say, Math.round(r.maxWords)), at = captionAt(chunks, t % 2.6);
+      if (at) drawCaption(g, at, { ...styleOf(r), scale: 1, x: 0.5, y: r.y || 0.72 }, W, H, t % 2.6);
+    }
+  };
+  step();
+}
+const tryScene = (r) => ({ tpl: "try", size: 1, tilt: 0, x: 0.5, y: 0.5, start: 0, end: 3.3, bg: r.bg, bg2: r.bg2, color: r.color, back: r.back, recipe: r });
+$("code").oninput = readScript;
+$("copyPrompt").onclick = async () => {
+  await navigator.clipboard.writeText(promptFor(script.kind)).then(() => { $("copyPrompt").textContent = "Copied"; }, () => {
+    $("code").value = promptFor(script.kind); // no clipboard allowed: show it, to copy by hand
+    $("code").select();
+  });
+};
+$("copyProblems").onclick = () => navigator.clipboard.writeText(`Please correct the JSON. The editor says:\n${[...$("problems").children].map((l) => `- ${l.textContent}`).join("\n")}`).catch(() => {});
+$("scriptSave").onclick = () => {
+  const { recipe, id: old } = script;
+  const { id, kept } = saveRecipe(recipe, old || undefined);
+  renderLooks();
+  $("scriptDialog").close();
+  openTab({ caption: "captions", scene: "motion", transition: "pauses" }[recipe.kind]);
+  if (recipe.kind === "caption") useStyle(id);
+  else if (recipe.kind === "scene" && !old) addScene(id);
+  else if (recipe.kind === "transition" && !old && P.clips.length > 1 && !busy) setAllTransitions(() => id);
+  else refresh();
+  if (!kept) say("It works now, but this browser doesn't let the page save it. Keep the code to paste it again.", { bad: true });
+};
+$("scriptClose").onclick = () => $("scriptDialog").close();
+for (const [kind, label] of Object.entries(KINDS)) {
+  const b = el("button", "", label);
+  b.dataset.kind = kind;
+  b.onclick = () => openScript(kind);
+  $("scriptKinds").append(b);
+}
+document.querySelectorAll("[data-script]").forEach((b) => { b.onclick = () => openScript(b.dataset.script); });
+
 // ---------- controls ----------
 /** Inputs that simply show and change one project setting. */
 const BOUND = [
@@ -1322,37 +1532,76 @@ function renderControls() {
   $("sendBtn").disabled = busy;
   $("wish").placeholder = made.size && !none ? "Tell Claude what to change" : "Tell Claude what you want";
   $("facts").hidden = none;
-  const facts = [[clock(total), "long"], [P.clips.length, P.clips.length === 1 ? "clip" : "clips"], [captions.length, captions.length === 1 ? "caption" : "captions"], [P.graphics.length, P.graphics.length === 1 ? "graphic" : "graphics"]];
+  const facts = [[clock(total), "long"], [P.clips.length, P.clips.length === 1 ? "clip" : "clips"], [captions.length, captions.length === 1 ? "caption" : "captions"], [P.graphics.filter((g) => !g.sound).length, P.graphics.filter((g) => !g.sound).length === 1 ? "graphic" : "graphics"]];
   $("facts").replaceChildren(...facts.map(([n, name]) => { const f = el("span", "", ` ${name}`); f.prepend(el("b", "", n)); return f; }));
   for (const [id, key] of BOUND) $(id)[$(id).type === "checkbox" ? "checked" : "value"] = P[key];
   [...$("styles").children].forEach((b) => b.classList.toggle("on", b.dataset.style === P.style));
   $("behind").checked = P.behind;
   $("behind").disabled = none || busy;
-  $("behindRow").hidden = STYLES[P.style].layout !== "stack";
+  $("behindRow").hidden = !canGoBehind();
   $("capY").disabled = stackBehind();
   $("captionBtn").textContent = words.length ? "Make captions again" : "Make captions";
   if (words.length) $("speech").append($("captionBtn")); else $("captionTop").append($("captionBtn")); // on top until there are captions
-  for (const [id, on, icon] of [["showCaptions", P.showCaptions, "eye"], ["showGraphics", P.showGraphics, "eye"], ["soundBtn", P.sound, "sound"]]) {
+  for (const [id, on, icon] of [["showCaptions", P.showCaptions, "eye"], ["showGraphics", P.showGraphics, "eye"], ["showSounds", P.showSounds, "sound"], ["soundBtn", P.sound, "sound"]]) {
     $(id).classList.toggle("off", !on);
     $(id).setAttribute("aria-pressed", on);
     $(id).querySelector("use").setAttribute("href", `#i-${on ? icon : { eye: "eye-off", sound: "mute" }[icon]}`);
   }
 }
 
-for (const [name, st] of Object.entries(STYLES)) {
-  const b = el("button", name), label = el("span", "", st.upper || st.keyUpper ? st.label.toUpperCase() : st.label);
-  b.dataset.style = name;
-  b.style.setProperty("--key", st.highlight);
-  b.append(label);
-  b.onclick = () => change(() => Object.assign(P, styleDefaults(name)));
-  $("styles").append(b);
+function useStyle(name) {
+  change(() => Object.assign(P, styleDefaults(name)));
+  if (STYLES[name].recipe?.behind && !P.behind && P.clips.length) $("behind").click();
 }
+const gone = new Map(); // looks taken off the shelf that this video may still use
+/** The pickers of caption styles, transitions and templates; drawn again when the person adds or removes a look. */
+function renderLooks() {
+  $("styles").replaceChildren();
+  $("transitions").replaceChildren();
+  $("templates").replaceChildren();
+  for (const [name, st] of Object.entries(STYLES)) {
+    if (gone.has(name)) continue;
+    const b = el("button", name), label = el("span", "", st.upper || st.keyUpper ? st.label.toUpperCase() : st.label);
+    b.dataset.style = name;
+    b.style.setProperty("--key", isLight(st.highlight) || !st.recipe ? st.highlight : "#ffffff");
+    b.append(label);
+    if (st.recipe) { b.style.font = `${FONTS[st.font].weight} 15px ${FONTS[st.font].css}, Poppins, sans-serif`; b.title = st.label; }
+    b.onclick = () => useStyle(name);
+    $("styles").append(b);
+  }
+  for (const [k, label] of Object.entries({ "": "None", ...TRANSITIONS })) {
+    if (gone.has(k)) continue;
+    const b = el("button", "", label);
+    b.onclick = () => { if (!busy) setAllTransitions(() => k); };
+    $("transitions").append(b);
+  }
+  $("groups").replaceChildren();
+  const groups = ["All", ...new Set(Object.entries(TEMPLATES).filter(([k]) => !gone.has(k)).map(([, t]) => t.group))];
+  for (const name of groups) {
+    const b = el("button", name === "All" ? "on" : "", name);
+    b.onclick = () => {
+      for (const o of $("groups").children) o.classList.toggle("on", o === b);
+      for (const o of $("templates").children) o.hidden = name !== "All" && TEMPLATES[o.dataset.tpl].group !== name;
+    };
+    $("groups").append(b);
+  }
+  for (const [k, tpl] of Object.entries(TEMPLATES)) {
+    if (gone.has(k)) continue;
+    const b = el("button"), c = el("canvas");
+    c.width = c.height = 260;
+    b.dataset.tpl = k;
+    b.append(c, el("span", "", tpl.label));
+    b.onclick = () => addScene(k);
+    b.onpointerenter = (e) => { if (e.pointerType === "mouse") playTemplate(b); };
+    $("templates").append(b);
+  }
+  const added = [...mine.values()].flatMap(recipeFonts);
+  loadFonts("Aa₹", ["inter", ...added]).then(() => [...$("templates").children].forEach((b) => drawTemplate(b)));
+}
+renderLooks();
+renderSounds();
+loadSounds();
 for (const [k, f] of Object.entries(FONTS)) $("font").append(new Option(f.label, k));
-for (const [k, label] of Object.entries({ "": "None", ...TRANSITIONS })) {
-  const b = el("button", "", label);
-  b.onclick = () => { if (!busy) setAllTransitions(() => k); };
-  $("transitions").append(b);
-}
 $("mixBtn").onclick = () => setAllTransitions((i) => Object.keys(TRANSITIONS)[(i * 3) % 7]);
 for (const name of ["star", "heart", "flame", "banknote", "clock", "phone", "circle-check", "circle-x", "lightbulb", "rocket", "trending-up", "camera"]) {
   const b = el("button");
@@ -1362,35 +1611,26 @@ for (const name of ["star", "heart", "flame", "banknote", "clock", "phone", "cir
   b.onclick = () => { if (P.clips.length && !busy) addCard(name); };
   $("cards").append(b);
 }
-const groups = ["All", ...new Set(Object.values(TEMPLATES).map((t) => t.group))];
-for (const name of groups) {
-  const b = el("button", name === "All" ? "on" : "", name);
-  b.onclick = () => {
-    for (const o of $("groups").children) o.classList.toggle("on", o === b);
-    for (const o of $("templates").children) o.hidden = name !== "All" && TEMPLATES[o.dataset.tpl].group !== name;
-  };
-  $("groups").append(b);
-}
-for (const [k, tpl] of Object.entries(TEMPLATES)) {
-  const b = el("button"), c = el("canvas");
-  c.width = c.height = 260;
-  b.dataset.tpl = k;
-  b.append(c, el("span", "", tpl.label));
-  b.onclick = () => addScene(k);
-  b.onpointerenter = (e) => { if (e.pointerType === "mouse") playTemplate(b); };
-  $("templates").append(b);
-}
-loadFonts("Aa₹").then(() => [...$("templates").children].forEach((b) => drawTemplate(b)));
 
 for (const b of $("rail").children) b.onclick = () => openTab(b.dataset.tab);
 for (const [id, key] of BOUND) $(id).oninput = ({ target: i }) => {
   const v = i.type === "checkbox" ? i.checked : i.type === "range" ? +i.value : i.value;
   change(() => { P[key] = v; }, key);
 };
-for (const [id, key] of [["showCaptions", "showCaptions"], ["showGraphics", "showGraphics"], ["soundBtn", "sound"]]) $(id).onclick = () => change(() => { P[key] = !P[key]; });
+for (const [id, key] of [["showCaptions", "showCaptions"], ["showGraphics", "showGraphics"], ["showSounds", "showSounds"], ["soundBtn", "sound"]]) $(id).onclick = () => change(() => { P[key] = !P[key]; });
 const sliders = () => {
   $("minSilVal").textContent = `${$("minSilence").value} s`;
   $("padVal").textContent = `${$("padding").value} s`;
+};
+$("soundFile").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    const name = await addSoundFile(f);
+    renderSounds();
+    addSound(name);
+  } catch (err) { console.error(err); say("Couldn't open that sound. Try an MP3, WAV or M4A.", { bad: true }); }
 };
 $("minSilence").oninput = $("padding").oninput = sliders;
 
@@ -1468,7 +1708,7 @@ $("exportDialog").addEventListener("cancel", (e) => { if (exporting) { e.prevent
 $("exportDialog").addEventListener("close", () => $("result").pause());
 
 addEventListener("keydown", (e) => {
-  if ($("exportDialog").open || e.target.matches("input:not([type=range],[type=checkbox],[type=color],[type=file]), textarea, select")) return;
+  if (document.querySelector("dialog[open]") || e.target.matches("input:not([type=range],[type=checkbox],[type=color],[type=file]), textarea, select")) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   const act = mod && k === "z" ? () => (e.shiftKey ? $("redoBtn") : $("undoBtn")).click()
     : mod && k === "y" ? () => $("redoBtn").click()
