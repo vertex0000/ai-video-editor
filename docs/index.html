@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body data-tab="library">
 
@@ -290,15 +290,30 @@
       <h3><label for="code">2. Paste the answer here</label></h3>
       <textarea id="code" spellcheck="false" placeholder='{ "kind": "caption", ... }'></textarea>
       <div class="problems" id="problemBox" hidden><b id="problemTitle"></b><ul id="problems"></ul><button class="link" id="copyProblems">Copy this for Claude</button></div>
-      <button class="btn primary block" id="scriptSave" disabled>Save and use</button>
+      <div class="pair"><button class="btn primary" id="scriptSave" disabled>Save and use</button><button class="btn" id="scriptShare" disabled>Save to library</button></div>
+      <p class="hint" id="shareNote" role="status">The library shows your looks in every browser.</p>
     </div>
     <div class="try"><canvas id="tryView" width="450" height="800" hidden></canvas><p class="hint">The look plays here before you save it.</p></div>
   </div>
   <h3 id="savedTitle">Saved in this browser</h3>
   <div id="saved"></div>
+  <h3 id="sharedTitle">In your library</h3>
+  <div id="shared"></div>
+  <p class="hint" id="loginRow"><span id="loginName"></span> <button class="link" id="signOut">Sign out</button></p>
+</dialog>
+
+<dialog id="loginDialog">
+  <form id="loginForm">
+    <h2>Sign in to your library</h2>
+    <p class="hint">Only the owner can add looks. Everyone else can use them.</p>
+    <label class="f">Email<input type="email" id="loginEmail" autocomplete="username" required></label>
+    <label class="f">Password<input type="password" id="loginPassword" autocomplete="current-password" required></label>
+    <p class="bad" id="loginError" role="alert"></p>
+    <div class="pair"><button class="btn primary" id="loginBtn">Sign in</button><button class="btn" type="button" id="loginCancel">Cancel</button></div>
+  </form>
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=11"></script>
+<script type="module" src="app.js?v=12"></script>
 </body>
 </html>

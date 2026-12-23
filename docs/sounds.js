@@ -1,6 +1,6 @@
 // Sound effects. The built-in ones are made by the page itself, so there is nothing to download or license.
-import { audio } from "./media.js?v=11";
-import { uid } from "./core.js?v=11";
+import { audio } from "./media.js?v=12";
+import { uid } from "./core.js?v=12";
 
 const RATE = 44100;
 

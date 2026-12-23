@@ -1,14 +1,14 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=11";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=11";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=11";
-import { ICONS } from "./icons.js?v=11";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=11";
-import { buildEdit } from "./auto.js?v=11";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=11";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=11";
+} from "./core.js?v=12";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=12";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=12";
+import { ICONS } from "./icons.js?v=12";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=12";
+import { buildEdit } from "./auto.js?v=12";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=12";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=12";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -18,9 +18,9 @@ const phone = matchMedia("(max-width: 760px)");
 const pictures = new Map(); // id -> image for app screens (never changes with undo)
 const isWord = (g) => !g.icon && !g.tpl && !g.sound;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=11";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=11";
-import { shared, offered, loadLibrary } from "./library.js?v=11";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=12";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=12";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=12";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -1401,8 +1401,10 @@ function showResult(blob) {
 const script = { kind: "caption", id: null, recipe: null };
 function openScript(kind, id = null) {
   Object.assign(script, { kind, id, recipe: null });
-  $("code").value = id ? JSON.stringify(mine.get(id), null, 1) : "";
+  $("code").value = id ? JSON.stringify(mine.get(id) || shared.get(id), null, 1) : "";
   $("copyPrompt").textContent = "Copy the prompt";
+  $("shareNote").textContent = "The library shows your looks in every browser.";
+  $("shareNote").classList.remove("bad");
   readScript();
   if (!$("scriptDialog").open) { stop(); $("scriptDialog").showModal(); playScript(); }
 }
@@ -1424,13 +1426,17 @@ function readScript() {
   $("problemBox").hidden = !problems.length;
   $("problemTitle").textContent = recipe ? "It works, but this was left out:" : "This can't be used yet:";
   $("scriptSave").disabled = !recipe;
+  const inLibrary = shared.has(script.id);
   $("scriptSave").textContent = script.id ? "Save the changes" : "Save and use";
+  $("scriptSave").hidden = inLibrary;
+  $("scriptShare").disabled = !recipe || sharing;
+  $("scriptShare").textContent = inLibrary ? "Save the changes in the library" : "Save to library";
   $("tryView").hidden = !recipe;
   const saved = [...mine].filter(([, r]) => r.kind === script.kind);
   $("savedTitle").hidden = !saved.length;
   $("saved").replaceChildren(...saved.map(([id, r]) => {
     const row = el("div", "saved"), name = el("span", "", r.name);
-    row.append(name, button("Edit", () => openScript(r.kind, id)), button("Delete", () => {
+    row.append(name, button("To library", () => share(r, id)), button("Edit", () => openScript(r.kind, id)), button("Delete", () => {
       gone.set(id, r);
       dropRecipe(id);
       if (script.id === id) script.id = null;
@@ -1440,7 +1446,69 @@ function readScript() {
     }));
     return row;
   }));
+  const inShared = signedInAs() ? offered(Object.fromEntries(shared)).filter(([, r]) => r.kind === script.kind) : [];
+  $("sharedTitle").hidden = !inShared.length;
+  $("shared").replaceChildren(...inShared.map(([id, r]) => {
+    const row = el("div", "saved");
+    row.append(el("span", "", r.name), button("Edit", () => openScript(r.kind, id)), button("Delete", () => changeLibrary(async () => {
+      await unshareRecipe(id);
+      if (script.id === id) script.id = null;
+      return `${r.name} is out of the library.`;
+    })));
+    return row;
+  }));
+  for (const b of document.querySelectorAll("#saved button, #shared button")) b.disabled = sharing;
+  $("loginRow").hidden = !signedInAs();
+  $("loginName").textContent = `Signed in as ${signedInAs()}.`;
 }
+let sharing = false;
+/** Do something with the library, after signing in if needed. fn returns what to say when it is done. */
+async function changeLibrary(fn) {
+  if (sharing) return;
+  sharing = true;
+  readScript();
+  const note = (text, bad = false) => { $("shareNote").textContent = text; $("shareNote").classList.toggle("bad", bad); };
+  try {
+    for (;;) {
+      if (!signedInAs() && !(await askLogin())) { note("Not saved in the library: you are not signed in."); break; }
+      note("Talking to the library…");
+      try { note(await fn()); break; } catch (err) { if (!err.signIn) throw err; } // the login ran out: ask again
+    }
+  } catch (err) { note(err.message, true); }
+  sharing = false;
+  renderLooks();
+  renderControls();
+  readScript();
+}
+/** id: where it is now, in this browser or in the library; empty for a new look. */
+const share = (recipe, id) => changeLibrary(async () => {
+  const from = mine.has(id), now = await shareRecipe(recipe, shared.get(id)?.kind === recipe.kind ? id : undefined);
+  if (from) { gone.set(id, mine.get(id)); dropRecipe(id); } // it moved; a video that uses it keeps it
+  if (script.id === id) script.id = now;
+  return `${recipe.name} is in the library. You will see it in every browser.`;
+});
+/** Resolves to true once signed in, or false if the person closes the window. */
+function askLogin() {
+  const d = $("loginDialog");
+  $("loginError").textContent = "";
+  d.showModal();
+  return new Promise((done) => {
+    d.onclose = () => { $("loginPassword").value = ""; done(!!signedInAs()); };
+  });
+}
+$("loginForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("loginError").textContent = "";
+  $("loginBtn").disabled = true;
+  try {
+    await signIn($("loginEmail").value.trim(), $("loginPassword").value);
+    $("loginDialog").close();
+  } catch (err) { $("loginError").textContent = err.message; }
+  $("loginBtn").disabled = false;
+};
+$("loginCancel").onclick = () => $("loginDialog").close();
+$("signOut").onclick = () => { signOut(); readScript(); };
+$("scriptShare").onclick = () => share(script.recipe, script.id);
 /** The look in motion, over and over, while the window is open. */
 function playScript() {
   const c = $("tryView"), g = c.getContext("2d"), W = c.width, H = c.height, from = performance.now();
