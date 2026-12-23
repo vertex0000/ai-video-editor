@@ -729,7 +729,7 @@ async function needPerson() {
   });
 }
 const makeWord = (y, o) => ({ id: uid(), size: 1, echo: $("wordEcho").checked, color: $("wordColor").value, behind: true, y, ...o });
-const makeCard = (o) => ({ id: uid(), size: 1, x: 0.2, y: 0.22, color: P.highlight, behind: false, ...o });
+const makeCard = (o) => ({ id: uid(), size: 1, x: 0.2, y: stackBehind() ? 0.5 : 0.22, color: P.highlight, behind: false, ...o });
 function addCard() {
   const start = Math.min(T, Math.max(0, total - 0.5)), g = makeCard({ icon: "star", text: "Label", start, end: Math.min(total, start + 2) });
   change(() => { P.graphics.push(g); P.showGraphics = true; });
