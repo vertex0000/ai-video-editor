@@ -7,6 +7,7 @@ create table if not exists private.library_owner (
   only_one boolean primary key default true check (only_one),
   user_id uuid not null references auth.users (id) on delete cascade
 );
+alter table private.library_owner enable row level security;
 revoke all on private.library_owner from public, anon, authenticated;
 
 -- The one login of this project becomes the owner. With none, or more than one, nothing is changed.
