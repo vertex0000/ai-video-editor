@@ -222,6 +222,7 @@ async function render(segments, chunks, st, opts) {
     if (chunks) drawCaption(captionAt(chunks, t), st, W, H, opts);
   };
 
+  canvas.classList.remove("idle");
   const vStream = canvas.captureStream(30);
   if (!mediaNode) mediaNode = audioCtx.createMediaElementSource(src);
   const dest = audioCtx.createMediaStreamDestination();
@@ -267,6 +268,7 @@ async function render(segments, chunks, st, opts) {
   await stopped;
   mediaNode.disconnect(dest);
   vStream.getTracks().forEach((t) => t.stop());
+  canvas.classList.add("idle");
   const type = (rec.mimeType || mime || "video/webm").split(";")[0];
   return new Blob(parts, { type });
 }
@@ -277,6 +279,7 @@ goBtn.onclick = async () => {
   goBtn.disabled = true;
   $("progressCard").classList.remove("hidden");
   $("resultCard").classList.add("hidden");
+  $("keepOpen").classList.remove("hidden");
   resetSteps();
   const st = STYLES[styleName];
   const opts = {
@@ -329,7 +332,8 @@ goBtn.onclick = async () => {
     let segments = [[0, duration]];
     if (opts.doCut) {
       step(2, "now");
-      const silences = words
+      const useWords = words && words.length >= 3;
+      const silences = useWords
         ? silencesFromWords(words, duration, opts.minSilence)
         : detectSilences(audio.samples, audio.sampleRate, -35, opts.minSilence);
       segments = keepSegments(silences, duration, opts.padding);
@@ -349,6 +353,7 @@ goBtn.onclick = async () => {
     console.error(err);
     step(current, "err", err.message || String(err));
   } finally {
+    $("keepOpen").classList.add("hidden");
     goBtn.disabled = false;
   }
 };
@@ -359,6 +364,7 @@ function showResult(blob, outWords, words, duration) {
   const url = URL.createObjectURL(blob);
   const v = $("result");
   v.src = url;
+  v.addEventListener("loadedmetadata", () => { try { v.currentTime = 0.1; } catch {} }, { once: true });
   const dl = $("downloads");
   dl.innerHTML = "";
   const link = (href, name, label, main) => {
