@@ -1,7 +1,7 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments,
   remapWords, chunksToWords, chunkWords, captionAt, buildSrt,
-} from "./core.js";
+} from "./core.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 const fileInput = $("file"), drop = $("drop"), dropText = $("dropText"), goBtn = $("go");
@@ -114,7 +114,7 @@ async function decodeAudio16k(f) {
 }
 
 function transcribe(samples, model, language) {
-  if (!worker) worker = new Worker(new URL("./whisper-worker.js", import.meta.url), { type: "module" });
+  if (!worker) worker = new Worker(new URL("./whisper-worker.js?v=4", import.meta.url), { type: "module" });
   const files = {};
   return new Promise((resolve, reject) => {
     worker.onmessage = (e) => {
