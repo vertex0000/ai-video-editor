@@ -20,6 +20,7 @@ Open **https://vertex0000.github.io/ai-video-editor/** on any phone or computer 
 Everything happens inside your browser; the video is never uploaded.
 
 - **Do both in one tap** makes word-by-word captions and cuts the pauses. Each can also be run alone.
+- Caption styles **Punch** and **Soft** also zoom in on every other phrase and add a whoosh on cuts.
 - **Big word behind you** puts one large word per phrase behind the speaker's head. You can change its text, colour, size and place.
 - On the timeline: tap a caption to fix its text, drag a clip's edges to trim, split, delete, reorder, undo.
 - Keys: Space play, S split, Delete remove, Ctrl+Z undo, Ctrl+Y redo.
@@ -156,6 +157,8 @@ Tip: copy the file path with **Shift + right-click → Copy as path** (Windows) 
 
 | Style | Look |
 |---|---|
+| `punch` | Big UPPERCASE words, zoom punch-ins, whoosh on cuts |
+| `bigword` | One giant word per phrase behind the captions, whoosh on cuts |
 | `clean` (default) | White text, black outline, active word yellow with a small pop |
 | `bold` | Big UPPERCASE, 2 words at a time, active word green — Reels look |
 | `minimal` | One word at a time, white |

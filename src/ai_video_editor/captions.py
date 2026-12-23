@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 
@@ -18,6 +19,19 @@ def _ass_color(hex_rgb: str, alpha: int = 0) -> str:
 
 # Each style: font, size (as a fraction of the video's shorter side), colours, words per line, effects.
 STYLES: dict[str, dict] = {
+    "punch": {
+        "description": "Big bold UPPERCASE words, zoom punch-ins on every other phrase, whoosh on cuts.",
+        "font": "Arial Black", "bold": True, "size": 0.09, "color": "#FFFFFF", "highlight": "#FFD21F",
+        "outline": "#000000", "outline_w": 0.009, "shadow": 0.004, "box": False,
+        "max_words": 2, "uppercase": True, "pop": 122, "zoom": 1.14, "whoosh": True, "big_word": False,
+    },
+    "bigword": {
+        "description": "One giant word per phrase in the background, clean captions, whoosh on cuts. "
+                       "(The desktop version puts the word over the video; the browser version cuts you out in front of it.)",
+        "font": "Arial", "bold": True, "size": 0.065, "color": "#FFFFFF", "highlight": "#FF4D6D",
+        "outline": "#000000", "outline_w": 0.005, "shadow": 0.003, "box": False,
+        "max_words": 3, "uppercase": False, "pop": 110, "zoom": 1.06, "whoosh": True, "big_word": True,
+    },
     "clean": {
         "description": "White text, black outline, current word turns yellow and pops. Good default.",
         "font": "Arial", "bold": True, "size": 0.07, "color": "#FFFFFF", "highlight": "#FFE600",
@@ -133,6 +147,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     chunks = chunk_words(words, st["max_words"])
     for ci, chunk in enumerate(chunks):
         next_chunk_start = chunks[ci + 1][0]["start"] if ci + 1 < len(chunks) else None
+        if st.get("big_word"):
+            key = max((re.sub(r"[^\w']", "", w["word"]) for w in chunk), key=len).upper()
+            if key:
+                b_end = min(chunk[-1]["end"] + 0.25, next_chunk_start) if next_chunk_start else chunk[-1]["end"] + 0.25
+                b_size = round(min(short_side * 0.34, width * 0.9 / (0.78 * max(len(key), 1))))
+                tags = (f"\\an5\\pos({width // 2},{round(height * (0.38 if vertical else 0.42))})"
+                        f"\\fnArial Black\\fs{b_size}\\bord0\\shad0\\c{_ass_color(st['highlight'])}"
+                        f"\\alpha&H14&\\fscx125\\fscy125\\t(0,180,\\fscx100\\fscy100)\\fad(90,0)")
+                events.append(f"Dialogue: 0,{_fmt_time(chunk[0]['start'])},{_fmt_time(max(b_end, chunk[0]['start'] + 0.1))},Cap,,0,0,0,,{{{tags}}}{_escape(key)}")
         tokens = [_escape(w["word"].upper() if st["uppercase"] else w["word"]) for w in chunk]
         for wi, w in enumerate(chunk):
             start = w["start"]
@@ -154,7 +177,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     parts.append(f"{{{tags}}}{tok}{{\\r}}")
                 else:
                     parts.append(tok)
-            events.append(f"Dialogue: 0,{_fmt_time(start)},{_fmt_time(end)},Cap,,0,0,0,,{' '.join(parts)}")
+            events.append(f"Dialogue: 1,{_fmt_time(start)},{_fmt_time(end)},Cap,,0,0,0,,{' '.join(parts)}")
     return header + "\n".join(events) + "\n"
 
 
@@ -181,6 +204,7 @@ def burn_captions(
     highlight_color: str | None = None,
     aspect: str = "original",
     keep_ass: bool = True,
+    cut_times: list[float] | None = None,
 ) -> dict:
     """Burn word-by-word captions into the video. Optionally reframe to 9:16 / 1:1 / 16:9 first."""
     info = probe(video_path)
@@ -201,12 +225,32 @@ def burn_captions(
     try:
         with open(os.path.join(workdir, "captions.ass"), "w", encoding="utf-8") as f:
             f.write(ass_text)
-        vf = (rf + "," if rf else "") + "ass=captions.ass"
-        cmd = [
-            ffmpeg_bin(), "-hide_banner", "-y", "-i", os.path.abspath(video_path),
-            "-vf", vf, *VIDEO_ENCODE,
-        ]
-        cmd += [*AUDIO_ENCODE] if info["has_audio"] else ["-an"]
+        st = STYLES[style]
+        vchain = [rf] if rf else []
+        if st.get("zoom") and words:
+            z = st["zoom"]
+            spans = [(c[0]["start"], c[-1]["end"] + 0.25) for i, c in enumerate(chunk_words(words, max_words or st["max_words"])) if i % 2 == 1]
+            if spans:
+                cond = "+".join(f"between(t,{s:.3f},{e:.3f})" for s, e in spans[:400])
+                vchain.append(f"scale=w='trunc(iw*(1+{z - 1:.3f}*gt({cond},0))/2)*2':h=-2:eval=frame")
+                vchain.append(f"crop={width}:{height}:(iw-{width})/2:(ih-{height})/2")
+        vchain.append("ass=captions.ass")
+        cmd = [ffmpeg_bin(), "-hide_banner", "-y", "-i", os.path.abspath(video_path)]
+        times = [t for t in (cut_times or []) if t > 0.05] if st.get("whoosh") and info["has_audio"] else []
+        if times:
+            cmd += ["-f", "lavfi", "-i", "anoisesrc=d=0.35:c=pink:a=0.6,bandpass=f=1600:width_type=h:w=1800,"
+                    "afade=t=in:d=0.08,afade=t=out:st=0.1:d=0.25,volume=0.5"]
+            fc = f"[0:v]{','.join(vchain)}[v];[1:a]asplit={len(times)}" + "".join(f"[w{i}]" for i in range(len(times))) + ";"
+            fc += "".join(f"[w{i}]adelay={int(t * 1000)}|{int(t * 1000)}[d{i}];" for i, t in enumerate(times))
+            fc += "[0:a]" + "".join(f"[d{i}]" for i in range(len(times))) + f"amix=inputs={len(times) + 1}:normalize=0:duration=first[a]"
+            with open(os.path.join(workdir, "graph.txt"), "w", encoding="utf-8") as f:
+                f.write(fc)
+            from .ffmpeg_utils import ffmpeg_major_version
+            cmd += (["-/filter_complex", "graph.txt"] if ffmpeg_major_version() >= 7 else ["-filter_complex_script", "graph.txt"])
+            cmd += ["-map", "[v]", "-map", "[a]", *VIDEO_ENCODE, *AUDIO_ENCODE]
+        else:
+            cmd += ["-vf", ",".join(vchain), *VIDEO_ENCODE]
+            cmd += [*AUDIO_ENCODE] if info["has_audio"] else ["-an"]
         cmd += ["-movflags", "+faststart", os.path.abspath(out_path)]
         run(cmd, cwd=workdir)
     finally:

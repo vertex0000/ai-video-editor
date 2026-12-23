@@ -1,6 +1,18 @@
 // Pure logic for the browser editor (no DOM), so it can be tested in Node too.
 
 export const STYLES = {
+  punch: {
+    label: "Punch", desc: "Big bold words, zoom punch-ins, whoosh on cuts",
+    font: "900", size: 0.09, color: "#FFFFFF", highlight: "#FFD21F", outline: 0.018,
+    shadow: true, box: false, maxWords: 2, upper: true, pop: 1.22,
+    zoom: 1.14, whoosh: true,
+  },
+  bigword: {
+    label: "Soft", desc: "Clean captions, gentle zoom, whoosh on cuts. Goes well with the big word",
+    font: "800", size: 0.065, color: "#FFFFFF", highlight: "#FF4D6D", outline: 0.01,
+    shadow: true, box: false, maxWords: 3, upper: false, pop: 1.1,
+    zoom: 1.06, whoosh: true,
+  },
   clean: {
     label: "Clean", desc: "White, black outline, active word yellow",
     font: "800", size: 0.07, color: "#FFFFFF", highlight: "#FFE600", outline: 0.012,
@@ -331,4 +343,17 @@ export function outputSize(vw, vh, aspect) {
   const scale = Math.min(1, 1920 / Math.max(vw, vh));
   const even = (n) => Math.max(2, Math.round((n * scale) / 2) * 2);
   return [even(vw), even(vh)];
+}
+
+/** Zoom level at time t: every other phrase punches in, easing over 0.12 s. */
+export function zoomAt(chunks, t, amount) {
+  if (!amount || amount === 1 || !chunks || !chunks.length) return 1;
+  let lo = 0, hi = chunks.length - 1, idx = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (chunks[mid].start <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (idx < 0 || idx % 2 === 0) return 1;
+  const k = Math.min(1, (t - chunks[idx].start) / 0.12);
+  return 1 + (amount - 1) * (1 - Math.pow(1 - k, 3));
 }

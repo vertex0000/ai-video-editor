@@ -1,9 +1,9 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
-  uid, clipsLength, clipStart, locate, splitAt, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords,
-} from "./core.js?v=5";
-import { loadFonts, drawCaption, drawBigWord, loadPerson, personReady, cutOutPerson, headTop } from "./draw.js?v=5";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=5";
+  uid, clipsLength, clipStart, locate, splitAt, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
+} from "./core.js?v=6";
+import { loadFonts, drawCaption, drawBigWord, loadPerson, personReady, cutOutPerson, headTop } from "./draw.js?v=6";
+import { audio, whoosh, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=6";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -14,7 +14,7 @@ const phone = matchMedia("(max-width: 760px)");
 const media = new Map(); // id -> loaded video (never changes with undo)
 let P = { // everything undo can bring back
   clips: [], graphics: [], words: {},
-  style: "clean", position: "bottom", highlight: STYLES.clean.highlight, maxWords: "",
+  style: "punch", position: "bottom", highlight: STYLES.punch.highlight, maxWords: "",
   aspect: "original", showCaptions: true, showGraphics: true, sound: true,
 };
 let undoStack = [], redoStack = [], lastKey = null, lastKeyAt = 0;
@@ -89,7 +89,9 @@ function sizeView() {
 }
 function paint(video, t) {
   const W = view.width, H = view.height;
-  ctx.drawImage(video, ...cropRect(video.videoWidth, video.videoHeight, W, H), 0, 0, W, H);
+  const [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, W, H);
+  const z = zoomAt(captions, t, STYLES[P.style].zoom);
+  ctx.drawImage(video, cx + (cw - cw / z) / 2, cy + (ch - ch / z) / 2, cw / z, ch / z, 0, 0, W, H);
   if (P.showGraphics) {
     // where big words overlap, the one that started last shows
     const g = P.graphics.filter((o) => t >= o.start && t < o.end).reduce((a, o) => (a && a.start > o.start ? a : o), null);
@@ -156,6 +158,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
       if (!live()) break;
       paint(v, offset + v.currentTime - c.s);
       onRoll();
+      if (prev && STYLES[P.style].whoosh) whoosh(connectSound.out);
       await v.play();
     }
     await new Promise((done) => {
