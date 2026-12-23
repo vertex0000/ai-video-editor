@@ -14,7 +14,19 @@ Everything runs locally. No paid API, no upload.
 
 ---
 
-## 1. One-time setup
+## 0. Browser version (no install)
+
+Open **https://vertex0000.github.io/ai-video-editor/** on any phone or computer, choose a video, pick a caption style, tap **Start edit**, then download the result.
+Everything happens inside your browser; the video is never uploaded.
+
+- First run downloads the speech AI once (40–250 MB, then cached).
+- The final video is recorded in real time, so keep the tab open and the screen on.
+- Chrome 126+ and Safari save MP4; older browsers save WebM.
+- The browser version can't be controlled by Claude. For that, use the desktop version below.
+
+Code: `docs/` (served by GitHub Pages from the `main` branch, `/docs` folder).
+
+## 1. One-time setup (desktop version, works with Claude)
 
 ### Step 1 — Install Python (3.10 or newer)
 

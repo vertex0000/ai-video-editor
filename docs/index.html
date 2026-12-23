@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Video Editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#eef0f4; --muted:#9aa3b2; --accent:#ffe600; --ok:#3cff5a; --bad:#ff5c6c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-family: Montserrat, sans-serif; font-weight: 900; font-size: 26px; margin: 4px 0 2px; }
+  .sub { color: var(--muted); margin: 0 0 18px; font-size: 14px; }
+  .card { background: var(--card); border:1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+  .drop { display:block; border: 2px dashed var(--line); border-radius: 12px; padding: 22px; text-align:center; cursor:pointer; color: var(--muted); }
+  .drop.has { border-color: var(--accent); color: var(--text); }
+  .drop input { display:none; }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }
+  label.f { display:flex; flex-direction:column; gap:6px; font-size: 13px; color: var(--muted); }
+  select, input[type=range], input[type=color] { width:100%; }
+  select { background:#0f1115; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px; font-size: 14px; }
+  .row { display:flex; align-items:center; gap:10px; font-size:14px; }
+  .styles { display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; }
+  @media (max-width: 520px) { .styles { grid-template-columns: repeat(2, 1fr); } }
+  .style { border:1px solid var(--line); border-radius:10px; padding:10px 6px; text-align:center; cursor:pointer; background:#0f1115; }
+  .style.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .style b { font-family: Montserrat, sans-serif; display:block; font-size: 15px; }
+  .style small { color: var(--muted); font-size: 11px; }
+  button.go { width:100%; padding: 15px; font-size: 17px; font-weight: 700; border:0; border-radius: 12px; background: var(--accent); color:#111; cursor:pointer; }
+  button.go:disabled { opacity:.45; cursor:default; }
+  .steps { list-style:none; padding:0; margin:0; font-size:14px; }
+  .steps li { padding:6px 0; color: var(--muted); }
+  .steps li.now { color: var(--text); }
+  .steps li.done { color: var(--ok); }
+  .steps li.err { color: var(--bad); }
+  progress { width:100%; height: 8px; margin-top: 8px; }
+  video { width:100%; max-height: 70vh; border-radius: 10px; background:#000; }
+  .dl { display:flex; gap:10px; flex-wrap: wrap; margin-top: 12px; }
+  .dl a { flex:1; text-align:center; padding: 12px; border-radius: 10px; background:#0f1115; border:1px solid var(--line); color: var(--text); text-decoration:none; font-weight:600; min-width: 140px; }
+  .dl a.main { background: var(--ok); color:#111; border:0; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+  details summary { cursor:pointer; color: var(--muted); font-size: 13px; }
+  canvas#out { display:none; }
+  .hidden { display:none !important; }
+  .offscreen { position:fixed; left:-9999px; top:0; width:2px; height:2px; opacity:0; pointer-events:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Video Editor</h1>
+  <p class="sub">Cut pauses and add word-by-word captions. Everything runs in your browser — your video is never uploaded.</p>
+
+  <div class="card">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="video/*">
+      <span id="dropText">Tap to choose a video</span>
+    </label>
+  </div>
+
+  <div class="card">
+    <h2>CAPTION STYLE</h2>
+    <div class="styles" id="styles"></div>
+  </div>
+
+  <div class="card">
+    <h2>SETTINGS</h2>
+    <div class="grid">
+      <label class="f">Shape
+        <select id="aspect">
+          <option value="original">Keep original</option>
+          <option value="9:16">9:16 Reel / Short</option>
+          <option value="1:1">1:1 Square</option>
+          <option value="16:9">16:9 YouTube</option>
+        </select>
+      </label>
+      <label class="f">Caption position
+        <select id="position">
+          <option value="bottom">Bottom</option>
+          <option value="middle">Middle</option>
+          <option value="top">Top</option>
+        </select>
+      </label>
+      <label class="f">Language
+        <select id="language">
+          <option value="">Auto detect</option>
+          <option value="en">English (also Roman Hinglish)</option>
+          <option value="hi">Hindi (Devanagari)</option>
+        </select>
+      </label>
+      <label class="f">Speech AI quality
+        <select id="model">
+          <option value="tiny">Fast (40 MB download)</option>
+          <option value="base" selected>Better (80 MB)</option>
+          <option value="small">Best, slow (250 MB)</option>
+        </select>
+      </label>
+      <label class="f">Cut pauses longer than <span id="minSilVal">0.5 s</span>
+        <input type="range" id="minSilence" min="0.2" max="1.5" step="0.1" value="0.5">
+      </label>
+      <label class="f">Breathing room around speech <span id="padVal">0.15 s</span>
+        <input type="range" id="padding" min="0" max="0.5" step="0.05" value="0.15">
+      </label>
+    </div>
+    <div style="margin-top:12px; display:flex; gap:18px; flex-wrap:wrap">
+      <label class="row"><input type="checkbox" id="doCut" checked> Cut pauses</label>
+      <label class="row"><input type="checkbox" id="doCaptions" checked> Add captions</label>
+      <label class="row">Highlight <input type="color" id="highlight" value="#ffe600" style="width:44px"></label>
+    </div>
+    <details style="margin-top:12px">
+      <summary>Advanced</summary>
+      <div class="grid" style="margin-top:10px">
+        <label class="f">Words per caption line
+          <select id="maxWords">
+            <option value="">Style default</option>
+            <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+          </select>
+        </label>
+        <label class="f">Use a saved transcript (.json from the desktop tool)
+          <input type="file" id="transcriptFile" accept=".json,application/json">
+        </label>
+      </div>
+    </details>
+  </div>
+
+  <button class="go" id="go" disabled>Choose a video first</button>
+
+  <div class="card hidden" id="progressCard" style="margin-top:14px">
+    <h2>PROGRESS</h2>
+    <ul class="steps" id="steps"></ul>
+    <progress id="bar" max="1" value="0"></progress>
+    <p class="note" id="keepOpen">Keep this tab open and the screen on while it works.</p>
+  </div>
+
+  <div class="card hidden" id="resultCard">
+    <h2>RESULT</h2>
+    <video id="result" controls playsinline></video>
+    <div class="dl" id="downloads"></div>
+    <p class="note" id="resultNote"></p>
+  </div>
+
+  <p class="note">The first run downloads the speech AI once; after that it's cached. Long videos take longer: the final video is recorded in real time.</p>
+</main>
+
+<video id="src" playsinline preload="auto" class="offscreen"></video>
+<canvas id="out"></canvas>
+<script type="module" src="app.js"></script>
+</body>
+</html>
