@@ -1,17 +1,21 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=7";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop } from "./draw.js?v=7";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=7";
-import { ICONS } from "./icons.js?v=7";
-import { planAuto, pace } from "./auto.js?v=7";
-import { audio, whoosh, findScenes, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=7";
+} from "./core.js?v=8";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop } from "./draw.js?v=8";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=8";
+import { ICONS } from "./icons.js?v=8";
+import { THEMES, TEMPLATES, drawScene } from "./scenes.js?v=8";
+import { planAuto, planScenes, topicOf, THEME_OF, pace } from "./auto.js?v=8";
+import { audio, whoosh, findScenes, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=8";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
 const scroller = $("scroller"), content = $("content");
 const phone = matchMedia("(max-width: 760px)");
+
+const pictures = new Map(); // id -> image for app screens (never changes with undo)
+const isWord = (g) => !g.icon && !g.tpl;
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -74,7 +78,7 @@ function refresh() {
   if (P.font !== st.font) look.keyFont = null; // a chosen font also applies to the big word
   T = Math.min(T, total);
   if (selected && !getSelected()) selected = null;
-  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => g.text).join("") || "Aa", [P.font, "inter"]).then(repaint);
+  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines].join("")).join("") || "Aa", [P.font, "inter"]).then(repaint);
   if (needsPerson() && !personReady()) startPerson();
   sizeView();
   renderControls();
@@ -140,16 +144,18 @@ function paint(video, t) {
   const cap = P.showCaptions ? captionAt(captions, t) : null;
   const on = P.showGraphics ? P.graphics.filter((o) => t >= o.start && t < o.end) : [];
   // where big words overlap, the one that started last shows
-  const word = on.filter((o) => !o.icon).reduce((a, o) => (a && a.start > o.start ? a : o), null);
-  const shown = [...(word ? [word] : []), ...on.filter((o) => o.icon)];
+  const word = on.filter(isWord).reduce((a, o) => (a && a.start > o.start ? a : o), null);
+  const scene = on.filter((o) => o.tpl).reduce((a, o) => (a && a.start > o.start ? a : o), null);
+  const shown = [...(word ? [word] : []), ...on.filter((o) => o.icon && !o.tpl)];
   const draw = (g) => (g.icon ? drawCard : drawBigWord)(ctx, g, t, W, H);
-  const capBehind = cap && stackBehind() && !word; // a big word already fills that place
-  const person = (capBehind || shown.some((g) => g.behind)) && personReady() ? cutOutPerson(view) : null;
+  const capBehind = cap && stackBehind() && !word && !scene; // a big word or a scene already fills that place
+  const person = (capBehind || scene?.behind || shown.some((g) => g.behind)) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
+  if (scene) drawScene(ctx, scene, t, W, H, pictures.get(scene.image));
   shown.filter((g) => g.behind).forEach(draw);
   if (capBehind) drawCaption(ctx, cap, look, W, H, t, "back");
   if (person) ctx.drawImage(person, 0, 0);
   shown.filter((g) => !g.behind).forEach(draw);
-  if (cap) drawCaption(ctx, cap, look, W, H, t, capBehind ? "front" : "all");
+  if (cap && (!scene || TEMPLATES[scene.tpl].captions)) drawCaption(ctx, cap, look, W, H, t, capBehind ? "front" : "all");
 }
 
 let showing = false, showAgain = false;
@@ -315,7 +321,7 @@ function renderTimeline() {
     return b;
   }));
   $("laneGfx").replaceChildren(...P.graphics.map((g) => {
-    const b = place(el("button", "item" + (isOn("graphic", g.id) ? " on" : ""), g.text), g.start, g.end);
+    const b = place(el("button", "item" + (g.tpl ? " scene" : "") + (isOn("graphic", g.id) ? " on" : ""), g.text || TEMPLATES[g.tpl]?.label), g.start, g.end);
     b.dataset.graphic = g.id;
     b.append(el("span", "grip l"), el("span", "grip r"));
     return b;
@@ -559,6 +565,8 @@ function renderProps() {
         preview(clipStart(P.clips, i));
       }))] : []),
     );
+  } else if (s.tpl) {
+    sceneProps(box, s);
   } else if (selected.type === "graphic") {
     const set = (k, v) => change(() => { Object.assign(P.graphics.find((g) => g.id === s.id), { [k]: v, auto: false }); }, `g${s.id}${k}`);
     const where = input("checkbox", "on", () => set("behind", where.checked), { checked: s.behind });
@@ -589,6 +597,57 @@ function renderProps() {
       button("Cut these words from the video", removeSelected, "btn block"),
     );
   }
+}
+
+function sceneProps(box, s) {
+  const { label, fields } = TEMPLATES[s.tpl];
+  const put = (o, key) => change(() => { Object.assign(P.graphics.find((g) => g.id === s.id), o, { auto: false }); }, `g${s.id}${key}`);
+  const names = Object.fromEntries(Object.keys(ICONS).map((k) => [k, k[0].toUpperCase() + k.slice(1).replaceAll("-", " ")]));
+  const where = input("checkbox", "on", () => put({ behind: where.checked }, "behind"), { checked: !!s.behind });
+  const picture = input("file", "", async () => {
+    const f = picture.files[0];
+    if (!f) return;
+    try {
+      const id = uid();
+      pictures.set(id, await createImageBitmap(f));
+      put({ image: id }, "image");
+    } catch { say("Couldn't open that picture. Try a PNG or JPG.", { bad: true }); }
+  }, { accept: "image/*" });
+  const color = input("color", s.color, (v) => put({ color: v }, "color"));
+  const makers = {
+    text: () => field(s.tpl === "kinetic" ? "Text (the last line is coloured)" : { stat: "Number", price: "Price", search: "What gets typed" }[s.tpl] || "Title",
+      input(s.tpl === "kinetic" ? "textarea" : "text", s.text, (v) => put({ text: v }, "text"))),
+    sub: () => field({ search: "Hint before typing", stat: "Under the number" }[s.tpl] || "Plan name", input("text", s.sub || "", (v) => put({ sub: v }, "sub"))),
+    lines: () => field("Features, one per line", input("textarea", s.lines || "", (v) => put({ lines: v }, "lines"))),
+    values: () => field("Numbers, with commas between", input("text", s.values || "", (v) => put({ values: v }, "values"))),
+    icon: () => field("Middle icon", choice(names, s.icon, (v) => put({ icon: v }, "icon"))),
+    icons: () => {
+      const d = el("div", "pair");
+      s.icons.forEach((k, i) => d.append(field(`Icon ${i + 1}`, choice(names, k, (v) => {
+        const now = P.graphics.find((g) => g.id === s.id).icons;
+        put({ icons: now.with(i, v) }, "icons");
+      }))));
+      return d;
+    },
+    image: () => field("Your screenshot", picture),
+  };
+  const sliders = [["Up and down", "y", 0.1, 0.9], ["Size", "size", 0.4, 1.5]].map(([name, k, min, max]) => {
+    const i = input("range", s[k], (v) => put({ [k]: +v }, k), { min, max, step: 0.01 });
+    i.value = s[k]; // again, now that min and max are set
+    return field(name, i);
+  });
+  box.replaceChildren(
+    el("h2", "", label),
+    ...fields.map((f) => makers[f]()),
+    field("Look", choice(Object.fromEntries(Object.entries(THEMES).map(([k, t]) => [k, t.label])), s.theme, (v) => {
+      put({ theme: v, color: THEMES[v].accent }, "theme");
+      color.value = THEMES[v].accent;
+    })),
+    field("Main colour", color, true),
+    field("Speaker stays in front", where, true),
+    ...sliders,
+    button("Delete scene", removeSelected, "btn block"),
+  );
 }
 
 function editCaption(cap, text) {
@@ -736,6 +795,27 @@ function addCard() {
   select({ type: "graphic", id: g.id });
   show(start + 0.5);
 }
+const makeScene = (o) => {
+  const theme = o.theme || sceneTheme;
+  return { id: uid(), size: 1, y: o.behind ? 0.22 : 0.42, theme, color: THEMES[theme].accent, behind: false, ...TEMPLATES[o.tpl].start, ...o };
+};
+function addScene(tpl) {
+  if (!P.clips.length || busy) return;
+  const start = Math.min(T, Math.max(0, total - 1)), g = makeScene({ tpl, start, end: Math.min(total, start + 3) });
+  change(() => { P.graphics.push(g); P.showGraphics = true; });
+  select({ type: "graphic", id: g.id });
+  show(Math.min(g.end - 0.3, start + 1.8));
+}
+let sceneTheme = "green";
+/** Small pictures of the templates, drawn by the same code that draws them in the video. */
+function drawTemplates() {
+  for (const b of $("templates").children) {
+    const c = b.querySelector("canvas");
+    drawScene(c.getContext("2d"), makeScene({ tpl: b.dataset.tpl, start: 0, end: 4, y: 0.5 }), 2.6, c.width, c.height);
+  }
+  for (const b of $("themes").children) b.classList.toggle("on", b.dataset.theme === sceneTheme);
+}
+
 async function bigWords(fromSpeech) {
   if (fromSpeech && !words.length) {
     const message = await makeCaptions();
@@ -755,7 +835,7 @@ async function bigWords(fromSpeech) {
   const picks = pickBigWords(words).map((o) => make({ ...o, end: Math.min(o.end, total), auto: true }));
   if (!picks.length) return "Couldn't find a strong word in the speech. Add one yourself.";
   change(() => {
-    P.graphics = [...P.graphics.filter((g) => !g.auto || g.icon), ...picks].sort((a, b) => a.start - b.start);
+    P.graphics = [...P.graphics.filter((g) => !g.auto || !isWord(g)), ...picks].sort((a, b) => a.start - b.start);
     P.showGraphics = true;
   });
   show(picks[0].start + 0.3);
@@ -781,7 +861,7 @@ function setAllTransitions(pick) {
 // ---------- auto edit ----------
 async function autoEdit() {
   const before = JSON.stringify(P), depth = undoStack.length, use = (id) => $(id).checked;
-  if (use("autoCaptions") || use("autoWords") || use("autoCards")) if (!words.length) await makeCaptions();
+  if (use("autoCaptions") || use("autoWords") || use("autoCards") || use("autoScenes")) if (!words.length) await makeCaptions();
   const found = [];
   const length = total;
   if (use("autoPauses")) {
@@ -801,14 +881,14 @@ async function autoEdit() {
 
   // is somebody in the picture, and how bright is it?
   let person = false, y = 0.3;
-  if (use("autoWords")) {
+  if (use("autoWords") || use("autoScenes")) {
     try {
       await needPerson();
       await show(Math.min(1, total / 2));
       const top = headTop(cleanFrame());
       person = top !== null;
       if (person) y = wordHeight(top);
-    } catch { found.push("couldn't load the AI that finds you, so no big words"); }
+    } catch { found.push("couldn't load the AI that finds you, so nothing goes behind you"); }
   }
 
   say("Choosing the edit", { value: null });
@@ -822,7 +902,10 @@ async function autoEdit() {
     return n ? sum / n : 0;
   };
   const plan = planAuto({ clips: P.clips, words, loudness, scenes, person, energetic });
-  const cards = use("autoCards") ? plan.cards : [], big = use("autoWords") ? plan.big : [];
+  const topic = topicOf(words), theme = THEME_OF[topic] || sceneTheme;
+  const motion = use("autoScenes") ? planScenes({ words, total, loudness, energetic, person }) : [];
+  const clear = (o) => !motion.some((m) => o.start < m.end && o.end > m.start); // a scene has the screen to itself
+  const cards = use("autoCards") ? plan.cards.filter(clear) : [], big = use("autoWords") ? plan.big.filter(clear) : [];
   change(() => {
     P.showCaptions = use("autoCaptions");
     P.zoom = energetic ? 1.08 : 1;
@@ -831,6 +914,7 @@ async function autoEdit() {
       ...P.graphics.filter((g) => !g.auto),
       ...big.map((o) => makeWord(y, { ...o, auto: true })),
       ...cards.map((o) => makeCard({ ...o, auto: true })),
+      ...motion.map(({ score, at, ...o }) => makeScene({ ...o, theme, auto: true })),
     ].sort((a, b) => a.start - b.start);
     P.showGraphics = true;
   });
@@ -841,10 +925,12 @@ async function autoEdit() {
   const count = (n, one, many = `${one}s`) => { if (n) found.push(`${n} ${n === 1 ? one : many}`); };
   if (use("autoCaptions")) count(captions.length, "caption");
   if (use("autoTransitions")) { count(scenes.size, "scene change"); count(Object.keys(plan.transitions).length, "transition"); }
+  count(motion.length, "motion scene");
   count(big.length, "big word");
   count(cards.length, "icon card");
   const feel = speed ? ` ${energetic ? "Fast, energetic" : "Calm"} edit.` : "";
-  return `Auto edit done: ${found.join(", ") || "nothing needed changing"}.${feel} Press play, then change anything you like.`;
+  const about = topic ? ` It sounds like it is about ${{ money: "business and money", tech: "tech and learning", social: "social media", life: "everyday life" }[topic]}.` : "";
+  return `Auto edit done: ${found.join(", ") || "nothing needed changing"}.${feel}${about} Press play, then change anything you like.`;
 }
 
 // ---------- library ----------
@@ -1036,6 +1122,24 @@ for (const [k, label] of Object.entries({ "": "None", ...TRANSITIONS })) {
 }
 $("mixBtn").onclick = () => setAllTransitions((i) => Object.keys(TRANSITIONS)[(i * 3) % 7]);
 $("cardBtn").onclick = addCard;
+for (const [k, th] of Object.entries(THEMES)) {
+  const b = el("button", "", th.label);
+  b.dataset.theme = k;
+  b.style.background = `linear-gradient(120deg, ${th.base}, ${th.glow[0]})`;
+  b.style.color = th.ink;
+  b.onclick = () => { sceneTheme = k; drawTemplates(); };
+  $("themes").append(b);
+}
+for (const [k, tpl] of Object.entries(TEMPLATES)) {
+  const b = el("button"), c = el("canvas");
+  c.width = 240;
+  c.height = 300;
+  b.dataset.tpl = k;
+  b.append(c, el("span", "", tpl.label));
+  b.onclick = () => addScene(k);
+  $("templates").append(b);
+}
+loadFonts("Aa₹").then(drawTemplates);
 
 for (const b of $("rail").children) b.onclick = () => openTab(b.dataset.tab);
 for (const [id, key] of BOUND) $(id).oninput = ({ target: i }) => {
@@ -1055,8 +1159,8 @@ $("cutBtn").onclick = $("quickCut").onclick = () => task(cutPauses);
 $("autoBtn").onclick = $("quickAuto").onclick = () => task(autoEdit);
 $("wordFillBtn").onclick = $("quickWord").onclick = () => task(() => bigWords(true));
 $("wordAddBtn").onclick = () => task(() => bigWords(false));
-$("wordColor").oninput = (e) => { if (P.graphics.length) change(() => P.graphics.forEach((g) => { if (!g.icon) g.color = e.target.value; }), "wordColor"); };
-$("wordEcho").onchange = (e) => { if (P.graphics.length) change(() => P.graphics.forEach((g) => { if (!g.icon) g.echo = e.target.checked; })); };
+$("wordColor").oninput = (e) => { if (P.graphics.length) change(() => P.graphics.forEach((g) => { if (isWord(g)) g.color = e.target.value; }), "wordColor"); };
+$("wordEcho").onchange = (e) => { if (P.graphics.length) change(() => P.graphics.forEach((g) => { if (isWord(g)) g.echo = e.target.checked; })); };
 $("behind").onchange = (e) => {
   if (!e.target.checked) return change(() => { P.behind = false; });
   task(async () => {

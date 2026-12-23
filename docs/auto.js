@@ -1,5 +1,5 @@
 // Auto edit: decides where transitions, big words and icon cards go. No DOM, so it can be tested in Node.
-import { bare, chunkWords, clipsLength, strongest } from "./core.js?v=7";
+import { bare, chunkWords, isStrong, clipsLength, strongest } from "./core.js?v=8";
 
 /** Spoken words that call for an icon. English, Roman Hinglish and Hindi. */
 const ICON_WORDS = {
@@ -35,6 +35,81 @@ export const iconFor = (word) => ICON_OF.get(bare(word).toLowerCase()) || null;
 
 /** Words per second while speaking. */
 export const pace = (words) => (words.length > 1 ? words.length / Math.max(1, words.reduce((n, w) => n + w.end - w.start, 0)) : 0);
+
+const UNITS = {
+  percent: "%", "प्रतिशत": "%", thousand: "K", hazaar: " hazaar", hazar: " hazaar", "हजार": " हजार", lakh: " lakh", lakhs: " lakh", "लाख": " लाख",
+  crore: " crore", crores: " crore", "करोड़": " करोड़", million: "M", billion: "B", x: "x", times: "x", guna: "x", "गुना": "x",
+};
+const MONEY = { rupees: "₹", rupaye: "₹", rupee: "₹", "रुपये": "₹", "रुपए": "₹", dollars: "$", dollar: "$" };
+const low = (w) => bare(w.word).toLowerCase();
+
+/** The numbers said in these words, exactly as said: [{ text, value, from, to }] (from..to are word positions). */
+export function spokenNumbers(words) {
+  const found = [];
+  for (let i = 0; i < words.length; i++) {
+    const m = words[i].word.match(/([₹$€£]?)(\d[\d,]*(?:\.\d+)?)\s?(%|[xX]|[kKmMbB]\b)?/);
+    if (!m) continue;
+    let sign = m[1], unit = m[3] || "", to = i;
+    if (!unit && words[to + 1] && UNITS[low(words[to + 1])]) unit = UNITS[low(words[++to])];
+    if (!sign && words[to + 1] && MONEY[low(words[to + 1])]) sign = MONEY[low(words[++to])];
+    found.push({ text: sign + m[2] + unit, value: parseFloat(m[2].replaceAll(",", "")), sign, unit, from: i, to });
+    i = to;
+  }
+  return found;
+}
+const isYear = (n) => !n.sign && !n.unit && /^(19|20)\d\d$/.test(n.text);
+
+const ASKING = new Set("how why what when where who which can should kya kaise kyun kyu kab kahan kaun क्या कैसे क्यों कब कहाँ कौन".split(" "));
+
+/** What the video is mostly about, from its icon words: picks the colours. */
+export function topicOf(words) {
+  const group = { banknote: "money", "trending-up": "money", "shopping-cart": "money", briefcase: "money", smartphone: "tech", globe: "tech", brain: "tech", rocket: "tech", play: "social", "message-circle": "social", heart: "life", dumbbell: "life", coffee: "life", home: "life", "book-open": "tech" };
+  const n = {};
+  for (const w of words) { const k = group[iconFor(w.word)]; if (k) n[k] = (n[k] || 0) + 1; }
+  const [name, hits] = Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [];
+  return hits >= 2 ? name : null; // one word is too little to go by
+}
+export const THEME_OF = { money: "green", tech: "blue", social: "purple", life: "light" };
+
+/** Break a phrase into two or three short lines for big moving text. */
+function inLines(list) {
+  const text = list.map((w) => w.word), per = Math.ceil(text.length / (text.length > 4 ? 3 : 2)), lines = [];
+  for (let i = 0; i < text.length; i += per) lines.push(text.slice(i, i + per).join(" "));
+  return lines.join("\n");
+}
+
+/** Motion scenes that fit what is said. Every number and every line comes from the speaker's own words. */
+export function planScenes({ words, total, loudness, energetic, person }) {
+  const phrases = chunkWords(words, 9), options = [];
+  phrases.forEach((p) => {
+    const list = p.words, long = p.end - p.start, nums = spokenNumbers(list).filter((n) => !isYear(n));
+    if (long < 0.9 || p.start < 1.2) return; // the first moments belong to the speaker
+    const scene = (tpl, score, more) => options.push({ tpl, score, at: p.start, start: p.start, end: Math.min(total, p.start + Math.min(4, Math.max(1.6, long))), ...more });
+    const range = nums.length === 2 && [nums[1].sign, ""].includes(nums[0].sign) && [nums[1].unit, ""].includes(nums[0].unit)
+      && ["to", "se", "से"].includes(list.slice(nums[0].to + 1, nums[1].from).map(low).find((w) => ["to", "se", "से"].includes(w)));
+    const best = nums.filter((n) => n.sign || n.unit || n.value >= 10).sort((a, b) => !!b.unit + !!b.sign - !!a.unit - !!a.sign || b.value - a.value)[0];
+    const icons = [...new Set(list.map((w) => iconFor(w.word)).filter(Boolean))];
+    if (range) scene("chart", 9, { text: list.filter((w, i) => i < nums[0].from && isStrong(w.word)).slice(-3).map((w) => bare(w.word)).join(" ") + (nums[1].sign || nums[1].unit ? ` (${(nums[1].sign || nums[1].unit).trim()})` : ""), values: nums.map((n) => n.value).join(", ") });
+    else if (best) {
+      const after = list.slice(best.to + 1, best.to + 5), before = list.slice(Math.max(0, best.from - 3), best.from);
+      scene("stat", 8, { text: best.text, sub: (after.length > 1 || !before.length ? after : before).map((w) => bare(w.word)).join(" ") });
+    } else if (/\?["')]*$/.test(list.at(-1).word) || ASKING.has(low(list[0]))) scene("search", 7, { text: list.map((w) => w.word).join(" ") });
+    else if (icons.length >= 2) scene("orbit", 6, { text: "", icon: icons[0], icons: [...icons.slice(1), ...Object.keys(ICON_WORDS).filter((k) => !icons.includes(k) && ["star", "check", "users", "globe", "lightbulb"].includes(k))].slice(0, 5) });
+    else if (list.length <= 7 && list.length >= 2) scene("kinetic", 2 + 3 * loudness(p.start, p.end), { text: inLines(list) });
+  });
+  const gap = energetic ? 4 : 7, kept = [];
+  let covered = 0;
+  for (const o of options.sort((a, b) => b.score - a.score)) {
+    if (covered + o.end - o.start > total * 0.4) continue; // the speaker stays on screen most of the time
+    if (kept.some((k) => o.start < k.end + gap && o.end > k.start - gap)) continue;
+    kept.push(o);
+    covered += o.end - o.start;
+  }
+  kept.sort((a, b) => a.start - b.start);
+  let n = 0;
+  for (const k of kept) if (k.tpl === "kinetic") k.behind = person && n++ % 2 === 0; // text behind the speaker, every other time
+  return kept;
+}
 
 /**
  * clips and words are on the timeline. loudness(a, b) gives how loud that stretch is.
