@@ -7,8 +7,8 @@
 <title>AI Video Editor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Poppins:wght@800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=6">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Poppins:wght@800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body data-tab="library">
 
@@ -82,7 +82,9 @@
         <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
       </select>
     </label>
-    <label class="f inline">Active word colour <input type="color" id="highlight"></label>
+    <label class="f inline">Key word colour <input type="color" id="highlight"></label>
+    <div class="swatches" id="swatches"></div>
+    <label class="f inline" id="behindRow">Big word behind the person <input type="checkbox" id="behind"></label>
     <h3>Speech AI</h3>
     <label class="f">Language
       <select id="language">
@@ -112,6 +114,7 @@
     <button class="btn primary block" id="wordFillBtn" data-task>Pick words from my speech</button>
     <button class="btn block" id="wordAddBtn" data-task>Add one word here</button>
     <label class="f inline">Colour <input type="color" id="wordColor" value="#ffffff"></label>
+    <label class="f inline">Faded repeats below <input type="checkbox" id="wordEcho"></label>
   </section>
 
   <section data-panel="pauses">
@@ -204,6 +207,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

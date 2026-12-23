@@ -20,6 +20,7 @@ Open **https://vertex0000.github.io/ai-video-editor/** on any phone or computer 
 Everything happens inside your browser; the video is never uploaded.
 
 - **Do both in one tap** makes word-by-word captions and cuts the pauses. Each can also be run alone.
+- Caption style **Stack** shows one big coloured word with the small words around it, in front of the speaker or behind their head. **Duo** is two slanted lines, white then coloured.
 - Caption styles **Punch** and **Soft** also zoom in on every other phrase and add a whoosh on cuts.
 - **Big word behind you** puts one large word per phrase behind the speaker's head. You can change its text, colour, size and place.
 - On the timeline: tap a caption to fix its text, drag a clip's edges to trim, split, delete, reorder, undo.

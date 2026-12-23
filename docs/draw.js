@@ -1,15 +1,19 @@
 // Everything that is painted on top of a video frame: captions, big words, and the person cut-out.
+import { strongest } from "./core.js?v=7";
 
 const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const PERSON_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
 
 const CAPTION_FONT = 'Montserrat, Poppins, "Arial Black", Arial, sans-serif'; // Poppins covers Hindi
+const STACK_FONT = '"Inter Tight", Poppins, "Helvetica Neue", Arial, sans-serif';
+const DUO_FONT = '"Exo 2", Poppins, "Arial Black", Arial, sans-serif';
 const BIG_FONT = 'Anton, Poppins, Impact, sans-serif';
 
 /** Load the fonts these texts need (canvas text does not trigger font loading by itself). */
 export function loadFonts(text = "Aa") {
   if (!document.fonts) return Promise.resolve();
-  const fonts = ["700 40px Montserrat", "800 40px Montserrat", "900 40px Montserrat", "400 40px Anton", "800 40px Poppins"];
+  const fonts = ["700 40px Montserrat", "800 40px Montserrat", "900 40px Montserrat", "400 40px Anton", "800 40px Poppins",
+    "500 40px 'Inter Tight'", "700 40px 'Inter Tight'", "italic 800 40px 'Exo 2'"];
   return Promise.all(fonts.map((f) => document.fonts.load(f, text).catch(() => {})));
 }
 
@@ -83,6 +87,115 @@ export function drawCaption(ctx, cap, st, W, H, opts) {
   });
 }
 
+const fadeIn = (t, start, len = 0.14) => Math.min(1, Math.max(0, (t - start) / len + 0.15));
+
+/**
+ * One big coloured word with the small words tucked around it.
+ * part "all" draws everything at centre height y. For the look behind a person, "back" draws the big
+ * word and what comes before it, and "front" draws the words after it, to go over the body.
+ */
+export function drawStack(ctx, cap, st, W, H, opts, t, y, part = "all") {
+  const words = cap.chunk.words, short = Math.min(W, H), maxW = W * 0.86;
+  let k = strongest(words);
+  if (k < 0) k = words.reduce((a, w, i) => (w.word.length > words[a].word.length ? i : a), 0);
+
+  const fit = (text, weight, size) => {
+    ctx.font = `${weight} ${size}px ${STACK_FONT}`;
+    ctx.letterSpacing = `${-0.045 * size}px`;
+    const w = ctx.measureText(text).width;
+    return w > maxW ? (size * maxW) / w : size;
+  };
+  const line = (list, weight, size, scale = 1) => { // measured and ready to draw
+    const text = list.map((w) => w.word).join(" ");
+    const s = fit(text, weight, size) * scale;
+    fit(text, weight, s);
+    const m = ctx.measureText(text);
+    return { list, weight, size: s, w: m.width, up: m.actualBoundingBoxAscent, down: m.actualBoundingBoxDescent };
+  };
+  const paint = (l, x, base, color, glow) => {
+    fit("", l.weight, l.size);
+    const space = ctx.measureText(" ").width;
+    ctx.fillStyle = color;
+    ctx.shadowColor = glow || "rgba(0,0,0,0.5)";
+    ctx.shadowBlur = glow ? l.size * 0.28 : l.size * 0.2;
+    for (const w of l.list) {
+      ctx.globalAlpha = fadeIn(t, w.start);
+      ctx.fillText(w.word, x, base);
+      x += ctx.measureText(w.word).width + space;
+    }
+  };
+
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  const before = words.slice(0, k), after = words.slice(k + 1);
+  if (part === "front") {
+    if (after.length) {
+      const l = line(after, 700, short * 0.12);
+      paint(l, (W - l.w) / 2, H * 0.66, st.color);
+    }
+    ctx.restore();
+    return;
+  }
+
+  const key = line([words[k]], 700, short * 0.24);
+  const smallSize = Math.max(short * 0.062, key.size * 0.4);
+  const top = before.length ? line(before, 500, smallSize) : null;
+  const low = after.length && part === "all" ? line(after, 500, smallSize) : null;
+  const gap = key.size * 0.07;
+  const left = (W - key.w) / 2;
+  const inside = (x, w) => Math.max(W * 0.07, Math.min(W * 0.93 - w, x));
+  const base = y + (key.up - key.down) / 2;
+  if (top) paint(top, inside(left + key.size * 0.06, top.w), base - key.up - gap - top.down, st.color);
+  if (low) paint(low, inside(left + key.w - low.w - key.size * 0.04, low.w), base + key.down + gap + low.up, st.color);
+  // the big word lands with a small pop
+  const pop = 0.9 + 0.1 * (1 - (1 - fadeIn(t, words[k].start, 0.2)) ** 3);
+  ctx.translate(W / 2, base);
+  ctx.scale(pop, pop);
+  paint(key, -key.w / 2, 0, opts.highlight, `${opts.highlight}99`);
+  ctx.restore();
+}
+
+/** Two slanted lines, the second in colour. */
+export function drawDuo(ctx, cap, st, W, H, opts, t, y) {
+  const words = cap.chunk.words, up = (list) => list.map((w) => w.word.toUpperCase()).join(" ");
+  let cut = 0, best = Infinity; // split where the two lines come out closest in length
+  for (let i = 1; i < words.length; i++) {
+    const d = Math.abs(up(words.slice(0, i)).length - up(words.slice(i)).length);
+    if (d < best) { best = d; cut = i; }
+  }
+  const lines = [words.slice(0, cut), words.slice(cut)].filter((l) => l.length);
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const font = (s) => { ctx.font = `italic 800 ${s}px ${DUO_FONT}`; };
+  let size = Math.min(W, H) * 0.115;
+  font(size);
+  size *= Math.min(1, (W * 0.86) / Math.max(...lines.map((l) => ctx.measureText(up(l)).width)));
+  font(size);
+  const space = ctx.measureText(" ").width;
+  lines.forEach((l, i) => {
+    const w = ctx.measureText(up(l)).width, ly = y + (i - (lines.length - 1) / 2) * size * 1.02;
+    let x = (W - w) / 2;
+    if (i === lines.length - 1) {
+      const g = ctx.createLinearGradient(x, 0, x + w, 0);
+      g.addColorStop(0, opts.highlight);
+      g.addColorStop(0.5, `color-mix(in srgb, ${opts.highlight} 62%, white)`);
+      g.addColorStop(1, opts.highlight);
+      ctx.fillStyle = g;
+    } else ctx.fillStyle = st.color;
+    ctx.shadowColor = "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = size * 0.22;
+    for (const word of l) {
+      const a = fadeIn(t, word.start), text = word.word.toUpperCase();
+      ctx.globalAlpha = a;
+      ctx.fillText(text, x - (1 - a) * size * 0.25, ly); // slides in from the left
+      x += ctx.measureText(text).width + space;
+    }
+  });
+  ctx.restore();
+}
+
 // ---------- big word ----------
 export function drawBigWord(ctx, g, t, W, H) {
   const text = g.text.toUpperCase();
@@ -101,7 +214,17 @@ export function drawBigWord(ctx, g, t, W, H) {
   ctx.translate(W / 2, H * g.y);
   ctx.scale(1.18 - 0.18 * ease, 1.18 - 0.18 * ease);
   ctx.fillStyle = g.color;
-  ctx.fillText(text, 0, (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+  const base = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+  ctx.fillText(text, 0, base);
+  if (g.echo) { // outlined repeats that fade away below
+    const alpha = ctx.globalAlpha, step = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * 1.08;
+    ctx.strokeStyle = g.color;
+    ctx.lineWidth = Math.max(1.5, size * 0.008);
+    [0.5, 0.28, 0.14].forEach((a, i) => {
+      ctx.globalAlpha = alpha * a;
+      ctx.strokeText(text, 0, base + step * (i + 1));
+    });
+  }
   ctx.restore();
 }
 

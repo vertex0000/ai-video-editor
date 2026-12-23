@@ -1,9 +1,9 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=6";
-import { loadFonts, drawCaption, drawBigWord, loadPerson, personReady, cutOutPerson, headTop } from "./draw.js?v=6";
-import { audio, whoosh, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=6";
+} from "./core.js?v=7";
+import { loadFonts, drawCaption, drawStack, drawDuo, drawBigWord, loadPerson, personReady, cutOutPerson, headTop } from "./draw.js?v=7";
+import { audio, whoosh, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=7";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -14,7 +14,8 @@ const phone = matchMedia("(max-width: 760px)");
 const media = new Map(); // id -> loaded video (never changes with undo)
 let P = { // everything undo can bring back
   clips: [], graphics: [], words: {},
-  style: "punch", position: "bottom", highlight: STYLES.punch.highlight, maxWords: "",
+  style: "stack", position: "bottom", highlight: STYLES.stack.highlight, maxWords: "",
+  behind: false, behindY: 0.3, // stack captions behind the person, and how high
   aspect: "original", showCaptions: true, showGraphics: true, sound: true,
 };
 let undoStack = [], redoStack = [], lastKey = null, lastKeyAt = 0;
@@ -70,7 +71,8 @@ function refresh() {
   show(T);
 }
 
-const needsPerson = () => P.graphics.some((g) => g.behind);
+const stackBehind = () => P.behind && STYLES[P.style].layout === "stack";
+const needsPerson = () => stackBehind() || P.graphics.some((g) => g.behind);
 function startPerson() {
   return loadPerson().then(repaint, (err) => {
     console.error(err);
@@ -92,16 +94,21 @@ function paint(video, t) {
   const [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, W, H);
   const z = zoomAt(captions, t, STYLES[P.style].zoom);
   ctx.drawImage(video, cx + (cw - cw / z) / 2, cy + (ch - ch / z) / 2, cw / z, ch / z, 0, 0, W, H);
-  if (P.showGraphics) {
-    // where big words overlap, the one that started last shows
-    const g = P.graphics.filter((o) => t >= o.start && t < o.end).reduce((a, o) => (a && a.start > o.start ? a : o), null);
-    if (g) {
-      const person = g.behind && personReady() ? cutOutPerson(view) : null;
-      drawBigWord(ctx, g, t, W, H);
-      if (person) ctx.drawImage(person, 0, 0);
-    }
-  }
-  if (P.showCaptions) drawCaption(ctx, captionAt(captions, t), STYLES[P.style], W, H, P);
+  const st = STYLES[P.style], cap = P.showCaptions ? captionAt(captions, t) : null;
+  // where big words overlap, the one that started last shows
+  const g = P.showGraphics
+    ? P.graphics.filter((o) => t >= o.start && t < o.end).reduce((a, o) => (a && a.start > o.start ? a : o), null) : null;
+  const capBehind = cap && stackBehind() && !g; // a big word already fills that place
+  const person = (g?.behind || capBehind) && personReady() ? cutOutPerson(view) : null;
+  if (g) drawBigWord(ctx, g, t, W, H);
+  if (capBehind) drawStack(ctx, cap, st, W, H, P, t, H * P.behindY, "back");
+  if (person) ctx.drawImage(person, 0, 0);
+  if (!cap) return;
+  const y = H * { top: 0.2, middle: 0.5, bottom: H > W ? 0.7 : 0.78 }[P.position];
+  if (capBehind) drawStack(ctx, cap, st, W, H, P, t, 0, "front");
+  else if (st.layout === "stack") drawStack(ctx, cap, st, W, H, P, t, y);
+  else if (st.layout === "duo") drawDuo(ctx, cap, st, W, H, P, t, y);
+  else drawCaption(ctx, cap, st, W, H, P);
 }
 
 let showing = false, showAgain = false;
@@ -392,7 +399,7 @@ content.addEventListener("click", (e) => { // a click, unlike pointerdown, is no
   if (clip) select({ type: "clip", id: clip.dataset.clip });
   else if (cap) select({ type: "caption", start: +cap.dataset.caption });
   else select(null);
-  if (cap) show(+cap.dataset.caption + 0.01);
+  if (cap) show(getSelected().end - 0.03); // by then every word of it is on screen
   else if (e.detail) show(timeAt(e));
 });
 
@@ -497,10 +504,12 @@ function renderProps() {
   } else if (selected.type === "graphic") {
     const set = (k, v) => change(() => { Object.assign(P.graphics.find((g) => g.id === s.id), { [k]: v, auto: false }); }, `g${s.id}${k}`);
     const where = input("checkbox", "on", () => set("behind", where.checked), { checked: s.behind });
+    const echo = input("checkbox", "on", () => set("echo", echo.checked), { checked: !!s.echo });
     box.replaceChildren(
       el("h2", "", "Big word"),
       field("Text", input("text", s.text, (v) => set("text", v))),
       field("Behind the person", where, true),
+      field("Faded repeats below", echo, true),
       field("Height on screen", input("range", s.y, (v) => set("y", +v), { min: 0.05, max: 0.95, step: 0.01 })),
       field("Size", input("range", s.size, (v) => set("size", +v), { min: 0.3, max: 1.3, step: 0.01 })),
       field("Colour", input("color", s.color, (v) => set("color", v)), true),
@@ -648,18 +657,21 @@ async function autoHeight() {
   const top = headTop(frame);
   return top === null ? 0.3 : Math.min(0.6, Math.max(0.14, top)); // the head covers the lower half of the word
 }
-async function bigWords(fromSpeech) {
-  if (fromSpeech && !words.length) {
-    const message = await makeCaptions();
-    if (!words.length) return message;
-  }
+async function needPerson() {
   say("Loading the AI that finds you in the video", { value: null });
   await loadPerson().catch((err) => {
     console.error(err);
     throw new Error("Couldn't load the AI that finds you in the video. Check your internet and try again.");
   });
+}
+async function bigWords(fromSpeech) {
+  if (fromSpeech && !words.length) {
+    const message = await makeCaptions();
+    if (!words.length) return message;
+  }
+  await needPerson();
   const y = await autoHeight();
-  const make = (o) => ({ id: uid(), size: 1, color: $("wordColor").value, behind: true, y, ...o });
+  const make = (o) => ({ id: uid(), size: 1, echo: $("wordEcho").checked, color: $("wordColor").value, behind: true, y, ...o });
   if (!fromSpeech) {
     const start = Math.min(T, Math.max(0, total - 0.5));
     const g = make({ text: "Word", start, end: Math.min(total, start + 2) });
@@ -834,6 +846,10 @@ function renderControls() {
   $("projectName").textContent = none ? "" : media.get(P.clips[0].mediaId).name;
   for (const id of ["aspect", "position", "highlight", "maxWords"]) $(id).value = P[id];
   [...$("styles").children].forEach((b) => b.classList.toggle("on", b.dataset.style === P.style));
+  $("behind").checked = P.behind;
+  $("behind").disabled = none || busy;
+  $("behindRow").hidden = STYLES[P.style].layout !== "stack";
+  $("position").disabled = stackBehind();
   $("captionBtn").textContent = words.length ? "Make captions again" : "Make captions";
   for (const [id, on, icon] of [["showCaptions", P.showCaptions, "eye"], ["showGraphics", P.showGraphics, "eye"], ["soundBtn", P.sound, "sound"]]) {
     $(id).classList.toggle("off", !on);
@@ -874,6 +890,25 @@ $("autoBtn").onclick = () => task(async () => {
 $("wordFillBtn").onclick = $("quickWord").onclick = () => task(() => bigWords(true));
 $("wordAddBtn").onclick = () => task(() => bigWords(false));
 $("wordColor").oninput = (e) => { if (P.graphics.length) change(() => P.graphics.forEach((g) => { g.color = e.target.value; }), "wordColor"); };
+$("wordEcho").onchange = (e) => { if (P.graphics.length) change(() => P.graphics.forEach((g) => { g.echo = e.target.checked; })); };
+$("behind").onchange = (e) => {
+  if (!e.target.checked) return change(() => { P.behind = false; });
+  task(async () => {
+    if (P.clips.length) {
+      await needPerson();
+      const y = await autoHeight();
+      change(() => { P.behind = true; P.behindY = y; });
+    }
+  });
+};
+for (const [name, color] of [["Lime", "#d4f53c"], ["Yellow", "#f2e30c"], ["Red", "#ff2a2a"], ["Green", "#2fe07a"], ["Light grey", "#d5d7da"]]) {
+  const b = el("button");
+  b.style.background = color;
+  b.title = name;
+  b.setAttribute("aria-label", name);
+  b.onclick = () => change(() => { P.highlight = color; });
+  $("swatches").append(b);
+}
 $("restoreBtn").onclick = () => {
   change(() => setClips(usedMedia().map((m) => ({ id: uid(), mediaId: m.id, s: 0, e: m.duration }))));
   setScale(fitScale());

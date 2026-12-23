@@ -1,6 +1,14 @@
 // Pure logic for the browser editor (no DOM), so it can be tested in Node too.
 
 export const STYLES = {
+  stack: {
+    label: "Stack", desc: "One big coloured word with the small words tucked around it",
+    layout: "stack", color: "#FFFFFF", highlight: "#D4F53C", maxWords: 5,
+  },
+  duo: {
+    label: "Duo", desc: "Two slanted lines, white then coloured",
+    layout: "duo", color: "#FFFFFF", highlight: "#FF2A2A", maxWords: 5,
+  },
   punch: {
     label: "Punch", desc: "Big bold words, zoom punch-ins, whoosh on cuts",
     font: "900", size: 0.09, color: "#FFFFFF", highlight: "#FFD21F", outline: 0.018,
@@ -230,16 +238,25 @@ const SMALL_WORDS = new Set((
   + "और लेकिन क्योंकि आपको अपने अपना नहीं करना करते करता होता होती बहुत मतलब जैसे कैसे कुछ सिर्फ यहाँ"
 ).split(" "));
 
-/** One big word per spoken phrase: the longest word that carries meaning. */
+const bare = (word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}%]+$/gu, "");
+
+/** Index of the word that carries the phrase: the longest one that isn't filler, or -1 if all are. */
+export function strongest(words) {
+  let best = -1, len = 0;
+  words.forEach((w, i) => {
+    const text = bare(w.word);
+    if (text.length < 4 || SMALL_WORDS.has(text.toLowerCase().replace(/['’]/g, ""))) return;
+    if (text.length > len) { best = i; len = text.length; }
+  });
+  return best;
+}
+
+/** One big word per spoken phrase. */
 export function pickBigWords(words) {
   return chunkWords(words, 7).flatMap((phrase) => {
-    let best = null;
-    for (const w of phrase.words) {
-      const text = w.word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}%]+$/gu, "");
-      if (text.length < 4 || SMALL_WORDS.has(text.toLowerCase().replace(/['’]/g, ""))) continue;
-      if (!best || text.length > best.length) best = text;
-    }
-    return best && phrase.end - phrase.start >= 0.5 ? [{ text: best, start: phrase.start, end: phrase.end }] : [];
+    const i = strongest(phrase.words);
+    return i >= 0 && phrase.end - phrase.start >= 0.5
+      ? [{ text: bare(phrase.words[i].word), start: phrase.start, end: phrase.end }] : [];
   });
 }
 
