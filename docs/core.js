@@ -89,22 +89,146 @@ export function keepSegments(silences, duration, padding = 0.15, minKeep = 0.2) 
   return result.length ? result : [[0, duration]];
 }
 
-/** Move word timings onto the cut timeline. */
-export function remapWords(words, segments) {
+// ---------- timeline ----------
+// A clip is { id, mediaId, s, e }: the part s..e (seconds) of one source video.
+// Clips play one after another, so a clip's place on the timeline is the sum of the ones before it.
+
+let nextId = 1;
+export const uid = () => `i${nextId++}`;
+
+export const clipsLength = (clips) => clips.reduce((n, c) => n + (c.e - c.s), 0);
+export const clipStart = (clips, i) => clipsLength(clips.slice(0, i));
+
+/** Timeline time -> which clip, and where in its source video. */
+export function locate(clips, t) {
+  let offset = 0;
+  for (let i = 0; i < clips.length; i++) {
+    const len = clips[i].e - clips[i].s;
+    if (t < offset + len || i === clips.length - 1) {
+      return { i, clip: clips[i], offset, src: clips[i].s + Math.min(Math.max(0, t - offset), len) };
+    }
+    offset += len;
+  }
+  return null;
+}
+
+/** Split the clip under t into two. Returns the same array if t is too close to an edge. */
+export function splitAt(clips, t, minLen = 0.1) {
+  const at = locate(clips, t);
+  if (!at || at.src - at.clip.s < minLen || at.clip.e - at.src < minLen) return clips;
+  const out = [...clips];
+  out.splice(at.i, 1, { ...at.clip, e: at.src }, { ...at.clip, id: uid(), s: at.src });
+  return out;
+}
+
+/** Remove a..b (timeline seconds); what follows moves left. */
+export function cutRange(clips, a, b, minLen = 0.05) {
   const out = [];
   let offset = 0;
-  for (const [s, e] of segments) {
-    for (const w of words) {
-      const mid = (w.start + w.end) / 2;
-      if (mid >= s && mid < e) {
-        const ns = Math.max(w.start, s) - s + offset;
-        const ne = Math.min(w.end, e) - s + offset;
-        out.push({ word: w.word, start: ns, end: Math.max(ne, ns + 0.05) });
-      }
+  for (const c of clips) {
+    const len = c.e - c.s;
+    const from = Math.max(0, a - offset), to = Math.min(len, b - offset);
+    if (to <= from) out.push(c);
+    else {
+      if (from >= minLen) out.push({ ...c, e: c.s + from });
+      if (len - to >= minLen) out.push({ ...c, id: uid(), s: c.s + to });
     }
-    offset += e - s;
+    offset += len;
   }
   return out;
+}
+
+/** Keep only the parts of one video's clips that fall inside segments (source seconds). */
+export function keepInClips(clips, mediaId, segments, minLen = 0.1) {
+  return clips.flatMap((c) => {
+    if (c.mediaId !== mediaId) return [c];
+    return segments
+      .map(([s, e]) => [Math.max(s, c.s), Math.min(e, c.e)])
+      .filter(([s, e]) => e - s >= minLen)
+      .map(([s, e], i) => ({ ...c, id: i ? uid() : c.id, s, e }));
+  });
+}
+
+/** After the clips change, keep graphics on the same moment of the video. Drops ones whose moment is gone. */
+export function remapItems(items, oldClips, newClips) {
+  const total = clipsLength(newClips);
+  const find = (t) => {
+    const at = locate(oldClips, t);
+    if (!at) return null;
+    let offset = 0, hit = null, next = null;
+    for (const c of newClips) {
+      if (c.mediaId === at.clip.mediaId) {
+        if (at.src >= c.s && at.src <= c.e) {
+          if (hit === null || c.id === at.clip.id) hit = offset + at.src - c.s;
+        } else if (next === null && c.s > at.src) next = offset;
+      }
+      offset += c.e - c.s;
+    }
+    return { hit, near: hit ?? next ?? total };
+  };
+  return items.flatMap((g) => {
+    const len = g.end - g.start;
+    const [a, m, b] = [g.start, g.start + len / 2, g.end - 0.01].map(find);
+    if (!a || [a, m, b].every((p) => p.hit === null)) return [];
+    const start = Math.min(a.near, Math.max(0, total - 0.2));
+    const span = b.near + 0.01 - start;
+    return [{ ...g, start, end: Math.min(total, start + (span >= 0.2 && span <= len ? span : len)) }];
+  });
+}
+
+/** Every video's words placed on the timeline. mediaId and index point back to the source word. */
+export function timelineWords(clips, wordsByMedia) {
+  const out = [];
+  let offset = 0;
+  for (const c of clips) {
+    (wordsByMedia[c.mediaId] || []).forEach((w, index) => {
+      const mid = (w.start + w.end) / 2;
+      if (mid < c.s || mid >= c.e) return;
+      const start = Math.max(w.start, c.s) - c.s + offset;
+      const end = Math.min(w.end, c.e) - c.s + offset;
+      out.push({ word: w.word, start, end: Math.max(end, start + 0.05), mediaId: c.mediaId, index });
+    });
+    offset += c.e - c.s;
+  }
+  return out;
+}
+
+/** Put new caption text over existing words: same count keeps timings, otherwise the time is shared by length. */
+export function retimeText(words, text) {
+  const toks = text.trim().split(/\s+/).filter(Boolean);
+  if (toks.length === words.length) return words.map((w, i) => ({ ...w, word: toks[i] }));
+  const start = words[0].start, span = words[words.length - 1].end - start;
+  const total = toks.reduce((n, t) => n + t.length + 1, 0);
+  let t = start;
+  return toks.map((word) => {
+    const d = ((word.length + 1) / total) * span;
+    const w = { word, start: t, end: t + d };
+    t += d;
+    return w;
+  });
+}
+
+const SMALL_WORDS = new Set((
+  "about after again also always anything because been before being could does doing down even every everything from have here into just "
+  + "like more most much only other over really same some something such than that their them then there these they thing things "
+  + "this those through very want were what when where which while will with would your youre dont cant its yeah okay "
+  + "aapko aapka apna apne apni agar aisa aise aisi bhai bahut bhi hain hota hoti hote hum humne isko iska iske jaise "
+  + "jab kaise karna karne karo karte karta kiya koi kuch kyun kyunki lekin matlab mein mera mere meri nahi nahin "
+  + "raha rahe rahi sakta sakte sirf tha the thi toh tumhe unka usko uske wala wale wali waisa yahan yeh "
+  + "और लेकिन क्योंकि आपको अपने अपना नहीं करना करते करता होता होती बहुत मतलब जैसे कैसे कुछ सिर्फ यहाँ"
+).split(" "));
+
+/** One big word per spoken phrase: the longest word that carries meaning. */
+export function pickBigWords(words) {
+  return chunkWords(words, 7).flatMap((phrase) => {
+    let best = null;
+    for (const w of phrase.words) {
+      const text = w.word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}%]+$/gu, "");
+      if (text.length < 4 || SMALL_WORDS.has(text.toLowerCase().replace(/['’]/g, ""))) continue;
+      if (!best || text.length > best.length) best = text;
+    }
+    return best && phrase.end - phrase.start >= 0.5 ? [{ text: best, start: phrase.start, end: phrase.end }] : [];
+  });
 }
 
 /** Whisper chunks -> words. Word-level chunks map 1:1; sentence-level chunks are split evenly. */

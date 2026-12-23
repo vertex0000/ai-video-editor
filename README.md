@@ -16,12 +16,17 @@ Everything runs locally. No paid API, no upload.
 
 ## 0. Browser version (no install)
 
-Open **https://vertex0000.github.io/ai-video-editor/** on any phone or computer, choose a video, pick a caption style, tap **Start edit**, then download the result.
+Open **https://vertex0000.github.io/ai-video-editor/** on any phone or computer and add a video. It opens in an editor with a library, a preview and a timeline (Captions, Graphics and Video tracks).
 Everything happens inside your browser; the video is never uploaded.
 
+- **Do both in one tap** makes word-by-word captions and cuts the pauses. Each can also be run alone.
+- **Big word behind you** puts one large word per phrase behind the speaker's head. You can change its text, colour, size and place.
+- On the timeline: tap a caption to fix its text, drag a clip's edges to trim, split, delete, reorder, undo.
+- Keys: Space play, S split, Delete remove, Ctrl+Z undo, Ctrl+Y redo.
 - First run downloads the speech AI once (40–250 MB, then cached).
 - The final video is recorded in real time, so keep the tab open and the screen on.
 - Chrome 126+ and Safari save MP4; older browsers save WebM.
+- Finding the person uses MediaPipe (Apache 2.0), downloaded once (about 14 MB).
 - The browser version can't be controlled by Claude. For that, use the desktop version below.
 
 Code: `docs/` (served by GitHub Pages from the `main` branch, `/docs` folder).
