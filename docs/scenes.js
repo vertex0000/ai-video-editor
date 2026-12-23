@@ -13,7 +13,7 @@ export const BACKS = { glow: "Soft glow", grid: "Grid", dots: "Dots", plain: "Pl
 
 /**
  * look: the colours a new scene starts with. fields: which settings the editor shows.
- * captions: whether spoken captions stay on over the scene. thumb: shorter texts for the small picture in the panel.
+ * captions: whether spoken captions stay on over the scene (in upright videos). thumb: shorter texts for the small picture in the panel.
  */
 export const TEMPLATES = {
   kinetic: { label: "Bold lines", group: "Text", fields: ["text"], captions: false, look: { bg: "#f3f0ff", color: "#5b3df5", back: "glow" }, start: { text: "Attention\nis expensive" } },
@@ -22,7 +22,7 @@ export const TEMPLATES = {
   ticker: { label: "Running bands", group: "Text", fields: ["text"], captions: false, look: { bg: "#ffffff", color: "#f0590c", back: "plain" }, start: { text: "Don't scroll" } },
   quote: { label: "Quote", group: "Text", fields: ["text", "sub"], captions: false, look: { bg: "#e9f1ff", color: "#2463eb", back: "plain" }, start: { text: "Start before you feel ready", sub: "Your name" }, thumb: { text: "Start before you're ready", sub: "" } },
   stat: { label: "Big number", group: "Numbers", fields: ["text", "sub"], captions: true, look: { bg: "#06120c", color: "#2dff9a", back: "glow" }, start: { text: "50%", sub: "more reach" } },
-  ring: { label: "Ring", group: "Numbers", fields: ["text", "sub"], captions: true, look: { bg: "#ffffff", color: "#12b76a", back: "dots" }, start: { text: "80%", sub: "watch without sound" }, thumb: { sub: "" } },
+  ring: { label: "Ring", group: "Numbers", fields: ["text", "sub"], captions: true, look: { bg: "#ffffff", color: "#12b76a", back: "dots" }, start: { text: "80%", sub: "watch without sound", y: 0.37 }, thumb: { sub: "" } },
   chart: { label: "Chart", group: "Numbers", fields: ["text", "values", "graph"], captions: true, look: { bg: "#eef2ff", color: "#3b6cf6", back: "grid" }, start: { text: "Growth", values: "10, 24, 38, 70", graph: "bars", tilt: 0 }, thumb: { values: "24, 38, 70" } },
   price: { label: "Price card", group: "Numbers", fields: ["text", "sub", "lines"], captions: true, look: { bg: "#fff1e8", color: "#f0590c", back: "plain" }, start: { text: "₹999", sub: "Starter plan", lines: "First feature\nSecond feature\nThird feature" }, thumb: { lines: "Feature one\nFeature two" } },
   steps: { label: "Steps", group: "Lists", fields: ["text", "lines"], captions: true, look: { bg: "#0b1020", color: "#7aa8ff", back: "glow" }, start: { text: "How it works", lines: "Record\nEdit\nPost" }, thumb: { text: "" } },
@@ -254,21 +254,21 @@ const DRAW = {
   },
 
   ring(ctx, g, th, u, age) {
-    const share = g.text.match(/(\d+(\.\d+)?)\s?%/), part = share ? Math.min(1, share[1] / 100) : 1, p = out((age - 0.15) / 1.1), r = u * 0.31;
+    const share = g.text.match(/(\d+(\.\d+)?)\s?%/), part = share ? Math.min(1, share[1] / 100) : 1, p = out((age - 0.15) / 1.1), r = u * 0.27;
     if (g.sub) ctx.translate(0, -u * 0.06);
-    ctx.lineWidth = u * 0.062;
+    ctx.lineWidth = u * 0.055;
     ctx.lineCap = "round";
     ctx.strokeStyle = alpha(th.ink, 0.08);
     ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
     ctx.strokeStyle = g.color;
     ctx.beginPath(); ctx.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.001, part * p)); ctx.stroke();
-    fit(ctx, g.text || " ", "inter", u * 0.18, r * 1.55);
+    fit(ctx, g.text || " ", "inter", u * 0.16, r * 1.55);
     ctx.fillStyle = th.ink;
     ctx.fillText(countTo(g.text, p), 0, u * 0.008);
     if (!g.sub) return;
     ctx.globalAlpha *= out((age - 0.4) / 0.4);
     fit(ctx, g.sub, "inter", u * 0.068, u * 0.86, true);
-    ctx.fillText(g.sub, 0, r + u * 0.13);
+    ctx.fillText(g.sub, 0, r + u * 0.11);
   },
 
   steps(ctx, g, th, u, age) {

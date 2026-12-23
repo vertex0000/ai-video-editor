@@ -147,7 +147,8 @@ function onScreen(t) {
   const shown = [...(word ? [word] : []), ...on.filter((o) => o.icon && !o.tpl)];
   const own = cap?.chunk.words.find((w) => w.at)?.at; // [x, y, behind the person]
   const capBehind = cap && stackBehind() && !word && !scene && (!own || own[2]); // a big word or a scene already fills that place
-  return { cap: cap && (!scene || TEMPLATES[scene.tpl].captions) ? cap : null, capBehind, scene, shown };
+  const room = view.height > view.width * 1.2; // only an upright video has space for a scene and captions
+  return { cap: cap && (!scene || (room && TEMPLATES[scene.tpl].captions)) ? cap : null, capBehind, scene, shown };
 }
 
 function paint(video, t) {
