@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body data-tab="library">
 
@@ -158,7 +158,7 @@
   </section>
   <section data-panel="text">
     <h2>Text animations</h2>
-    <button class="make" data-script="text"><svg><use href="#i-code"/></svg><span>Make an animation with Claude</span></button>
+    <button class="make" data-script="text"><svg><use href="#i-code"/></svg><span>Make an animation with AI</span></button>
     <div class="templates" id="moves"></div>
     <p class="hint">Tap one to add text at the playhead. The same animations are in the After Effects plugin.</p>
   </section>
@@ -297,12 +297,12 @@
   <div class="chips" id="scriptKinds"></div>
   <div class="cols">
     <div>
-      <h3>1. Ask Claude</h3>
+      <h3>1. Ask an AI</h3>
       <p class="hint" id="scriptTip"></p>
       <div class="pair"><button class="btn primary" id="copyPrompt">Copy the prompt</button><a class="btn" href="https://claude.ai/new" target="_blank" rel="noopener">Open Claude</a></div>
       <h3><label for="code">2. Paste the answer here</label></h3>
       <textarea id="code" spellcheck="false" placeholder='{ "kind": "caption", ... }'></textarea>
-      <div class="problems" id="problemBox" hidden><b id="problemTitle"></b><ul id="problems"></ul><button class="link" id="copyProblems">Copy this for Claude</button></div>
+      <div class="problems" id="problemBox" hidden><b id="problemTitle"></b><ul id="problems"></ul><button class="link" id="copyProblems">Copy this for the AI</button></div>
       <div class="pair"><button class="btn primary" id="scriptSave" disabled>Save and use</button><button class="btn" id="scriptShare" disabled>Save to library</button></div>
       <p class="hint" id="shareNote" role="status">The library shows your looks in every browser.</p>
     </div>
@@ -346,6 +346,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=17"></script>
+<script type="module" src="app.js?v=18"></script>
 </body>
 </html>

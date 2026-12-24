@@ -1,17 +1,17 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=17";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=17";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=17";
-import { ICONS } from "./icons.js?v=17";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=17";
-import { place as scenery } from "./place.js?v=17";
-import { drawTry } from "./tryout.js?v=17";
-import { MOVES, drawMove } from "./moves.js?v=17";
-import { buildEdit } from "./auto.js?v=17";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=17";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=17";
+} from "./core.js?v=18";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=18";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=18";
+import { ICONS } from "./icons.js?v=18";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=18";
+import { place as scenery } from "./place.js?v=18";
+import { drawTry } from "./tryout.js?v=18";
+import { MOVES, drawMove } from "./moves.js?v=18";
+import { buildEdit } from "./auto.js?v=18";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=18";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=18";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -21,9 +21,9 @@ const phone = matchMedia("(max-width: 760px)");
 const pictures = new Map(); // id -> image for app screens (never changes with undo)
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=17";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=17";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=17";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=18";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=18";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=18";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -1478,10 +1478,10 @@ function readScript() {
   }
   for (const b of $("scriptKinds").children) b.classList.toggle("on", b.dataset.kind === script.kind);
   $("scriptTip").textContent = {
-    caption: "Send it to Claude with a picture of the captions you like.",
-    scene: "Send it to Claude with a picture of the graphic you like.",
-    text: "Send it to Claude with a few screenshots of the text animation in order, or say in a line how it moves.",
-    transition: "Send it to Claude with 3 or 4 screenshots of the transition in order, or say in a line how it moves.",
+    caption: "Send it to Claude, ChatGPT or another AI with a picture of the captions you like.",
+    scene: "Send it to Claude, ChatGPT or another AI with a picture of the graphic you like.",
+    text: "Send it to Claude, ChatGPT or another AI with a few screenshots of the text animation in order, or say in a line how it moves.",
+    transition: "Send it to Claude, ChatGPT or another AI with 3 or 4 screenshots of the transition in order, or say in a line how it moves.",
   }[script.kind];
   $("problems").replaceChildren(...problems.slice(0, 6).map((p) => el("li", "", p)));
   $("problemBox").hidden = !problems.length;

@@ -1,5 +1,5 @@
 // Loading videos: sound samples, thumbnails, and speech-to-text.
-import { chunksToWords, uid } from "./core.js?v=17";
+import { chunksToWords, uid } from "./core.js?v=18";
 
 export const once = (el, ev) => new Promise((r) => el.addEventListener(ev, r, { once: true }));
 
@@ -99,7 +99,7 @@ let worker = null;
 const OLD = !("structuredClone" in globalThis);
 /** Speech to words. onStatus(text, 0..1 or null). */
 export function transcribe(m, model, language, onStatus) {
-  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=17" : "./whisper-worker.js?v=17", import.meta.url), { type: "module" });
+  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=18" : "./whisper-worker.js?v=18", import.meta.url), { type: "module" });
   const files = {};
   return new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => {

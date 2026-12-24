@@ -1,18 +1,18 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=17";
-import { drawCaption, isLight, loadFonts } from "../draw.js?v=17";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=17";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=17";
-import { KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=17";
-import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=17";
-import { ICONS } from "../icons.js?v=17";
-import { transcribe } from "../media.js?v=17";
-import { place } from "../place.js?v=17";
-import { MOVES, drawMove } from "../moves.js?v=17";
-import { drawTry } from "../tryout.js?v=17";
-import { findBeats } from "./beats.js?v=17";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=17";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=18";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=18";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=18";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=18";
+import { KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=18";
+import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=18";
+import { ICONS } from "../icons.js?v=18";
+import { transcribe } from "../media.js?v=18";
+import { place } from "../place.js?v=18";
+import { MOVES, drawMove } from "../moves.js?v=18";
+import { drawTry } from "../tryout.js?v=18";
+import { findBeats } from "./beats.js?v=18";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=18";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -399,20 +399,20 @@ function showScript() {
     view.hidden = !recipe;
     save.disabled = busy || !recipe;
   };
-  const copy = button("Copy the prompt for Claude", () => {
+  const copy = button("Copy the prompt for the AI", () => {
     const t = el("textarea");
     t.value = promptFor(pasted.kind);
     document.body.append(t);
     t.select();
     const ok = document.execCommand("copy"); // the newer way is not allowed inside After Effects
     t.remove();
-    if (ok) return say("Copied. Send it to Claude with a picture of what you want, then paste the answer here.");
+    if (ok) return say("Copied. Send it to Claude, ChatGPT or another AI with a picture of what you want, then paste the answer here.");
     code.value = pasted.code = promptFor(pasted.kind);
     code.select();
     read();
   });
   const out = button(`Sign out ${signedInAs()}`, () => { signOut(); out.remove(); });
-  openSheet(el("h2", "", "Add a look with code"), field("Type", kind), copy, field("Paste Claude's answer here", code), notes, view, save, el("p", "hint", "It is saved in your library, so the website shows it too."), ...(signedInAs() ? [out] : []));
+  openSheet(el("h2", "", "Add a look with code"), field("Type", kind), copy, field("Paste the AI's answer here", code), notes, view, save, el("p", "hint", "It is saved in your library, so the website shows it too."), ...(signedInAs() ? [out] : []));
   read();
   const g = view.getContext("2d"), from = performance.now();
   const step = () => {
