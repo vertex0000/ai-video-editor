@@ -1,0 +1,41 @@
+:root { color-scheme: dark; --panel: #232323; --raised: #303030; --hover: #3c3c3c; --field: #191919; --line: #3a3a3a; --ink: #e3e3e3; --muted: #a6a6a6; --accent: #4ba0ff; --fill: #1f6fd6; --bad: #ff8a80; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--panel); color: var(--ink); font: 13px/1.45 "Source Sans 3", "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input, select, textarea { width: 100%; padding: 5px 8px; background: var(--field); border: 1px solid #4a4a4a; border-radius: 3px; }
+input[type=color] { display: block; width: 44px; height: 26px; padding: 2px; }
+textarea { resize: vertical; min-height: 58px; display: block; }
+header { flex: none; padding: 8px 10px 0; border-bottom: 1px solid var(--line); }
+nav { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 6px; }
+nav button { flex: none; padding: 6px 9px; color: var(--muted); border-bottom: 2px solid transparent; }
+nav button.on { color: var(--ink); border-color: var(--accent); }
+main { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px 8px; align-content: start; }
+main p { grid-column: 1 / -1; color: var(--muted); }
+.card { position: relative; }
+.card > button:first-child { display: block; width: 100%; padding: 0; text-align: left; }
+.card canvas { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 3px; box-shadow: 0 0 0 1px var(--line); margin-bottom: 3px; }
+.card.on canvas { box-shadow: 0 0 0 2px var(--accent); }
+.card span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.star { position: absolute; top: 3px; right: 3px; width: 26px; height: 26px; padding: 0; border-radius: 3px; background: rgb(0 0 0 / .55); color: #ddd; font-size: 15px; line-height: 26px; }
+.star.on { color: #ffcf3f; }
+#sheet { flex: none; max-height: 52%; overflow-y: auto; padding: 0 10px 10px; border-top: 1px solid #000; box-shadow: 0 -1px var(--line); }
+#sheet h2 { position: sticky; top: 0; margin: 0 -10px 4px; padding: 7px 10px; background: var(--panel); font-size: 13px; font-weight: 600; }
+label { display: block; margin: 8px 0; color: var(--muted); }
+label > :is(input, select, textarea) { margin-top: 3px; color: var(--ink); }
+.row { display: flex; gap: 8px; align-items: flex-end; }
+.row > * { flex: 1; }
+.btn { display: block; width: 100%; padding: 6px 10px; margin-top: 8px; border: 1px solid #4a4a4a; border-radius: 4px; background: var(--raised); font-weight: 600; text-align: center; cursor: pointer; color: var(--ink); }
+.btn:hover:not(:disabled) { background: var(--hover); }
+.btn.main { background: var(--fill); border-color: var(--fill); color: #fff; }
+.btn input { display: none; }
+.hint { color: var(--muted); margin: 8px 0 0; }
+#status { flex: none; margin: 0; padding: 8px 10px; background: #1b2c42; }
+#status.bad { background: #3a2220; color: var(--bad); }
+#status button { padding: 0; text-decoration: underline; color: var(--accent); }
+.beats main { display: none; }
+.beats #sheet { flex: 1; max-height: none; border: 0; box-shadow: none; }

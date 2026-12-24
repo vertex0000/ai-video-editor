@@ -1742,6 +1742,15 @@ $("restoreBtn").onclick = () => {
   setScale(fitScale());
   say("The full video is back.");
 };
+/** The spoken words with their times after the cuts, for the After Effects panel. */
+$("wordsBtn").onclick = () => {
+  if (!words.length) return say("Make captions first, then save the words.");
+  const a = document.createElement("a"), data = { words: words.map(({ word, start, end, key }) => ({ word, start: +start.toFixed(3), end: +end.toFixed(3), ...(key && { key }) })) };
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+  a.download = "words-for-after-effects.json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
 $("transcriptFile").onchange = async (e) => {
   const f = e.target.files[0];
   e.target.value = "";

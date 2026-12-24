@@ -40,7 +40,7 @@ export const TEMPLATES = {
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const mix = (a, b, k) => `#${rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * k).toString(16).padStart(2, "0")).join("")}`;
 /** Every colour a scene needs, from the two that can be chosen. on: text on top of the main colour. */
-function colours({ bg, color }) {
+export function colours({ bg, color }) {
   const light = isLight(bg), ink = light ? "#15161c" : "#ffffff", [r, g, b] = rgb(color);
   const near = `#${[g * 0.4 + r * 0.6, b * 0.4 + g * 0.6, r * 0.4 + b * 0.6].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
   return { light, base: bg, ink, soft: mix(ink, bg, 0.4), panel: mix(bg, "#ffffff", light ? 0.85 : 0.07), glow: [color, near], on: isLight(color) ? "#101114" : "#ffffff" };
@@ -489,7 +489,7 @@ const DRAW = {
       icon(ctx, name, x, y, tile * 0.5, th.ink);
       ctx.restore();
     });
-    const c = u * 0.24 * spring(age / 0.5);
+    const c = Math.max(0, u * 0.24 * spring(age / 0.5)); // a hair below zero in the very first frame
     ctx.save();
     ctx.shadowColor = g.color;
     ctx.shadowBlur = u * 0.12;

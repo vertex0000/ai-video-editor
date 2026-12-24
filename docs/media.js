@@ -95,9 +95,11 @@ async function makeThumbs(m, url, onUpdate) {
 
 let worker = null;
 
+// The new speech library needs a browser from 2022 or later; After Effects 2024 has an older one.
+const OLD = !("structuredClone" in globalThis);
 /** Speech to words. onStatus(text, 0..1 or null). */
 export function transcribe(m, model, language, onStatus) {
-  worker ||= new Worker(new URL("./whisper-worker.js?v=13", import.meta.url), { type: "module" });
+  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=13" : "./whisper-worker.js?v=13", import.meta.url), { type: "module" });
   const files = {};
   return new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => {
