@@ -1,15 +1,17 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=14";
-import { drawCaption, loadFonts } from "../draw.js?v=14";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=14";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=14";
-import { recipeFonts, mine } from "../recipe.js?v=14";
-import { offered, loadLibrary, shared } from "../library.js?v=14";
-import { ICONS } from "../icons.js?v=14";
-import { transcribe } from "../media.js?v=14";
-import { findBeats } from "./beats.js?v=14";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=14";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=15";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=15";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=15";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=15";
+import { recipeFonts, mine } from "../recipe.js?v=15";
+import { offered, loadLibrary, shared } from "../library.js?v=15";
+import { ICONS } from "../icons.js?v=15";
+import { transcribe } from "../media.js?v=15";
+import { place } from "../place.js?v=15";
+import { MOVES, drawMove } from "./moves.js?v=15";
+import { findBeats } from "./beats.js?v=15";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=15";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -57,57 +59,47 @@ async function job(start, fn) {
   busy = false;
   document.body.querySelectorAll("#sheet .btn").forEach((b) => { b.disabled = false; });
 }
+const OLD_PLUGIN = "This needs the new plugin. Close After Effects, get the ZIP from vertex0000.github.io/ai-video-editor and run its installer. It also brings the fonts.";
 async function build(plan) {
   const { comp: name, missing } = await ask("build", { plan });
   say(`${plan.name} is in "${name}".`);
   if (!missing?.length) return;
-  $("status").append(" Install these fonts for the right look, then add it again: ");
+  $("status").append(" These fonts are not on this computer, so After Effects used another one. Close After Effects, run the plugin's installer (it brings the fonts), then add the look again: ");
   missing.forEach((f, i) => { const b = el("button", "", f); b.onclick = () => ask("font", { name: f }).catch(() => {}); $("status").append(i ? ", " : "", b); });
 }
 
 // ---------- the small pictures ----------
 const PW = 270, PH = 480;
-const shot = (a, b) => {
-  const c = document.createElement("canvas"), g = c.getContext("2d");
-  c.width = PW;
-  c.height = PH;
-  const f = g.createLinearGradient(0, 0, PW, PH);
-  f.addColorStop(0, a);
-  f.addColorStop(1, b);
-  g.fillStyle = f;
-  g.fillRect(0, 0, PW, PH);
-  g.fillStyle = "rgba(0,0,0,0.35)";
-  g.beginPath();
-  g.arc(PW / 2, PH * 0.4, PW * 0.15, 0, 7);
-  g.ellipse(PW / 2, PH * 0.92, PW * 0.36, PH * 0.34, 0, 0, 7);
-  g.fill();
-  return c;
-};
-const dark = shot("#75818f", "#2c343f"), warm = shot("#c9a27e", "#7b4a35");
+const moon = place(true, PW, PH), sun = place(false, PW, PH);
 const sample = spread("Your words look like this", 0.1, 0.32);
 
-// ---------- the types of looks. A new type (text animations, for example) is one more entry here ----------
+// ---------- the types of looks. A new type is one more entry here ----------
 const TYPES = {
   scene: {
     label: "Motion", looks: TEMPLATES, name: (id) => TEMPLATES[id].label, words: (id) => `motion scene ${TEMPLATES[id].group}`, length: 3.2, rest: 2.2,
-    draw(ctx, id, t) { drawScene(ctx, { x: 0.5, y: 0.5, size: 1, tilt: 0, ...sceneSettings(id), ...TEMPLATES[id].thumb, y: 0.5, tpl: id, start: 0, end: 3.2 }, t, PW, PH, null); },
+    draw(ctx, id, t) { const g = sceneSettings(id); ctx.drawImage(moon, 0, 0); ctx.fillStyle = g.bg; ctx.globalAlpha = isLight(g.bg) ? 0.72 : 0.4; ctx.fillRect(0, 0, PW, PH); ctx.globalAlpha = 1; drawScene(ctx, { x: 0.5, y: 0.5, size: 1, tilt: 0, ...sceneSettings(id), ...TEMPLATES[id].thumb, y: 0.5, tpl: id, start: 0, end: 3.2 }, t, PW, PH, null, true); },
     sheet: sceneSheet,
   },
   caption: {
     label: "Captions", looks: STYLES, name: (id) => STYLES[id].label, words: () => "captions subtitles text", length: 2.2, rest: 1.3,
     draw(ctx, id, t) {
-      ctx.drawImage(dark, 0, 0);
+      ctx.drawImage(moon, 0, 0);
       const at = captionAt(chunkWords(sample, STYLES[id].maxWords), t);
       if (at) drawCaption(ctx, at, { ...captionLook(id), y: 0.6 }, PW, PH, t);
     },
     sheet: captionSheet,
   },
+  text: {
+    label: "Text", looks: MOVES, name: (id) => MOVES[id].label, words: () => "text animation title", length: 2.8, rest: 0.42,
+    draw(ctx, id, t) { ctx.drawImage(moon, 0, 0); drawMove(ctx, MOVES[id], "Your\ntext", t, PW, PH, 2.8); },
+    sheet: textSheet,
+  },
   transition: {
     label: "Transitions", looks: TRANSITIONS, name: (id) => TRANSITIONS[id], words: () => "transition cut", length: 1.8, rest: 0.8,
     draw(ctx, id, t) {
       const p = (t - 0.6) / 0.5;
-      ctx.drawImage(p < 0 ? dark : warm, 0, 0);
-      if (p >= 0 && p < 1) drawTransition(ctx, id, dark, p, PW, PH, "#ffffff", mine.get(id) || shared.get(id));
+      ctx.drawImage(p < 0 ? moon : sun, 0, 0);
+      if (p >= 0 && p < 1) drawTransition(ctx, id, moon, p, PW, PH, "#ffffff", mine.get(id) || shared.get(id));
     },
     sheet: transitionSheet,
   },
@@ -285,6 +277,23 @@ function captionSheet(id) {
   ];
 }
 
+function textSheet(id) {
+  const m = MOVES[id], s = { by: m.by, speed: 1, out: false };
+  const send = (plan) => async () => {
+    const c = await comp();
+    if (!(c.plugin >= 2)) throw new Error(OLD_PLUGIN);
+    const { done } = await ask("build", { plan: { type: "text", name: `Text, ${m.label}`, ...plan } });
+    return plan.remove ? `The animation is gone from ${done} text ${done > 1 ? "layers" : "layer"}.` : `${m.label} is on ${done} text ${done > 1 ? "layers" : "layer"}. Your font, colour and words are unchanged.`;
+  };
+  return [
+    el("p", "hint", "Select your own text in After Effects, then press Apply. The animation starts where the layer starts."),
+    row(field("Moves by", choice([["letters", "Letter"], ["words", "Word"], ["lines", "Line"], ["all", "All at once"]], s.by, (v) => { s.by = v; })), field("Speed", choice([[0.6, "Slow"], [1, "Normal"], [1.7, "Fast"]], 1, (v) => { s.speed = +v; }))),
+    ...(m.loop ? [] : [field("At the end of the layer", choice([["", "Text stays"], ["1", "Animate out"]], "", (v) => { s.out = !!v; }))]),
+    button("Apply to the selected text", () => job("Animating the text...", async () => send({ move: { ...m, by: s.by, dur: m.dur / s.speed, each: m.each / s.speed, out: s.out } })()), true),
+    button("Remove the animation", () => job("Removing the animation...", send({ remove: true }))),
+  ];
+}
+
 function transitionSheet(id) {
   let color = "#ffffff", seconds = 0.4;
   return [
@@ -342,6 +351,9 @@ for (const [k, o] of Object.entries(TYPES)) {
 }
 $("search").oninput = renderGrid;
 renderGrid();
-if (parent !== window) parent.postMessage({ ask: "ready" }, "*");
+if (parent !== window) {
+  parent.postMessage({ ask: "ready" }, "*");
+  ask("info").then((c) => { if (!(c.plugin >= 2) && $("status").hidden) say(OLD_PLUGIN.replace("This needs the new plugin.", "A new version of the plugin is ready.")); }, () => {});
+}
 loadFonts().then(renderGrid);
 loadLibrary().then(async () => { await loadFonts("Aa", [...shared.values()].flatMap(recipeFonts)); renderGrid(); }, (err) => console.warn(err.message));

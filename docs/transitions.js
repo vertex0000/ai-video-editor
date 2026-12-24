@@ -32,6 +32,7 @@ export function drawTransition(ctx, type, still, p, W, H, color, recipe) {
       const w = Math.max(24, Math.round(W * (1 - 0.96 * Math.sin(Math.PI * p))));
       thin.width = w;
       thin.height = H;
+      thinCtx.imageSmoothingQuality = "high"; // no stairs in the smear
       thinCtx.drawImage(ctx.canvas, 0, 0, w, H);
       ctx.drawImage(thin, 0, 0, W, H);
     }

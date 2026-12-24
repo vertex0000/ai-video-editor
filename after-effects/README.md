@@ -14,12 +14,13 @@ The panel is also signed, for programs that ignore the setting. Changing a file 
 
 If the panel is not in the menu, the reason is in the file `CEP12-AEFT.log` (or `CEP11-AEFT.log`) in the folder `%TEMP%`.
 
-When a font is missing the panel names it; click the name to get it from Google Fonts.
+The fonts of the looks are in the folder `fonts` and are installed for the current user (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`). They are free to use and share; the licenses are next to them. If the panel still names a missing font, restart the computer, or select the files in `fonts`, right-click and choose *Install for all users*.
 
 ## Use
 
 - **Motion:** choose one, change its text and colours, press *Add at the playhead*. It arrives as a comp with editable layers.
 - **Captions:** select the layer with speech and press *Listen to the selected layer* (Whisper, free, on your computer; it downloads once). Or open the words file that the editor saves under Captions > Speech and language, or type the words.
+- **Text:** select your own text layers, choose a style and press *Apply to the selected text*. The font, colour and words stay as they are, and the text can still be edited. Another style replaces the first one; *Remove the animation* takes it away.
 - **Transitions:** select the two layers that meet at the cut.
 - **Beats:** select the music and press *Find the beats*, then select the clips and press *Cut on the beats*.
 - Search finds a look by name or type, the star keeps it on top, and holding the mouse over a look plays it.

@@ -1,14 +1,15 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=14";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=14";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=14";
-import { ICONS } from "./icons.js?v=14";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=14";
-import { buildEdit } from "./auto.js?v=14";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=14";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=14";
+} from "./core.js?v=15";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=15";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=15";
+import { ICONS } from "./icons.js?v=15";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=15";
+import { place as scenery } from "./place.js?v=15";
+import { buildEdit } from "./auto.js?v=15";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=15";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=15";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -18,9 +19,9 @@ const phone = matchMedia("(max-width: 760px)");
 const pictures = new Map(); // id -> image for app screens (never changes with undo)
 const isWord = (g) => !g.icon && !g.tpl && !g.sound;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=14";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=14";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=14";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=15";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=15";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=15";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -1512,22 +1513,7 @@ $("scriptShare").onclick = () => share(script.recipe, script.id);
 /** The look in motion, over and over, while the window is open. */
 function playScript() {
   const c = $("tryView"), g = c.getContext("2d"), W = c.width, H = c.height, from = performance.now();
-  const shot = (light) => {
-    const s = document.createElement("canvas"), k = s.getContext("2d");
-    s.width = W;
-    s.height = H;
-    const f = k.createLinearGradient(0, 0, W, H);
-    (light ? ["#c9a27e", "#7b4a35"] : ["#75818f", "#2c343f"]).forEach((v, i) => f.addColorStop(i, v));
-    k.fillStyle = f;
-    k.fillRect(0, 0, W, H);
-    k.fillStyle = light ? "#4c2c20" : "#171c23"; // a plain figure, to see how things sit on a video
-    k.beginPath();
-    k.arc(W / 2, H * 0.4, W * 0.15, 0, 7);
-    k.ellipse(W / 2, H * 0.92, W * 0.36, H * 0.34, 0, 0, 7);
-    k.fill();
-    return s;
-  };
-  const a = shot(false), b = shot(true);
+  const a = scenery(true, W, H), b = scenery(false, W, H);
   const say = "This is how your words look".split(" ").map((word, i) => ({ word, start: 0.15 + i * 0.3, end: 0.4 + i * 0.3 }));
   const step = () => {
     if (!$("scriptDialog").open) return;

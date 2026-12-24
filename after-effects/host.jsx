@@ -16,7 +16,7 @@ var aiVideoEditor = (function () {
 
   function info() {
     var c = active();
-    return "{\"version\":" + quote(app.version) + (c ? ",\"W\":" + c.width + ",\"H\":" + c.height + ",\"fps\":" + c.frameRate + ",\"name\":" + quote(c.name) + ",\"selected\":" + c.selectedLayers.length : "") + "}";
+    return "{\"plugin\":2,\"version\":" + quote(app.version) + (c ? ",\"W\":" + c.width + ",\"H\":" + c.height + ",\"fps\":" + c.frameRate + ",\"name\":" + quote(c.name) + ",\"selected\":" + c.selectedLayers.length : "") + "}";
   }
   function place() { return quote(new File(Folder.temp.fsName + "/ai-video-editor-plan.json").fsName); }
 
@@ -153,7 +153,11 @@ var aiVideoEditor = (function () {
         animate(fx.property(3), l.fade.to, 0);
         fx.property(4).setValue([l.fade.b[0], l.fade.b[1], l.fade.b[2], 1]);
       }
-      if (l.blur) effect(layer, "ADBE Gaussian Blur 2").property(1).setValue(l.blur);
+      if (l.blur) {
+        fx = effect(layer, "ADBE Gaussian Blur 2");
+        fx.property(1).setValue(l.blur);
+        fx.property(3).setValue(0); // "repeat edge pixels" would cut the blur off in a square
+      }
       if (l.shadow) {
         fx = effect(layer, "ADBE Drop Shadow", l.shadow.x || l.shadow.y ? "Shadow" : "Glow");
         fx.property(1).setValue([l.shadow.color[0], l.shadow.color[1], l.shadow.color[2], 1]);
@@ -312,6 +316,63 @@ var aiVideoEditor = (function () {
     }
     return comp.name;
   }
+  // ---------- animations for text that is already there ----------
+  /** How far a letter, word or line still is from its place, from 100 to 0, as an expression. The same sums as amount() in docs/ae/moves.js. */
+  function amount(m) {
+    var one = "var i = textIndex - 1, n = textTotal, d = " + m.dur + ", s = Math.min(" + m.each + ", 1.5 / n), t = time - inPoint;\n";
+    if (m.by === "all") one = one.replace("textIndex - 1, n = textTotal", "0, n = 1");
+    if (m.loop) return one + "100 * Math.sin(2 * Math.PI * (t / d) - i * 0.6);";
+    return one + "function left(x) {\n  x = Math.min(1, Math.max(0, x));\n  " + {
+      out: "return Math.pow(1 - x, 3);",
+      back: "var y = x - 1; return -(2.7 * y * y * y + 1.7 * y * y);",
+      bounce: "var y = x < 1 / 2.75 ? 7.5625 * x * x : x < 2 / 2.75 ? 7.5625 * Math.pow(x - 1.5 / 2.75, 2) + 0.75 : x < 2.5 / 2.75 ? 7.5625 * Math.pow(x - 2.25 / 2.75, 2) + 0.9375 : 7.5625 * Math.pow(x - 2.625 / 2.75, 2) + 0.984375; return 1 - y;",
+      step: "return x > 0 ? 0 : 1;"
+    }[m.ease] + "\n}\nvar a = left((t - i * s) / d);\n" + (m.out ? "var e = (time - (outPoint - d - (n - 1) * s) - i * s) / d;\nif (e > 0) a = " + (m.ease === "step" ? "1" : "Math.pow(Math.min(1, e), 3)") + ";\n" : "") + "100 * a;";
+  }
+  var MINE = "AI text animation";
+  function clear(all) {
+    var i, n = 0;
+    for (i = all.numProperties; i >= 1; i--) if (all.property(i).name === MINE) { all.property(i).remove(); n++; }
+    return n;
+  }
+  function textMove(plan) {
+    var comp = active(), layers = [], i, k, m = plan.move, done = 0, all, more, size, group, add, sel, prop, from, v;
+    if (!comp) stop("Open the comp with your text first.");
+    for (i = 0; i < comp.selectedLayers.length; i++) if (comp.selectedLayers[i] instanceof TextLayer) layers.push(comp.selectedLayers[i]);
+    if (!layers.length) stop("Select a text layer first, then try again.");
+    for (i = 0; i < layers.length; i++) if (layers[i].locked) stop("The layer \"" + layers[i].name + "\" is locked. Unlock it first.");
+    for (i = 0; i < layers.length; i++) {
+      all = layers[i].property("ADBE Text Properties").property("ADBE Text Animators");
+      k = clear(all); // another style takes the place of the one before
+      if (plan.remove) { if (k) done++; continue; }
+      size = layers[i].property("ADBE Text Properties").property("ADBE Text Document").value.fontSize;
+      from = m.from;
+      if (from.scale !== undefined || from.rotate) { // turn and grow around the middle of each letter, word or line
+        more = layers[i].property("ADBE Text Properties").property("ADBE Text More Options");
+        more.property("ADBE Text Anchor Point Option").setValue({ letters: 1, words: 2, lines: 3, all: 4 }[m.by]);
+        more.property("ADBE Text Anchor Point Align").setValue([0, -35]);
+      }
+      all.addProperty("ADBE Text Animator").name = MINE;
+      group = function () { return all.property(all.numProperties); }; // asked for again each time, as with shapes
+      add = function (name, value) { group().property("ADBE Text Animator Properties").addProperty(name).setValue(value); };
+      if (from.x || from.y) add("ADBE Text Position 3D", [(from.x || 0) * size, (from.y || 0) * size, 0]);
+      if (from.scale !== undefined) add("ADBE Text Scale 3D", [from.scale, from.scale, 100]);
+      if (from.rotate) add("ADBE Text Rotation", from.rotate);
+      if (from.opacity !== undefined) add("ADBE Text Opacity", from.opacity);
+      if (from.blur) add("ADBE Text Blur", [from.blur * size, from.blur * size]);
+      if (from.tracking) add("ADBE Text Tracking Amount", from.tracking);
+      group().property("ADBE Text Selectors").addProperty("ADBE Text Expressible Selector");
+      sel = group().property("ADBE Text Selectors").property(1);
+      sel.property("ADBE Text Range Type2").setValue({ letters: 2, words: 3, lines: 4, all: 4 }[m.by]);
+      prop = group().property("ADBE Text Selectors").property(1).property("ADBE Text Expressible Amount");
+      prop.expression = amount(m);
+      if (prop.expressionError) { v = prop.expressionError; clear(all); stop("After Effects did not accept the animation: " + v); }
+      done++;
+    }
+    if (plan.remove && !done) stop("The selected text has no animation from this panel.");
+    return "{\"done\":" + done + "}";
+  }
+
   // ---------- sound, for captions ----------
   function heard() {
     var comp = active(), l;
@@ -368,6 +429,7 @@ var aiVideoEditor = (function () {
     app.beginUndoGroup("AI Video Editor: " + plan.name);
     try {
       if (plan.type === "beats") return onBeats(plan);
+      if (plan.type === "text") return textMove(plan);
       name = plan.type === "transition" ? transition(plan) : add(plan);
     } finally { app.endUndoGroup(); }
     for (k in missing) if (missing.hasOwnProperty(k)) list.push(quote(k));
