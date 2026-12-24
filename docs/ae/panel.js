@@ -1,17 +1,18 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=16";
-import { drawCaption, isLight, loadFonts } from "../draw.js?v=16";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=16";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=16";
-import { recipeFonts, mine } from "../recipe.js?v=16";
-import { offered, loadLibrary, shared } from "../library.js?v=16";
-import { ICONS } from "../icons.js?v=16";
-import { transcribe } from "../media.js?v=16";
-import { place } from "../place.js?v=16";
-import { MOVES, drawMove } from "../moves.js?v=16";
-import { findBeats } from "./beats.js?v=16";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=16";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=17";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=17";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=17";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=17";
+import { KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=17";
+import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=17";
+import { ICONS } from "../icons.js?v=17";
+import { transcribe } from "../media.js?v=17";
+import { place } from "../place.js?v=17";
+import { MOVES, drawMove } from "../moves.js?v=17";
+import { drawTry } from "../tryout.js?v=17";
+import { findBeats } from "./beats.js?v=17";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=17";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -161,14 +162,14 @@ function renderGrid() {
     .filter(([,, text]) => find.every((w) => text.includes(w)));
   const starred = ([k, id]) => stars.has(`${k}:${id}`);
   const list = [...all.filter(starred), ...all.filter((o) => !starred(o))];
-  const only = type === "beats" && !find.length; // beat sync has no looks to choose from
-  document.body.classList.toggle("beats", only);
+  const only = !TYPES[type] && !find.length; // Beats and Script have no looks to choose from
+  document.body.classList.toggle("whole", only);
   $("grid").replaceChildren(...(only ? [] : list.length ? list.map(([k, id]) => card(k, id)) : [el("p", "", "Nothing found. Try another name, or a type like captions.")]));
   [...$("tabs").children].forEach((b) => b.classList.toggle("on", !find.length && b.dataset.type === type));
 }
 function choose(k, id) {
   chosen = { type: k, id };
-  if (type === "beats") { type = k; renderGrid(); }
+  if (!TYPES[type]) { type = k; renderGrid(); }
   if (!busy) say("");
   document.querySelectorAll(".card").forEach((n) => n.classList.toggle("on", n.dataset.key === `${k}:${id}`));
   $("sheet").hidden = false;
@@ -336,6 +337,95 @@ function showBeats() {
   if (busy) $("sheet").querySelectorAll(".btn").forEach((b) => { b.disabled = true; });
 }
 
+// ---------- a look from pasted code ----------
+const pasted = { kind: "scene", code: "" };
+/** Kept in the online library, so the website shows it too. The library itself refuses every login but the owner's. */
+async function toLibrary(recipe) {
+  let id;
+  try { id = await shareRecipe(recipe); } catch (err) { if (err.signIn) showLogin(recipe); throw err; }
+  pasted.code = "";
+  choose(recipe.kind, id);
+  type = recipe.kind;
+  $("search").value = "";
+  renderGrid();
+  document.querySelector(".card.on")?.scrollIntoView({ block: "nearest" });
+  return `${recipe.name} is in your library. The website shows it after a reload.`;
+}
+function openSheet(...all) {
+  chosen = null;
+  $("sheet").hidden = false;
+  $("sheet").replaceChildren(...all);
+  $("sheet").scrollTop = 0;
+}
+function showLogin(recipe) {
+  const mail = input("email", "", () => {}), pass = input("password", "", () => {}), form = el("form"), go = button("Sign in and save", null, true);
+  mail.autocomplete = "username";
+  pass.autocomplete = "current-password";
+  mail.required = pass.required = true;
+  form.append(field("Email", mail), field("Password", pass), go);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    job("Signing in...", async () => {
+      try { await signIn(mail.value.trim(), pass.value); } finally { pass.value = ""; }
+      return toLibrary(recipe);
+    });
+  };
+  openSheet(el("h2", "", "Sign in to your library"), el("p", "hint", "Only the owner can add looks. Everyone else can use them."), form, button("Back", showScript));
+  mail.focus();
+}
+function showScript() {
+  type = "script";
+  $("search").value = "";
+  renderGrid();
+  if (!busy) say("");
+  const code = input("area", pasted.code, (v) => { pasted.code = v; read(); }), view = el("canvas", "try"), notes = el("ul", "hint");
+  const kind = choice(Object.entries(KINDS), pasted.kind, (v) => { pasted.kind = v; read(); });
+  let recipe = null;
+  code.rows = 7;
+  code.spellcheck = false;
+  code.placeholder = '{ "kind": "scene", ... }';
+  view.width = PW;
+  view.height = PH;
+  const save = button("Save to library", () => recipe && job("Saving...", async () => {
+    if (signedInAs()) return toLibrary(recipe);
+    showLogin(recipe);
+    say("");
+  }), true);
+  const read = () => {
+    const found = pasted.code.trim() ? readRecipe(pasted.code, pasted.kind) : { recipe: null, problems: [] };
+    recipe = found.recipe;
+    if (recipe) { pasted.kind = kind.value = recipe.kind; loadFonts("Aa\u20b9", recipeFonts(recipe)); }
+    notes.replaceChildren(...(found.problems.length ? [el("b", "", recipe ? "It works, but this was left out:" : "This can't be used yet:")] : []), ...found.problems.slice(0, 6).map((p) => el("li", "", p)));
+    view.hidden = !recipe;
+    save.disabled = busy || !recipe;
+  };
+  const copy = button("Copy the prompt for Claude", () => {
+    const t = el("textarea");
+    t.value = promptFor(pasted.kind);
+    document.body.append(t);
+    t.select();
+    const ok = document.execCommand("copy"); // the newer way is not allowed inside After Effects
+    t.remove();
+    if (ok) return say("Copied. Send it to Claude with a picture of what you want, then paste the answer here.");
+    code.value = pasted.code = promptFor(pasted.kind);
+    code.select();
+    read();
+  });
+  const out = button(`Sign out ${signedInAs()}`, () => { signOut(); out.remove(); });
+  openSheet(el("h2", "", "Add a look with code"), field("Type", kind), copy, field("Paste Claude's answer here", code), notes, view, save, el("p", "hint", "It is saved in your library, so the website shows it too."), ...(signedInAs() ? [out] : []));
+  read();
+  const g = view.getContext("2d"), from = performance.now();
+  const step = () => {
+    if (!view.isConnected) return;
+    requestAnimationFrame(step);
+    if (!recipe) return;
+    g.save();
+    try { drawTry(g, recipe, (performance.now() - from) / 1000, PW, PH, moon, sun); } catch (err) { console.error(err); }
+    g.restore();
+  };
+  step();
+}
+
 // ---------- start ----------
 for (const [k, o] of Object.entries(TYPES)) {
   const b = el("button", "", o.label);
@@ -343,10 +433,10 @@ for (const [k, o] of Object.entries(TYPES)) {
   b.onclick = () => { type = k; $("search").value = ""; if (!chosen) $("sheet").hidden = true; renderGrid(); };
   $("tabs").append(b);
 }
-{
-  const b = el("button", "", "Beats");
-  b.dataset.type = "beats";
-  b.onclick = showBeats;
+for (const [k, name, open] of [["beats", "Beats", showBeats], ["script", "Script", showScript]]) {
+  const b = el("button", "", name);
+  b.dataset.type = k;
+  b.onclick = open;
   $("tabs").append(b);
 }
 $("search").oninput = renderGrid;

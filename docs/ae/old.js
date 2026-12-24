@@ -7,6 +7,7 @@
   add(String.prototype, "at", at);
   add(Object, "hasOwn", (o, k) => Object.prototype.hasOwnProperty.call(o, k));
   add(AbortSignal, "timeout", (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; });
+  if (window.crypto) add(Crypto.prototype, "randomUUID", () => URL.createObjectURL(new Blob()).slice(-36)); // the address of a blob ends in one
   const C = CanvasRenderingContext2D.prototype;
   add(C, "roundRect", function (x, y, w, h, r = 0) {
     let q = Array.isArray(r) ? r : [r];

@@ -1,16 +1,17 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=16";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=16";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=16";
-import { ICONS } from "./icons.js?v=16";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=16";
-import { place as scenery } from "./place.js?v=16";
-import { MOVES, drawMove } from "./moves.js?v=16";
-import { buildEdit } from "./auto.js?v=16";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=16";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=16";
+} from "./core.js?v=17";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=17";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=17";
+import { ICONS } from "./icons.js?v=17";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=17";
+import { place as scenery } from "./place.js?v=17";
+import { drawTry } from "./tryout.js?v=17";
+import { MOVES, drawMove } from "./moves.js?v=17";
+import { buildEdit } from "./auto.js?v=17";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=17";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=17";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -20,9 +21,9 @@ const phone = matchMedia("(max-width: 760px)");
 const pictures = new Map(); // id -> image for app screens (never changes with undo)
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=16";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=16";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=16";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=17";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=17";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=17";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -1573,29 +1574,14 @@ $("scriptShare").onclick = () => share(script.recipe, script.id);
 function playScript() {
   const c = $("tryView"), g = c.getContext("2d"), W = c.width, H = c.height, from = performance.now();
   const a = scenery(true, W, H), b = scenery(false, W, H);
-  const say = "This is how your words look".split(" ").map((word, i) => ({ word, start: 0.15 + i * 0.3, end: 0.4 + i * 0.3 }));
   const step = () => {
     if (!$("scriptDialog").open) return;
     requestAnimationFrame(step);
     const r = script.recipe, t = (performance.now() - from) / 1000;
-    if (!r) return;
-    if (r.kind === "scene") drawScene(g, tryScene(r), t % 3.4, W, H, null);
-    else if (r.kind === "transition") {
-      const q = t % 2.2, back = Math.floor(t / 2.2) % 2, p = (q - 0.8) / 0.55;
-      g.drawImage(p < 0 === !back ? a : b, 0, 0);
-      if (p >= 0 && p < 1) drawTransition(g, "", back ? b : a, p, W, H, "#ffffff", r);
-    } else if (r.kind === "text") {
-      g.drawImage(a, 0, 0);
-      drawMove(g, r, { text: "Your\ntext", x: 0.5, y: 0.5, size: W * 0.22 }, t % 2.8, W, H, 2.8);
-    } else {
-      g.drawImage(a, 0, 0);
-      const chunks = chunkWords(say, Math.round(r.maxWords)), at = captionAt(chunks, t % 2.6);
-      if (at) drawCaption(g, at, { ...styleOf(r), scale: 1, x: 0.5, y: r.y || 0.72 }, W, H, t % 2.6);
-    }
+    if (r) drawTry(g, r, t, W, H, a, b);
   };
   step();
 }
-const tryScene = (r) => ({ tpl: "try", size: 1, tilt: 0, x: 0.5, y: 0.5, start: 0, end: 3.3, bg: r.bg, bg2: r.bg2, color: r.color, back: r.back, recipe: r });
 $("code").oninput = readScript;
 $("copyPrompt").onclick = async () => {
   await navigator.clipboard.writeText(promptFor(script.kind)).then(() => { $("copyPrompt").textContent = "Copied"; }, () => {
