@@ -23,7 +23,7 @@ The fonts of the looks are in the folder `fonts` and are installed for the curre
 - **Text:** select your own text layers, choose a style and press *Apply to the selected text*. The font, colour and words stay as they are, and the text can still be edited. Another style replaces the first one; *Remove the animation* takes it away.
 - **Transitions:** select the two layers that meet at the cut.
 - **Beats:** select the music and press *Find the beats*, then select the clips and press *Cut on the beats*.
-- **Script:** copy the prompt, send it to Claude with a picture, paste the answer and press *Save to library*. The look then shows in the panel and on the website. Only the library's owner can save (sign in once); everyone else can use the looks.
+- **Script:** copy the prompt, send it to Claude, ChatGPT or another AI with a picture, paste the answer and press *Save to library*. The look then shows in the panel and on the website. Only the library's owner can save (sign in once); everyone else can use the looks.
 - Search finds a look by name or type, the star keeps it on top, and holding the mouse over a look plays it.
 
 ## What updates by itself

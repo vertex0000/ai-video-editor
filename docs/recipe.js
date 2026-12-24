@@ -1,11 +1,11 @@
 // Looks that a person adds by pasting code: caption styles, motion scenes and transitions.
 // The code is a list of settings (JSON). It is read and checked here and never run as a program.
-import { STYLES } from "./core.js?v=17";
-import { FONTS } from "./draw.js?v=17";
-import { ICONS } from "./icons.js?v=17";
-import { TRANSITIONS } from "./transitions.js?v=17";
-import { TEMPLATES, BACKS } from "./scenes.js?v=17";
-import { MOVES } from "./moves.js?v=17";
+import { STYLES } from "./core.js?v=18";
+import { FONTS } from "./draw.js?v=18";
+import { ICONS } from "./icons.js?v=18";
+import { TRANSITIONS } from "./transitions.js?v=18";
+import { TEMPLATES, BACKS } from "./scenes.js?v=18";
+import { MOVES } from "./moves.js?v=18";
 
 // ---------- what may be in a recipe ----------
 // Each rule takes (value, path, problems) and gives back a safe value. A wrong value is reported and left out.
@@ -128,7 +128,7 @@ function findJson(answer) {
 /** Read pasted code. Returns { recipe, problems }; recipe is null if nothing in it can be used. */
 export function readRecipe(answer, kind) {
   const code = findJson(answer);
-  if (!code) return { recipe: null, problems: ["There is no code in this. Paste the whole answer from Claude."] };
+  if (!code) return { recipe: null, problems: ["There is no code in this. Paste the whole answer from the AI."] };
   let raw;
   try { raw = JSON.parse(code); } catch (err) { return { recipe: null, problems: [`The code is broken or not complete (${err.message}).`] }; }
   const is = Object.hasOwn(KINDS, raw.kind) ? raw.kind : kind, problems = [];
@@ -192,7 +192,7 @@ try {
   }
 } catch (err) { console.error(err); }
 
-// ---------- what to ask Claude ----------
+// ---------- what to ask Claude or another AI ----------
 const FONT_LIST = Object.entries(FONTS).map(([k, f]) => `${k} (${f.label}${f.note ? `, ${f.note}` : ""})`).join(", ");
 const LETTERS = `{
   "font": one of FONTS, "size": 0.03-0.6 (part of the short side of the video; normal captions are 0.07-0.1), "weight": "bold" | "normal",
@@ -276,7 +276,7 @@ Example:
 const WHAT = { caption: "caption style", scene: "animated scene (motion graphic)", transition: "transition between two shots", text: "text animation" };
 export const promptFor = (kind) => `I use a video editor that reads JSON recipes. Look closely at the picture(s) I send with this message and write a recipe for a ${WHAT[kind]} that looks as close to them as possible.${kind === "transition" ? " If there are several pictures, they are moments of one transition in order. If I describe the movement in words, follow that." : ""}
 
-Look at: ${{ caption: "letter shapes, sizes compared with each other, colours, how the words are arranged, outline, shadow, glow, boxes and marks", scene: "background, colours, the shapes and where they are, text sizes, cards, icons, and what would move", transition: "which way things move, zoom, turn, blur, shapes that uncover the picture, coloured sheets and flashes" }[kind]}. Use only the settings below; anything else is ignored. If the picture shows something they can't do, choose the nearest thing. Take the look, not somebody's logo or name.
+Look at: ${{ caption: "letter shapes, sizes compared with each other, colours, how the words are arranged, outline, shadow, glow, boxes and marks", scene: "background, colours, the shapes and where they are, text sizes, cards, icons, and what would move", transition: "which way things move, zoom, turn, blur, shapes that uncover the picture, coloured sheets and flashes", text: "what moves as one piece (letters, words or lines), which way it comes in, turn, size, blur, fading and rhythm. If I describe the movement in words, follow that" }[kind]}. Use only the settings below; anything else is ignored. If the picture shows something they can't do, choose the nearest thing. Take the look, not somebody's logo or name.
 
 Answer with one JSON code block and nothing before it.
 

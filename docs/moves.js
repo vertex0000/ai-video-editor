@@ -1,7 +1,7 @@
 // Text animations, for titles in the editor and for text layers in After Effects. Each one is only numbers: how a letter, word or line differs from
 // its place at the start. after-effects/host.jsx makes a text animator of them, and drawMove() draws the same thing.
 // x, y and blur are parts of the font size; tracking is in thousandths of it. each: seconds between one letter (or word) and the next.
-import { graphemes } from "./core.js?v=17";
+import { graphemes } from "./core.js?v=18";
 
 export const MOVES = {
   rise: { label: "Rise", by: "words", ease: "out", dur: 0.6, each: 0.09, from: { y: 0.8, opacity: 0 } },
