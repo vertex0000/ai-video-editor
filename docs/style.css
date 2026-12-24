@@ -54,11 +54,10 @@ progress { width: 100%; height: 6px; accent-color: var(--ink); }
 .f output { color: var(--ink); float: right; }
 
 /* top bar */
-.top { grid-area: top; display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 0 16px 0 20px; }
-.top h1 { font-size: 16px; font-weight: 600; margin: 0; white-space: nowrap; }
+.top { grid-area: top; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 20px; }
+.top h1 { flex: 1; font-size: 16px; font-weight: 600; margin: 0; white-space: nowrap; }
 .facts { display: flex; gap: 18px; margin: 0; color: var(--muted); font-size: 13px; white-space: nowrap; position: absolute; left: 50%; transform: translateX(-50%); }
 .facts b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
-.shape { grid-column: 2; }
 .shape select { padding: 8px 12px; }
 
 /* tools and panels */
@@ -359,3 +358,12 @@ dialog video { width: 100%; max-height: 50dvh; border-radius: 4px; background: #
   input, select, textarea { font-size: 16px !important; }
   #view { inset: 0 8px 8px; width: calc(100% - 16px); height: calc(100% - 8px); }
 }
+
+#pluginBtn .short { display: none; }
+#pluginDialog :is(ol, ul) { margin: 6px 0 14px; padding-left: 20px; }
+#pluginDialog li { margin: 4px 0; }
+@media (max-width: 899px) {
+  #pluginBtn .long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #pluginBtn .short { display: inline; }
+}
+@media (max-width: 599px) { body:not(.home) #pluginBtn { display: none; } }

@@ -28,6 +28,6 @@ pause
 exit /b 1
 
 :failed
-echo Something went wrong. Take a picture of this window and send it to Claude.
+echo Something went wrong. Take a picture of this window before you close it.
 pause
 exit /b 1

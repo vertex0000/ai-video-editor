@@ -4,7 +4,7 @@ A panel for After Effects 2024 (24), 2025 (25) and 2026 (26) on Windows. It show
 
 ## Install (once)
 
-1. Unzip the whole ZIP file.
+1. Download [the ZIP file](https://vertex0000.github.io/ai-video-editor/ai-video-editor-ae.zip) (or press *Download After Effects plugin* in the editor) and unzip all of it.
 2. Open the folder **after-effects** and double-click **install-windows.bat**.
 3. Restart After Effects and open **Window > Extensions > AI Video Editor**.
 
@@ -23,6 +23,8 @@ When a font is missing the panel names it; click the name to get it from Google 
 ## What updates by itself
 
 The panel page comes from the website, so looks saved to the library, looks added to the editor's code, and changes to the panel itself arrive when the panel is opened. Only `CSXS/`, `index.html`, `shell.js` and `host.jsx` in this folder need the installer again. Without internet the installed copy is used.
+
+After a change here or in `docs/`, run `after-effects/make-zip.sh` so that the download on the website is current.
 
 `docs/ae/record.js` runs the editor's own drawing code and writes down each shape and text it paints; `host.jsx` turns that into layers. The website can only send data to After Effects, never code.
 

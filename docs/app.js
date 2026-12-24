@@ -1,14 +1,14 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=13";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=13";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=13";
-import { ICONS } from "./icons.js?v=13";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=13";
-import { buildEdit } from "./auto.js?v=13";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=13";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=13";
+} from "./core.js?v=14";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=14";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=14";
+import { ICONS } from "./icons.js?v=14";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=14";
+import { buildEdit } from "./auto.js?v=14";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=14";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=14";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -18,9 +18,9 @@ const phone = matchMedia("(max-width: 760px)");
 const pictures = new Map(); // id -> image for app screens (never changes with undo)
 const isWord = (g) => !g.icon && !g.tpl && !g.sound;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=13";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=13";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=13";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=14";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=14";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=14";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -1821,3 +1821,6 @@ openTab("library");
 greet();
 refresh();
 if (isLocal) startLocal().catch((err) => say(err.message, { bad: true }));
+
+$("pluginBtn").onclick = () => { stop(); $("pluginDialog").showModal(); };
+$("pluginClose").onclick = () => $("pluginDialog").close();

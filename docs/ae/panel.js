@@ -1,15 +1,15 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=13";
-import { drawCaption, loadFonts } from "../draw.js?v=13";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=13";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=13";
-import { recipeFonts, mine } from "../recipe.js?v=13";
-import { offered, loadLibrary, shared } from "../library.js?v=13";
-import { ICONS } from "../icons.js?v=13";
-import { transcribe } from "../media.js?v=13";
-import { findBeats } from "./beats.js?v=13";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=13";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=14";
+import { drawCaption, loadFonts } from "../draw.js?v=14";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=14";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=14";
+import { recipeFonts, mine } from "../recipe.js?v=14";
+import { offered, loadLibrary, shared } from "../library.js?v=14";
+import { ICONS } from "../icons.js?v=14";
+import { transcribe } from "../media.js?v=14";
+import { findBeats } from "./beats.js?v=14";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=14";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
