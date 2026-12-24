@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="dark">
 <title>AI Video Editor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Sans:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=12">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body data-tab="library">
 
@@ -41,7 +41,7 @@
 </svg>
 
 <nav class="rail" id="rail" aria-label="Tools">
-  <button data-tab="library" data-name="Library"><svg><use href="#i-library"/></svg><span>Library</span></button>
+  <button data-tab="library" data-name="Project"><svg><use href="#i-library"/></svg><span>Project</span></button>
   <button data-tab="auto" data-name="Claude"><svg><use href="#i-claude"/></svg><span>Claude</span></button>
   <button data-tab="captions" data-name="Captions"><svg><use href="#i-captions"/></svg><span>Captions</span></button>
   <button data-tab="motion" data-name="Motion"><svg><use href="#i-motion"/></svg><span>Motion</span></button>
@@ -68,13 +68,14 @@
 <aside class="panel" id="panel">
   <section data-panel="library">
     <div class="title">
-      <h2>Your videos</h2>
+      <h2>Project</h2>
       <label class="round" title="Add a video"><svg><use href="#i-plus"/></svg><span class="sr">Add a video</span>
         <input type="file" id="file" accept="video/*" multiple class="sr">
       </label>
     </div>
     <div class="media" id="media"></div>
     <p class="hint" id="libraryHint"></p>
+    <a class="promo" id="promo" href="https://github.com/vertex0000/ai-video-editor#1-set-it-up-once" target="_blank" rel="noopener">Let Claude edit for you<small>Runs on your computer with your Claude plan</small></a>
   </section>
 
   <section data-panel="auto">
@@ -192,10 +193,10 @@
     <button class="btn block" id="restoreBtn" data-task>Bring everything back</button>
     <p class="hint">More accurate after captions are made, because it then cuts between words.</p>
   </section>
-  <a class="promo" id="promo" href="https://github.com/vertex0000/ai-video-editor#1-set-it-up-once" target="_blank" rel="noopener">Let Claude edit for you<small>Runs on your computer with your Claude plan</small></a>
 </aside>
 
 <main class="stage" id="stage">
+  <h2 class="tab">Composition</h2>
   <canvas id="view" width="16" height="9" hidden></canvas>
   <div id="picked" hidden></div>
   <div id="middle" hidden></div>
@@ -204,6 +205,7 @@
 <aside class="side" id="side">
   <section id="props"></section>
   <section class="chat" id="chat" aria-label="Chat">
+    <h2 class="tab">Claude</h2>
     <div class="talk" id="talk" role="log"></div>
     <div class="status" id="status" role="status" hidden><p></p><progress max="1"></progress></div>
     <div class="quick" id="quick" hidden>
@@ -223,6 +225,7 @@
 </aside>
 
 <section class="timeline" aria-label="Timeline">
+  <h2 class="tab">Timeline</h2>
   <div class="tools">
     <span class="time"><b id="now">0:00.0</b> / <span id="total">0:00.0</span></span>
     <span class="group">
@@ -246,10 +249,10 @@
   <div class="tracks">
     <div class="heads">
       <div></div>
-      <div><span>Captions</span><button id="showCaptions" aria-label="Show captions"><svg><use href="#i-eye"/></svg></button></div>
-      <div><span>Graphics</span><button id="showGraphics" aria-label="Show graphics"><svg><use href="#i-eye"/></svg></button></div>
-      <div><span>Sounds</span><button id="showSounds" aria-label="Play sounds"><svg><use href="#i-sound"/></svg></button></div>
-      <div><span>Video</span><button id="soundBtn" aria-label="Sound"><svg><use href="#i-sound"/></svg></button></div>
+      <div class="c"><button id="showCaptions" aria-label="Show captions"><svg><use href="#i-eye"/></svg></button><i></i><span>Captions</span></div>
+      <div class="g"><button id="showGraphics" aria-label="Show graphics"><svg><use href="#i-eye"/></svg></button><i></i><span>Graphics</span></div>
+      <div class="s"><button id="showSounds" aria-label="Play sounds"><svg><use href="#i-sound"/></svg></button><i></i><span>Sounds</span></div>
+      <div class="v"><button id="soundBtn" aria-label="Sound"><svg><use href="#i-sound"/></svg></button><i></i><span>Video</span></div>
     </div>
     <div class="scroller" id="scroller">
       <div class="content" id="content">
@@ -314,6 +317,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body>
 </html>
