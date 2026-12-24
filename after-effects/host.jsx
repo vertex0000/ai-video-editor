@@ -319,7 +319,8 @@ var aiVideoEditor = (function () {
   // ---------- animations for text that is already there ----------
   /** How far a letter, word or line still is from its place, from 100 to 0, as an expression. The same sums as amount() in docs/ae/moves.js. */
   function amount(m) {
-    var one = "var i = textIndex - 1, n = textTotal, d = " + m.dur + ", s = Math.min(" + m.each + ", 1.5 / n), t = time - inPoint;\n";
+    var dur = Math.max(0.01, Number(m.dur) || 0.5), each = Math.max(0, Number(m.each) || 0); // only numbers may get into the expression
+    var one = "var i = textIndex - 1, n = textTotal, d = " + dur + ", s = Math.min(" + each + ", 1.5 / n), t = time - inPoint;\n";
     if (m.by === "all") one = one.replace("textIndex - 1, n = textTotal", "0, n = 1");
     if (m.loop) return one + "100 * Math.sin(2 * Math.PI * (t / d) - i * 0.6);";
     return one + "function left(x) {\n  x = Math.min(1, Math.max(0, x));\n  " + {
