@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body data-tab="library">
 
@@ -62,6 +62,7 @@
       <option value="16:9">16:9 YouTube</option>
     </select>
   </label>
+  <button class="btn" id="pluginBtn"><span class="long">Download After Effects plugin</span><span class="short" aria-hidden="true">AE plugin</span></button>
   <button class="btn primary" id="exportBtn" disabled>Export</button>
 </header>
 
@@ -306,6 +307,25 @@
   <p class="hint" id="loginRow"><span id="loginName"></span> <button class="link" id="signOut">Sign out</button></p>
 </dialog>
 
+<dialog id="pluginDialog">
+  <div class="title"><h2>After Effects plugin</h2><button class="btn" id="pluginClose">Close</button></div>
+  <p>A free panel with this editor's motion scenes, captions, transitions and beat sync. They arrive in After Effects as layers you can edit.</p>
+  <a class="btn primary block" href="ai-video-editor-ae.zip" download>Download the ZIP</a>
+  <p class="hint">For Windows, with After Effects 2024, 2025 or 2026.</p>
+  <h3>Install</h3>
+  <ol>
+    <li>Right-click the ZIP and choose <b>Extract All</b>.</li>
+    <li>Open the <b>after-effects</b> folder and double-click <b>install-windows.bat</b>.</li>
+    <li>Restart After Effects, then open <b>Window &gt; Extensions &gt; AI Video Editor</b>.</li>
+  </ol>
+  <h3>Before you install</h3>
+  <ul>
+    <li>This is a first version. It has not been tried in a real After Effects yet, so try it on a copy of your project.</li>
+    <li>The installer turns on an Adobe setting (PlayerDebugMode) that lets Adobe apps open any panel without a store signature, not only this one. The README in the ZIP says how to undo it.</li>
+    <li>Windows may warn about the file because it is not signed.</li>
+  </ul>
+</dialog>
+
 <dialog id="loginDialog">
   <form id="loginForm">
     <h2>Sign in to your library</h2>
@@ -318,6 +338,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=13"></script>
+<script type="module" src="app.js?v=14"></script>
 </body>
 </html>
