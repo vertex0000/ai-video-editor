@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- After Effects 2024 (24) and newer -->
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.vertex.aivideoeditor" ExtensionBundleVersion="1.0.0" ExtensionBundleName="AI Video Editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.vertex.aivideoeditor" ExtensionBundleVersion="1.1.0" ExtensionBundleName="AI Video Editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.vertex.aivideoeditor.panel" Version="1.0.0"/>
+    <Extension Id="com.vertex.aivideoeditor.panel" Version="1.1.0"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>

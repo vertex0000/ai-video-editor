@@ -1,14 +1,18 @@
 # AI Video Editor in After Effects
 
-A panel for After Effects 2024 (24), 2025 (25) and 2026 (26) on Windows. It shows the editor's motion scenes, captions and transitions, and builds them as normal layers with keyframes.
+A panel for After Effects 2024 (24), 2025 (25), 2026 (26) and 2027 (27) on Windows. It shows the editor's motion scenes, captions and transitions, and builds them as normal layers with keyframes.
 
 ## Install (once)
 
 1. Download [the ZIP file](https://vertex0000.github.io/ai-video-editor/ai-video-editor-ae.zip) (or press *Download After Effects plugin* in the editor) and unzip all of it.
-2. Open the folder **after-effects** and double-click **install-windows.bat**.
-3. Restart After Effects and open **Window > Extensions > AI Video Editor**.
+2. Close After Effects and double-click **install-windows.bat**.
+3. Start After Effects and open **Window > Extensions > AI Video Editor**.
 
-The installer copies the panel to `%APPDATA%\Adobe\CEP\extensions` and sets `PlayerDebugMode` for CSXS 11, 12 and 13. That setting lets Adobe programs open panels that are not signed by a store, not only this one. To remove everything, delete the folder `com.vertex.aivideoeditor` there and set `PlayerDebugMode` back to 0.
+The installer copies the folder `panel` to `%APPDATA%\Adobe\CEP\extensions\com.vertex.aivideoeditor` and sets `PlayerDebugMode` to 1 under `HKEY_CURRENT_USER\Software\Adobe\CSXS.11` to `CSXS.15`. That setting lets Adobe programs open panels that are not from the Adobe store, not only this one. To remove everything, delete that folder and set `PlayerDebugMode` back to 0.
+
+The panel is also signed, for programs that ignore the setting. Changing a file in the installed folder breaks the signature.
+
+If the panel is not in the menu, the reason is in the file `CEP12-AEFT.log` (or `CEP11-AEFT.log`) in the folder `%TEMP%`.
 
 When a font is missing the panel names it; click the name to get it from Google Fonts.
 
@@ -24,7 +28,7 @@ When a font is missing the panel names it; click the name to get it from Google 
 
 The panel page comes from the website, so looks saved to the library, looks added to the editor's code, and changes to the panel itself arrive when the panel is opened. Only `CSXS/`, `index.html`, `shell.js` and `host.jsx` in this folder need the installer again. Without internet the installed copy is used.
 
-After a change here or in `docs/`, run `after-effects/make-zip.sh` so that the download on the website is current.
+After a change here or in `docs/`, run `after-effects/make-zip.sh` (it needs Adobe's signing tool, see the top of that file) so that the download on the website is current.
 
 `docs/ae/record.js` runs the editor's own drawing code and writes down each shape and text it paints; `host.jsx` turns that into layers. The website can only send data to After Effects, never code.
 
