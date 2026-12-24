@@ -46,7 +46,7 @@ The first video takes longer, because the speech AI (about 500 MB) downloads onc
 
 How it works: the tool writes down the words with their times (Whisper, on your computer), measures loudness, finds new shots, and puts still pictures on sheets. Claude reads all of that and writes an edit plan. The tool checks the plan before opening it: for example, a number that nobody said is sent back to Claude.
 
-**In After Effects:** a panel for After Effects 2024 to 2026 uses the same looks. See [after-effects/README.md](after-effects/README.md).
+**In After Effects:** a panel for After Effects 2024 to 2027 uses the same looks. See [after-effects/README.md](after-effects/README.md).
 
 ### In the editor
 
