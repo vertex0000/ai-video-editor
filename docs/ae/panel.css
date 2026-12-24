@@ -37,5 +37,9 @@ label > :is(input, select, textarea) { margin-top: 3px; color: var(--ink); }
 #status { flex: none; margin: 0; padding: 8px 10px; background: #1b2c42; }
 #status.bad { background: #3a2220; color: var(--bad); }
 #status button { padding: 0; text-decoration: underline; color: var(--accent); }
-.beats main { display: none; }
-.beats #sheet { flex: 1; max-height: none; border: 0; box-shadow: none; }
+.whole main { display: none; }
+.whole #sheet { flex: 1; max-height: none; border: 0; box-shadow: none; }
+
+.try { display: block; height: 240px; margin: 8px auto 0; border-radius: 3px; }
+#sheet ul { padding-left: 16px; }
+#sheet ul:empty { display: none; }
