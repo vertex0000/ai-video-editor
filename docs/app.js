@@ -1,14 +1,14 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=12";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=12";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=12";
-import { ICONS } from "./icons.js?v=12";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=12";
-import { buildEdit } from "./auto.js?v=12";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=12";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=12";
+} from "./core.js?v=13";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=13";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=13";
+import { ICONS } from "./icons.js?v=13";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=13";
+import { buildEdit } from "./auto.js?v=13";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=13";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=13";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -18,9 +18,9 @@ const phone = matchMedia("(max-width: 760px)");
 const pictures = new Map(); // id -> image for app screens (never changes with undo)
 const isWord = (g) => !g.icon && !g.tpl && !g.sound;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=12";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=12";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=12";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=13";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=13";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=13";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -502,13 +502,13 @@ function drawStrips() {
   };
   const r = prep($("ruler"), 24);
   const every = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300].find((s) => s * scale >= 64) || 600;
-  r.font = '12px "Instrument Sans", sans-serif';
+  r.font = '12px "Source Sans 3", sans-serif';
   r.textBaseline = "middle";
   if (total) for (let i = Math.floor(left / scale / every); x(i * every) < left + w; i++) {
     const t = i * every, px = x(t) - left;
-    r.fillStyle = "#6d7480";
+    r.fillStyle = "#a6a6a6";
     r.fillText(every < 1 ? `${t}s` : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`, px + 4, 11);
-    r.fillStyle = "#c3c8d0";
+    r.fillStyle = "#4d4d4d";
     r.fillRect(px, 5, 1, 19);
     for (let k = 1; k < 5; k++) r.fillRect(px + (x(every) * k) / 5, 18, 1, 6);
   }
@@ -522,9 +522,9 @@ function drawStrips() {
     const m = media.get(c.mediaId);
     film.save();
     film.beginPath();
-    film.roundRect(a + 1, 4, Math.max(1, b - a - 3), h - 8, 5);
+    film.roundRect(a + 1, 4, Math.max(1, b - a - 3), h - 8, 1);
     film.clip();
-    film.fillStyle = "#d3d9e0";
+    film.fillStyle = "#3b4a5c";
     film.fillRect(a, 0, b - a, h);
     const th = h - 26;
     if (m.thumbs.length) {
@@ -535,7 +535,7 @@ function drawStrips() {
       }
     }
     if (m.peaks) {
-      film.fillStyle = "#6b7888";
+      film.fillStyle = "#8fb4dc";
       for (let px = Math.max(a, 0); px < Math.min(b, w); px += 2) {
         const i = Math.floor((c.s + (px - a) / scale) * PEAKS_PER_SEC);
         const last = Math.max(i + 1, Math.floor((c.s + (px + 2 - a) / scale) * PEAKS_PER_SEC));
@@ -1741,6 +1741,15 @@ $("restoreBtn").onclick = () => {
   change(() => setClips(usedMedia().map((m) => ({ id: uid(), mediaId: m.id, s: 0, e: m.duration }))));
   setScale(fitScale());
   say("The full video is back.");
+};
+/** The spoken words with their times after the cuts, for the After Effects panel. */
+$("wordsBtn").onclick = () => {
+  if (!words.length) return say("Make captions first, then save the words.");
+  const a = document.createElement("a"), data = { words: words.map(({ word, start, end, key }) => ({ word, start: +start.toFixed(3), end: +end.toFixed(3), ...(key && { key }) })) };
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+  a.download = "words-for-after-effects.json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 $("transcriptFile").onchange = async (e) => {
   const f = e.target.files[0];
