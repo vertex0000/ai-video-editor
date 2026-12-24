@@ -27,7 +27,7 @@ The fonts of the looks are in the folder `fonts` and are installed for the curre
 
 ## What updates by itself
 
-The panel page comes from the website, so looks saved to the library, looks added to the editor's code, and changes to the panel itself arrive when the panel is opened. Only `CSXS/`, `index.html`, `shell.js` and `host.jsx` in this folder need the installer again. Without internet the installed copy is used.
+The panel page comes from the website, so looks saved to the library (motion, captions, transitions and text animations), looks added to the editor's code, and changes to the panel itself arrive when the panel is opened. Only `CSXS/`, `index.html`, `shell.js` and `host.jsx` in this folder need the installer again. Without internet the installed copy is used. Looks saved only in one browser (without *Save to library*) and new fonts do not arrive by themselves.
 
 After a change here or in `docs/`, run `after-effects/make-zip.sh` (it needs Adobe's signing tool, see the top of that file) so that the download on the website is current.
 

@@ -1,15 +1,16 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=15";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=15";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=15";
-import { ICONS } from "./icons.js?v=15";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=15";
-import { place as scenery } from "./place.js?v=15";
-import { buildEdit } from "./auto.js?v=15";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=15";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=15";
+} from "./core.js?v=16";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=16";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=16";
+import { ICONS } from "./icons.js?v=16";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=16";
+import { place as scenery } from "./place.js?v=16";
+import { MOVES, drawMove } from "./moves.js?v=16";
+import { buildEdit } from "./auto.js?v=16";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=16";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=16";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -17,11 +18,11 @@ const scroller = $("scroller"), content = $("content");
 const phone = matchMedia("(max-width: 760px)");
 
 const pictures = new Map(); // id -> image for app screens (never changes with undo)
-const isWord = (g) => !g.icon && !g.tpl && !g.sound;
+const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=15";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=15";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=15";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=16";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=16";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=16";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -86,7 +87,7 @@ function refresh() {
   if (P.font !== st.font) look.keyFont = null; // a chosen font also applies to the big word
   T = Math.min(T, total);
   if (selected && !getSelected()) selected = null;
-  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.flatMap((g) => recipeFonts(TEMPLATES[g.tpl]?.recipe))]).then(repaint);
+  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.filter((g) => g.move).map((g) => g.font), ...P.graphics.flatMap((g) => recipeFonts(TEMPLATES[g.tpl]?.recipe))]).then(repaint);
   if (needsPerson() && !personReady()) startPerson();
   sizeView();
   renderControls();
@@ -150,13 +151,29 @@ function onScreen(t) {
   // where big words overlap, the one that started last shows
   const word = on.filter(isWord).reduce((a, o) => (a && a.start > o.start ? a : o), null);
   const scene = on.filter((o) => o.tpl).reduce((a, o) => (a && a.start > o.start ? a : o), null);
-  const shown = [...(word ? [word] : []), ...on.filter((o) => o.icon && !o.tpl)];
+  const shown = [...(word ? [word] : []), ...on.filter((o) => (o.icon && !o.tpl) || o.move)];
   const own = cap?.chunk.words.find((w) => w.at)?.at; // [x, y, behind the person]
   const capBehind = cap && stackBehind() && !word && !scene && (!own || own[2]); // a big word or a scene already fills that place
   const room = view.height > view.width * 1.2; // only an upright video has space for a scene and captions
   return { cap: cap && (!scene || (room && TEMPLATES[scene.tpl].captions)) ? cap : null, capBehind, scene, shown };
 }
 
+const drawerOf = (g) => (g.move ? drawTitle : g.icon ? drawCard : drawBigWord);
+/** Animated text on the video. still: at its place, to know where it can be dragged. */
+function drawTitle(to, g, t, W, H) {
+  const m = moveOf(g), f = FONTS[g.font], lines = g.text.split("\n");
+  let size = Math.min(W, H) * 0.13 * g.size;
+  to.save();
+  to.font = `${f.italic ? "italic " : ""}${f.weight} 100px ${f.css}, Poppins, sans-serif`;
+  size *= Math.min(1, (W * 0.94) / (Math.max(1, ...lines.map((l) => to.measureText(l).width)) * size / 100));
+  to.restore();
+  drawMove(to, g.still ? { ...m, from: {}, loop: false } : m, { text: g.text, x: g.x, y: g.y, size, font: f.css, weight: f.weight, italic: f.italic, color: g.color, shadow: true }, t - g.start, W, H, g.end - g.start);
+}
+/** The movement of a text with the changes made in the editor. If its look is gone, it rises. */
+function moveOf(g) {
+  const m = MOVES[g.move] || MOVES.rise;
+  return { ...m, by: g.by || m.by, dur: m.dur / g.speed, each: m.each / g.speed, out: g.out };
+}
 function paint(video, t) {
   const W = view.width, H = view.height;
   drawFrame(ctx, video, zoomAt(captions, t, P.zoom));
@@ -164,7 +181,7 @@ function paint(video, t) {
   if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor, mine.get(tr.type) || shared.get(tr.type) || gone.get(tr.type));
 
   const { cap, capBehind, scene, shown } = onScreen(t);
-  const draw = (g) => (g.icon ? drawCard : drawBigWord)(ctx, g, t, W, H);
+  const draw = (g) => drawerOf(g)(ctx, g, t, W, H);
   const person = (capBehind || scene?.behind || shown.some((g) => g.behind)) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
   if (scene) drawScene(ctx, scene, t, W, H, pictures.get(scene.image));
   shown.filter((g) => g.behind).forEach(draw);
@@ -205,7 +222,7 @@ function movable() {
   const { cap, capBehind, scene, shown } = onScreen(T), list = [];
   const add = (item, box) => box && list.push({ ...item, box });
   const caption = (part) => add({ cap, part }, boundsOf((c, W, H) => drawCaption(c, cap, look, W, H, cap.chunk.end, part)));
-  const graphic = (g) => add({ g }, boundsOf((c, W, H) => (g.icon ? drawCard : drawBigWord)(c, g, T, W, H)));
+  const graphic = (g) => add({ g }, boundsOf((c, W, H) => (g.move ? drawTitle(c, { ...g, still: true }, T, W, H) : drawerOf(g)(c, g, T, W, H))));
   if (cap) caption(capBehind ? "front" : "all");
   shown.filter((g) => !g.behind).reverse().forEach(graphic);
   if (capBehind) caption("back");
@@ -715,6 +732,8 @@ function renderProps() {
     soundProps(box, s);
   } else if (s.tpl) {
     sceneProps(box, s);
+  } else if (s.move) {
+    titleProps(box, s);
   } else if (selected.type === "graphic") {
     const set = (k, v) => change(() => { Object.assign(P.graphics.find((g) => g.id === s.id), { [k]: v, auto: false }); }, `g${s.id}${k}`);
     const where = input("checkbox", "on", () => set("behind", where.checked), { checked: s.behind });
@@ -796,6 +815,25 @@ function colourRow(title, colours, now, set) {
   return box;
 }
 
+function titleProps(box, s) {
+  const put = (o, key) => change(() => { Object.assign(P.graphics.find((g) => g.id === s.id), o, { auto: false }); }, `g${s.id}${key}`);
+  const where = input("checkbox", "on", () => put({ behind: where.checked }, "behind"), { checked: !!s.behind });
+  const out = input("checkbox", "on", () => put({ out: out.checked }, "out"), { checked: !!s.out });
+  const slide = (name, k, min, max) => { const i = input("range", s[k], (v) => put({ [k]: +v }, k), { min, max, step: 0.01 }); i.value = s[k]; return field(name, i); };
+  box.replaceChildren(
+    el("h2", "", "Animated text"),
+    field("Text", input("textarea", s.text, (v) => put({ text: v }, "text"))),
+    field("Animation", choice(Object.fromEntries(offered(MOVES).map(([k, m]) => [k, m.label])), s.move, (v) => { put({ move: v, by: null }, "move"); show(s.start); playFrom(s.start); })),
+    field("Moves by", choice({ letters: "Letter", words: "Word", lines: "Line", all: "All at once" }, s.by || (MOVES[s.move] || MOVES.rise).by, (v) => put({ by: v }, "by"))),
+    field("Font", choice(Object.fromEntries(Object.entries(FONTS).map(([k, f]) => [k, f.label])), s.font, (v) => put({ font: v }, "font"))),
+    field("Colour", input("color", s.color, (v) => put({ color: v }, "color")), true),
+    field("Animate out at the end", out, true),
+    field("Behind the person", where, true),
+    el("p", "hint", "Drag it on the video to move it."),
+    slide("Speed", "speed", 0.4, 2.5), slide("Size", "size", 0.3, 3), slide("Left to right", "x", 0.02, 0.98), slide("Up and down", "y", 0.02, 0.98),
+    button("Delete text", removeSelected, "btn block"),
+  );
+}
 function sceneProps(box, s) {
   const { label, fields } = TEMPLATES[s.tpl];
   const put = (o, key) => change(() => { Object.assign(P.graphics.find((g) => g.id === s.id), o, { auto: false }); }, `g${s.id}${key}`);
@@ -1050,17 +1088,37 @@ function addScene(tpl) {
   select({ type: "graphic", id: g.id });
   show(Math.min(g.end - 0.3, start + 1.8));
 }
+function addTitle(move) {
+  if (!P.clips.length || busy) return;
+  const start = Math.min(T, Math.max(0, total - 1)), g = { id: uid(), move, by: null, speed: 1, out: false, text: "Your text", font: "inter", color: "#ffffff", size: 1, x: 0.5, y: 0.3, behind: false, start, end: Math.min(total, start + 3) };
+  change(() => { P.graphics.push(g); P.showGraphics = true; });
+  select({ type: "graphic", id: g.id });
+  show(Math.min(g.end - 0.3, start + 1.8));
+}
+const views = new Map(); // the night view in each size it is needed in
+const nightView = (w, h) => views.get(`${w}x${h}`) || views.set(`${w}x${h}`, scenery(true, w, h)).get(`${w}x${h}`);
+function drawMoveCard(b, t = 0.42) {
+  const c = b.querySelector("canvas"), g = c.getContext("2d");
+  g.drawImage(nightView(c.width, c.height), 0, 0);
+  drawMove(g, MOVES[b.dataset.move], { text: "Your\ntext", x: 0.5, y: 0.5, size: c.width * 0.22 }, t, c.width, c.height, 2.8);
+}
 /** A small picture of a template, drawn by the same code that draws it in the video. */
 function drawTemplate(b, t = 2.8) {
   const c = b.querySelector("canvas"), { tpl } = b.dataset;
-  drawScene(c.getContext("2d"), makeScene({ tpl, start: 0, end: 4, y: 0.5, ...TEMPLATES[tpl].thumb }), t, c.width, c.height);
+  const ctx = c.getContext("2d"), g = makeScene({ tpl, start: 0, end: 4, y: 0.5, ...TEMPLATES[tpl].thumb });
+  ctx.drawImage(nightView(c.width, c.height), 0, 0); // the same picture behind every look, here and in the After Effects panel
+  ctx.fillStyle = g.bg;
+  ctx.globalAlpha = isLight(g.bg) ? 0.72 : 0.4;
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.globalAlpha = 1;
+  drawScene(ctx, g, t, c.width, c.height, null, true);
 }
 /** Under the mouse it moves, as it will in the video. */
-function playTemplate(b) {
+function playTemplate(b, draw = drawTemplate) {
   const from = performance.now();
   const step = () => {
     const t = (performance.now() - from) / 1000, on = b.matches(":hover") && t < 3.6;
-    drawTemplate(b, on ? t : undefined);
+    draw(b, on ? t : undefined);
     if (on) requestAnimationFrame(step);
   };
   step();
@@ -1421,6 +1479,7 @@ function readScript() {
   $("scriptTip").textContent = {
     caption: "Send it to Claude with a picture of the captions you like.",
     scene: "Send it to Claude with a picture of the graphic you like.",
+    text: "Send it to Claude with a few screenshots of the text animation in order, or say in a line how it moves.",
     transition: "Send it to Claude with 3 or 4 screenshots of the transition in order, or say in a line how it moves.",
   }[script.kind];
   $("problems").replaceChildren(...problems.slice(0, 6).map((p) => el("li", "", p)));
@@ -1525,6 +1584,9 @@ function playScript() {
       const q = t % 2.2, back = Math.floor(t / 2.2) % 2, p = (q - 0.8) / 0.55;
       g.drawImage(p < 0 === !back ? a : b, 0, 0);
       if (p >= 0 && p < 1) drawTransition(g, "", back ? b : a, p, W, H, "#ffffff", r);
+    } else if (r.kind === "text") {
+      g.drawImage(a, 0, 0);
+      drawMove(g, r, { text: "Your\ntext", x: 0.5, y: 0.5, size: W * 0.22 }, t % 2.8, W, H, 2.8);
     } else {
       g.drawImage(a, 0, 0);
       const chunks = chunkWords(say, Math.round(r.maxWords)), at = captionAt(chunks, t % 2.6);
@@ -1547,9 +1609,10 @@ $("scriptSave").onclick = () => {
   const { id, kept } = saveRecipe(recipe, old || undefined);
   renderLooks();
   $("scriptDialog").close();
-  openTab({ caption: "captions", scene: "motion", transition: "pauses" }[recipe.kind]);
+  openTab({ caption: "captions", scene: "motion", transition: "pauses", text: "text" }[recipe.kind]);
   if (recipe.kind === "caption") useStyle(id);
   else if (recipe.kind === "scene" && !old) addScene(id);
+  else if (recipe.kind === "text" && !old) addTitle(id);
   else if (recipe.kind === "transition" && !old && P.clips.length > 1 && !busy) setAllTransitions(() => id);
   else refresh();
   if (!kept) say("It works now, but this browser doesn't let the page save it. Keep the code to paste it again.", { bad: true });
@@ -1614,6 +1677,15 @@ function renderLooks() {
   $("styles").replaceChildren();
   $("transitions").replaceChildren();
   $("templates").replaceChildren();
+  $("moves").replaceChildren(...offered(MOVES).filter(([k]) => !gone.has(k)).map(([k, m]) => {
+    const b = el("button"), c = el("canvas");
+    c.width = c.height = 260;
+    b.dataset.move = k;
+    b.append(c, el("span", "", m.label));
+    b.onclick = () => addTitle(k);
+    b.onpointerenter = (e) => { if (e.pointerType === "mouse") playTemplate(b, drawMoveCard); };
+    return b;
+  }));
   for (const [name, st] of offered(STYLES)) {
     if (gone.has(name)) continue;
     const b = el("button", name), label = el("span", "", st.upper || st.keyUpper ? st.label.toUpperCase() : st.label);
@@ -1651,7 +1723,7 @@ function renderLooks() {
     $("templates").append(b);
   }
   const added = [...mine.values(), ...shared.values()].flatMap(recipeFonts);
-  loadFonts("Aa₹", ["inter", ...added]).then(() => [...$("templates").children].forEach((b) => drawTemplate(b)));
+  loadFonts("Aa₹", ["inter", ...added]).then(() => { [...$("templates").children].forEach((b) => drawTemplate(b)); [...$("moves").children].forEach((b) => drawMoveCard(b)); });
 }
 renderLooks();
 loadLibrary().then(() => {

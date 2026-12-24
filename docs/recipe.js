@@ -1,10 +1,11 @@
 // Looks that a person adds by pasting code: caption styles, motion scenes and transitions.
 // The code is a list of settings (JSON). It is read and checked here and never run as a program.
-import { STYLES } from "./core.js?v=15";
-import { FONTS } from "./draw.js?v=15";
-import { ICONS } from "./icons.js?v=15";
-import { TRANSITIONS } from "./transitions.js?v=15";
-import { TEMPLATES, BACKS } from "./scenes.js?v=15";
+import { STYLES } from "./core.js?v=16";
+import { FONTS } from "./draw.js?v=16";
+import { ICONS } from "./icons.js?v=16";
+import { TRANSITIONS } from "./transitions.js?v=16";
+import { TEMPLATES, BACKS } from "./scenes.js?v=16";
+import { MOVES } from "./moves.js?v=16";
 
 // ---------- what may be in a recipe ----------
 // Each rule takes (value, path, problems) and gives back a safe value. A wrong value is reported and left out.
@@ -91,6 +92,11 @@ const RULES = {
     flash: object({ color: color("#ffffff"), at: num(0, 1, 0.4), strength: num(0, 1, 0.8), width: num(0.05, 1, 0.4) }),
     split: num(0, 1, 0), shake: num(0, 1, 0), slices: num(0, 1, 0), smear: num(0, 1, 0), smearWay: pick(["sideways", "upright"], "sideways"),
   }),
+  text: object({
+    kind: text(20), name: text(24, "My text"), by: pick(["letters", "words", "lines", "all"], "words"), ease: pick(["out", "back", "bounce", "step"], "out"),
+    dur: num(0.03, 4, 0.6), each: num(0, 1, 0.08), loop: yes(false),
+    from: object({ x: num(-6, 6), y: num(-6, 6), scale: num(0, 600), rotate: num(-720, 720), opacity: num(0, 100), blur: num(0, 2), tracking: num(-200, 2000) }, {}),
+  }),
   scene: object({
     kind: text(20), name: text(24, "My scene"), bg: color("#0b0d12"), bg2: color(), color: color("#5b8cff"), back: pick(Object.keys(BACKS), "plain"), captions: yes(false),
     items: list(object({
@@ -103,7 +109,7 @@ const RULES = {
     }), 1, 40, []),
   }),
 };
-export const KINDS = { caption: "Caption", scene: "Motion", transition: "Transition" };
+export const KINDS = { caption: "Caption", scene: "Motion", transition: "Transition", text: "Text" };
 
 /** The JSON inside an answer: a code block, or else the first { ... } in it. */
 function findJson(answer) {
@@ -128,6 +134,7 @@ export function readRecipe(answer, kind) {
   const is = Object.hasOwn(KINDS, raw.kind) ? raw.kind : kind, problems = [];
   const recipe = { ...RULES[is](raw, "", problems), kind: is };
   if (is === "scene" && !recipe.items.length) return { recipe: null, problems: [...problems, "items: a scene needs at least one item"] };
+  if (is === "text" && !Object.keys(recipe.from).length) return { recipe: null, problems: [...problems, "from: say how the text differs at the start, for example { \"y\": 0.8, \"opacity\": 0 }"] };
   if (is === "transition") {
     // it has to begin on the old picture and end on the new one, or the video jumps
     const rest = { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 };
@@ -144,6 +151,7 @@ export const mine = new Map(); // id -> recipe
 /** Make a recipe usable everywhere a built-in look is. */
 export function register(id, r, group = "Mine") {
   if (r.kind === "transition") TRANSITIONS[id] = r.name;
+  else if (r.kind === "text") MOVES[id] = { label: r.name, by: r.by, ease: r.ease, dur: r.dur, each: r.each, from: r.from, ...(r.loop && { loop: true }) };
   else if (r.kind === "scene") {
     const fields = [...(r.items.some((o) => o.type === "text") ? ["texts"] : []), ...(r.items.some((o) => o.type === "image") ? ["image"] : [])];
     TEMPLATES[id] = {
@@ -161,7 +169,7 @@ export function styleOf(r) {
     start.highlight = key.color || key.gradient?.[0] || active.color || start.color;
     return { label: r.name, layout: "custom", maxWords: Math.round(r.maxWords), zoom: r.zoom, whoosh: false, y: r.y, recipe: r, ...start, start };
 }
-export const recipeFonts = (r) => (!r ? [] : r.kind === "scene" ? r.items.map((o) => o.font) : [r.text, r.key, r.active, ...(r.words || [])].map((o) => o?.font)).filter(Boolean);
+export const recipeFonts = (r) => (!r || r.kind === "text" ? [] : r.kind === "scene" ? r.items.map((o) => o.font) : [r.text, r.key, r.active, ...(r.words || [])].map((o) => o?.font)).filter(Boolean);
 
 function keep() {
   try { localStorage.setItem(SHELF, JSON.stringify([...mine])); return true; } catch { return false; } // private window or full
@@ -229,6 +237,18 @@ The old picture begins at x 0, y 0, scale 1. The new picture ends there. Leave o
 
 Example:
 {"kind":"transition","name":"Spin push","ease":"inout","old":{"scale":[1,1.8],"rotate":[0,25],"opacity":[1,1,0]},"new":{"scale":[0.6,1],"rotate":[-25,0],"opacity":[0,1,1]},"smear":0.4,"flash":{"color":"#ffffff","at":0.5,"strength":0.3}}`,
+  text: `{
+  "kind": "text", "name": short name,
+  "by": "letters" | "words" | "lines" | "all" (what moves as one piece), "dur": 0.03-4 seconds that each piece takes, "each": 0-1 seconds between one piece and the next,
+  "ease": "out" (soft landing) | "back" (goes a little too far and comes back) | "bounce" | "step" (appears at once, as on a typewriter),
+  "loop": true only for a movement that never ends, such as a wave: each piece then swings to both sides of its place, and "dur" is one swing,
+  "from": how a piece differs from its place at the start; leave out what does not change:
+    {"x", "y": -6 to 6 letter heights (y below 0 is above), "scale": 0-600 percent, "rotate": -720 to 720 degrees, "opacity": 0-100 percent, "blur": 0-2 letter heights, "tracking": -200 to 2000 (space between letters, in thousandths of the letter height)}
+}
+The font and colour are chosen in the editor, not here.
+
+Example:
+{"kind":"text","name":"Tumble","by":"letters","ease":"back","dur":0.6,"each":0.05,"from":{"y":-1.2,"rotate":-60,"opacity":0}}`,
   scene: `{
   "kind": "scene", "name": short name,
   "bg": "#rrggbb", "bg2": "#rrggbb" (optional, the background fades to it), "color": "#rrggbb" the main colour, "back": "glow" | "grid" | "dots" | "plain",
@@ -253,7 +273,7 @@ ICONS: ${Object.keys(ICONS).join(", ")}.
 Example:
 {"kind":"scene","name":"Goal card","bg":"#0b1020","color":"#7aa8ff","back":"glow","items":[{"type":"box","x":0,"y":0,"w":0.8,"h":0.5,"color":"panel","border":"main","radius":0.12,"shadow":0.5,"enter":"rise"},{"type":"icon","icon":"target","x":0,"y":-0.12,"size":0.14,"color":"main","enter":"pop","at":0.2},{"type":"text","text":"New goal","x":0,"y":0.08,"w":0.7,"size":0.11,"color":"ink","enter":"rise","at":0.35}]}`,
 };
-const WHAT = { caption: "caption style", scene: "animated scene (motion graphic)", transition: "transition between two shots" };
+const WHAT = { caption: "caption style", scene: "animated scene (motion graphic)", transition: "transition between two shots", text: "text animation" };
 export const promptFor = (kind) => `I use a video editor that reads JSON recipes. Look closely at the picture(s) I send with this message and write a recipe for a ${WHAT[kind]} that looks as close to them as possible.${kind === "transition" ? " If there are several pictures, they are moments of one transition in order. If I describe the movement in words, follow that." : ""}
 
 Look at: ${{ caption: "letter shapes, sizes compared with each other, colours, how the words are arranged, outline, shadow, glow, boxes and marks", scene: "background, colours, the shapes and where they are, text sizes, cards, icons, and what would move", transition: "which way things move, zoom, turn, blur, shapes that uncover the picture, coloured sheets and flashes" }[kind]}. Use only the settings below; anything else is ignored. If the picture shows something they can't do, choose the nearest thing. Take the look, not somebody's logo or name.

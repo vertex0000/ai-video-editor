@@ -1,6 +1,8 @@
-// Text animations for text that is already in After Effects. Each one is only numbers: how a letter, word or line differs from
-// its place at the start. after-effects/host.jsx makes a text animator of them, and drawMove() shows the same thing here.
+// Text animations, for titles in the editor and for text layers in After Effects. Each one is only numbers: how a letter, word or line differs from
+// its place at the start. after-effects/host.jsx makes a text animator of them, and drawMove() draws the same thing.
 // x, y and blur are parts of the font size; tracking is in thousandths of it. each: seconds between one letter (or word) and the next.
+import { graphemes } from "./core.js?v=16";
+
 export const MOVES = {
   rise: { label: "Rise", by: "words", ease: "out", dur: 0.6, each: 0.09, from: { y: 0.8, opacity: 0 } },
   letters: { label: "Letter by letter", by: "letters", ease: "out", dur: 0.45, each: 0.035, from: { y: 0.5, opacity: 0 } },
@@ -33,39 +35,40 @@ export function amount(m, i, n, t, end) {
   return a;
 }
 
-/** The preview: lines of text in the middle of the picture. */
-export function drawMove(ctx, m, text, t, W, H, end) {
-  const size = W * 0.25, lines = text.split("\n").map((l) => l.split(" ")), f = m.from;
+/** Draws animated text. o: { text, x, y (middle, 0 to 1), size (of the letters, in pixels), font (CSS name), weight, italic, color, shadow }. t and end count from its start. */
+export function drawMove(ctx, m, o, t, W, H, end) {
+  const { size } = o, lines = o.text.split("\n").map((l) => l.split(/\s+/).filter(Boolean)), f = m.from;
   ctx.save();
-  ctx.font = `700 ${size}px "Inter Tight", sans-serif`;
-  ctx.fillStyle = "#ffffff";
+  ctx.font = `${o.italic ? "italic " : ""}${o.weight || 700} ${size}px ${o.font || '"Inter Tight"'}, Poppins, sans-serif`;
+  ctx.fillStyle = o.color || "#ffffff";
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
-  const count = m.by === "all" ? 1 : m.by === "lines" ? lines.length : m.by === "words" ? lines.flat().length : lines.flat().join("").length;
+  if (o.shadow) { ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = size * 0.18; ctx.shadowOffsetY = size * 0.03; }
+  const count = m.by === "all" ? 1 : m.by === "lines" ? lines.length : m.by === "words" ? lines.flat().length : lines.flat().reduce((n, w) => n + graphemes(w).length, 0);
   let word = 0, letter = 0;
   lines.forEach((words, l) => {
-    const line = words.join(" "), y = H * 0.5 + (l - (lines.length - 1) / 2) * size * 1.05 + size * 0.35;
-    let x = W / 2 - ctx.measureText(line).width / 2;
-    const mid = line.length / 2;
-    let nth = 0;
+    const line = words.join(" "), y = H * o.y + (l - (lines.length - 1) / 2) * size * 1.05 + size * 0.35, mid = graphemes(line).length / 2;
+    let x = W * o.x - ctx.measureText(line).width / 2, nth = 0;
     for (const w of words) {
       const wide = ctx.measureText(w).width, wx = x + wide / 2;
-      for (const c of w) {
-        const cw = ctx.measureText(c).width, i = { all: 0, lines: l, words: word, letters: letter }[m.by], a = amount(m, i, count, t, end);
-        const cx = { all: W / 2, lines: W / 2, words: wx, letters: x + cw / 2 }[m.by], cy = m.by === "all" ? H / 2 : y - size * 0.35, k = f.scale === undefined ? 1 : Math.max(0, 1 + (f.scale / 100 - 1) * a);
+      let before = "";
+      for (const c of graphemes(w)) {
+        const from = ctx.measureText(before).width, cw = ctx.measureText(before + c).width - from, cxx = x + from + cw / 2; // with the kerning of the whole word
+        const a = amount(m, { all: 0, lines: l, words: word, letters: letter }[m.by], count, t, end);
+        const cx = { all: W * o.x, lines: W * o.x, words: wx, letters: cxx }[m.by], cy = m.by === "all" ? H * o.y : y - size * 0.35, k = f.scale === undefined ? 1 : Math.max(0, 1 + (f.scale / 100 - 1) * a);
         ctx.save();
-        ctx.globalAlpha = f.opacity === undefined ? 1 : clamp(1 - a);
+        ctx.globalAlpha *= f.opacity === undefined ? 1 : clamp(1 + (f.opacity / 100 - 1) * a);
         if (f.blur && a > 0.01) ctx.filter = `blur(${f.blur * size * a * 0.4}px)`;
         ctx.translate(cx + (f.x || 0) * size * a, cy + (f.y || 0) * size * a);
         ctx.rotate(((f.rotate || 0) * a * Math.PI) / 180);
         ctx.scale(k, k);
-        ctx.fillText(c, x + cw / 2 - cx + ((f.tracking || 0) / 1000) * size * a * (nth + 0.5 - mid), y - cy);
+        if (ctx.globalAlpha > 0.003 && k > 0.003) ctx.fillText(c, cxx - cx + ((f.tracking || 0) / 1000) * size * a * (nth + 0.5 - mid), y - cy);
         ctx.restore();
-        x += cw;
+        before += c;
         letter++;
         nth++;
       }
-      x += ctx.measureText(" ").width;
+      x += wide + ctx.measureText(" ").width;
       nth++;
       word++;
     }

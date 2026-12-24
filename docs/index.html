@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body data-tab="library">
 
@@ -18,6 +18,7 @@
   <symbol id="i-word" viewBox="0 0 24 24"><path d="M3 9V5h18v4M12 5v5M12 21v-2"/><circle cx="12" cy="12.5" r="2.5"/><path d="M6 21c0-3.300 2.700-5 6-5s6 1.700 6 5"/></symbol>
   <symbol id="i-auto" viewBox="0 0 24 24"><path d="M4 20 15 9M13 7l4 4M18 3v4M16 5h4M6 4v3M4.500 5.500h3M19 14v4M17 16h4"/></symbol>
   <symbol id="i-motion" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="2.500"/><path d="M19 7v10M22 9v6M7 15v-3M10 15V9M13 15v-5"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 8V5h14v3M12 5v14M9 19h6"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4.500 4L8 16M16 8l4.500 4-4.500 4M13.500 5l-3 14"/></symbol>
   <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="6.500" r="2.500"/><circle cx="6" cy="17.500" r="2.500"/><path d="M8.200 8 20 17M8.200 16 20 7"/></symbol>
@@ -45,6 +46,7 @@
   <button data-tab="auto" data-name="Claude"><svg><use href="#i-claude"/></svg><span>Claude</span></button>
   <button data-tab="captions" data-name="Captions"><svg><use href="#i-captions"/></svg><span>Captions</span></button>
   <button data-tab="motion" data-name="Motion"><svg><use href="#i-motion"/></svg><span>Motion</span></button>
+  <button data-tab="text" data-name="Text"><svg><use href="#i-text"/></svg><span>Text</span></button>
   <button data-tab="word" data-name="Graphics"><svg><use href="#i-word"/></svg><span>Graphics</span></button>
   <button data-tab="sounds" data-name="Sounds"><svg><use href="#i-note"/></svg><span>Sounds</span></button>
   <button data-tab="pauses" data-name="Cuts"><svg><use href="#i-cut"/></svg><span>Cuts</span></button>
@@ -153,6 +155,12 @@
     <div class="chips" id="groups"></div>
     <div class="templates" id="templates"></div>
     <p class="hint">Tap one to add it at the playhead. Then change its text and colours.</p>
+  </section>
+  <section data-panel="text">
+    <h2>Text animations</h2>
+    <button class="make" data-script="text"><svg><use href="#i-code"/></svg><span>Make an animation with Claude</span></button>
+    <div class="templates" id="moves"></div>
+    <p class="hint">Tap one to add text at the playhead. The same animations are in the After Effects plugin.</p>
   </section>
   <section data-panel="word">
     <h2>Icons</h2>
@@ -338,6 +346,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=15"></script>
+<script type="module" src="app.js?v=16"></script>
 </body>
 </html>

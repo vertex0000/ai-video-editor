@@ -1,17 +1,17 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=15";
-import { drawCaption, isLight, loadFonts } from "../draw.js?v=15";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=15";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=15";
-import { recipeFonts, mine } from "../recipe.js?v=15";
-import { offered, loadLibrary, shared } from "../library.js?v=15";
-import { ICONS } from "../icons.js?v=15";
-import { transcribe } from "../media.js?v=15";
-import { place } from "../place.js?v=15";
-import { MOVES, drawMove } from "./moves.js?v=15";
-import { findBeats } from "./beats.js?v=15";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=15";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=16";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=16";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=16";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=16";
+import { recipeFonts, mine } from "../recipe.js?v=16";
+import { offered, loadLibrary, shared } from "../library.js?v=16";
+import { ICONS } from "../icons.js?v=16";
+import { transcribe } from "../media.js?v=16";
+import { place } from "../place.js?v=16";
+import { MOVES, drawMove } from "../moves.js?v=16";
+import { findBeats } from "./beats.js?v=16";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=16";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -91,7 +91,7 @@ const TYPES = {
   },
   text: {
     label: "Text", looks: MOVES, name: (id) => MOVES[id].label, words: () => "text animation title", length: 2.8, rest: 0.42,
-    draw(ctx, id, t) { ctx.drawImage(moon, 0, 0); drawMove(ctx, MOVES[id], "Your\ntext", t, PW, PH, 2.8); },
+    draw(ctx, id, t) { ctx.drawImage(moon, 0, 0); drawMove(ctx, MOVES[id], { text: "Your\ntext", x: 0.5, y: 0.5, size: PW * 0.25 }, t, PW, PH, 2.8); },
     sheet: textSheet,
   },
   transition: {
