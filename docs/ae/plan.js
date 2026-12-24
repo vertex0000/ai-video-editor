@@ -1,11 +1,11 @@
 // Makes the plans that After Effects builds: a motion scene, a set of captions, or a transition between two layers.
-import { STYLES, chunkWords, captionAt } from "../core.js?v=14";
-import { drawCaption } from "../draw.js?v=14";
-import { TEMPLATES, colours, drawScene } from "../scenes.js?v=14";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=14";
-import { mine } from "../recipe.js?v=14";
-import { shared } from "../library.js?v=14";
-import { Recorder, record, colour, thin, r2, r4, parts, apply } from "./record.js?v=14";
+import { STYLES, chunkWords, captionAt } from "../core.js?v=16";
+import { drawCaption } from "../draw.js?v=16";
+import { TEMPLATES, colours, drawScene } from "../scenes.js?v=16";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=16";
+import { mine } from "../recipe.js?v=16";
+import { shared } from "../library.js?v=16";
+import { Recorder, record, colour, thin, r2, r4, parts, apply } from "./record.js?v=16";
 
 const rgb = (css) => colour(css).slice(0, 3).map(r4);
 const still = (v) => [[0, v]];
@@ -22,10 +22,12 @@ function backdrop(g, W, H, end) {
   if (g.back === "glow") {
     const big = Math.max(W, H), k = th.light ? 0.5 : 1, R = big * (th.light ? 0.45 : 0.34), r = R * 0.42, c = 0.5523 * r;
     const ring = [[0, -r, -c, -r, c, -r], [r, 0, r, -c, r, c], [0, r, c, r, -c, r], [-r, 0, -r, c, -r, -c]].map((p) => p.map(r2));
+    // After Effects may stop a blur at the edge of its shape, which makes it square. Two specks far outside make that edge wide enough.
+    const far = r + R * 0.85, room = [-far, far].map((v) => ({ closed: true, keys: still([[v, v], [v + 1, v], [v + 1, v + 1], [v, v + 1]].map(([x, y]) => [x, y, x, y, x, y].map(r2))) }));
     [[0.12, 0.06, th.glow[0], 0.6], [0.95, 0.5, th.glow[0], 0.5], [0.35, 0.68, th.glow[1], 0.4]].forEach(([x, y, css, a], i) => {
       const spots = [];
       for (let t = 0; t <= end + 0.01; t += 0.25) spots.push([r4(t), [r2(W * (x + 0.08 * Math.sin(t * 0.7 + i * 2))), r2(H * 1.5 * (y + 0.05 * Math.cos(t * 0.6 + i)))]]);
-      out.push({ ...block(`Glow ${i + 1}`, css, 1, 1, 0, 0, end), paths: [{ closed: true, keys: still(ring) }], position: thin(spots, 1.5), opacity: still(r2(a * k * 85)), blur: r2(R * 0.55) });
+      out.push({ ...block(`Glow ${i + 1}`, css, 1, 1, 0, 0, end), paths: [{ closed: true, keys: still(ring) }, ...room], position: thin(spots, 1.5), opacity: still(r2(a * k * 85)), blur: r2(R * 0.55) });
     });
   } else if (g.back === "grid" || g.back === "dots") {
     const nx = Math.ceil(W / step) + 1, ny = Math.ceil(H / step) + 2, x0 = (W % step) / 2, move = (x, y) => [[0, [r2(x), r2(y)]], [r4(end), [r2(x), r2(y + end * step * 0.25)]]];

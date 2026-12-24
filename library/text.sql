@@ -1,0 +1,3 @@
+-- Lets the template library hold text animations too. For the Supabase SQL Editor, once, after templates.sql. Safe to run again.
+alter table public.templates drop constraint if exists templates_kind_check;
+alter table public.templates add constraint templates_kind_check check (kind in ('caption', 'scene', 'transition', 'text'));

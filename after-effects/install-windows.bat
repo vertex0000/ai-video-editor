@@ -18,9 +18,19 @@ for %%v in (11 12 13 14 15) do reg add "HKCU\Software\Adobe\CSXS.%%v" /v PlayerD
 reg query "HKCU\Software\Adobe\CSXS.15" /v PlayerDebugMode >nul
 if errorlevel 1 goto failed
 
+echo Installing the fonts of the looks, for you only...
+set "FONTS=%LOCALAPPDATA%\Microsoft\Windows\Fonts"
+if not exist "%FONTS%" mkdir "%FONTS%"
+cd /d "%~dp0fonts"
+for %%f in (*.ttf) do if not exist "%FONTS%\%%f" copy /y "%%f" "%FONTS%\" >nul
+for %%f in (*.ttf) do reg add "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts" /v "%%~nf (TrueType)" /t REG_SZ /d "%FONTS%\%%f" /f >nul
+rem Tells Windows about them now, so that nobody has to sign out first
+powershell -NoProfile -Command "$g = Add-Type -Name Gdi -Namespace Fonts -PassThru -MemberDefinition '[DllImport(\"gdi32.dll\", CharSet = CharSet.Unicode)] public static extern int AddFontResourceW(string path);'; Get-ChildItem *.ttf | ForEach-Object { [void]$g::AddFontResourceW((Join-Path $env:FONTS $_.Name)) }" >nul 2>nul
+
 echo.
 echo Done. Close After Effects if it is open, start it again, then choose:
 echo Window ^> Extensions ^> AI Video Editor
+echo If the fonts still look wrong, restart the computer once.
 echo.
 pause
 exit /b 0

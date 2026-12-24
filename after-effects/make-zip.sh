@@ -15,7 +15,7 @@ trap 'rm -r "$work"' EXIT
 mkdir -p "$work/raw/web" "$work/ai-video-editor-ae/panel"
 cp -r after-effects/CSXS after-effects/index.html after-effects/shell.js after-effects/host.jsx "$work/raw/"
 cp -r docs/ae docs/*.js "$work/raw/web/"
-cp after-effects/install-windows.bat after-effects/README.md "$work/ai-video-editor-ae/"
+cp -r after-effects/install-windows.bat after-effects/README.md after-effects/fonts "$work/ai-video-editor-ae/"
 cd "$work"
 key=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 $ZXPSIGN -selfSignedCert IN MH Vertex AIVideoEditor "$key" cert.p12 -validityDays 9125
