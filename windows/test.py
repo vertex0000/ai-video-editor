@@ -27,9 +27,9 @@ def start() -> subprocess.Popen:
 
 # first the real installer of Claude Code, as on a computer that doesn't have it
 real = "from ai_video_editor import brain; brain.signed_in = lambda: True; assert not brain.find_claude(); brain.connect(print); print(brain.find_claude())"
-print(subprocess.run([APP / "python.exe", "-c", real], cwd=APP, check=True, capture_output=True, text=True).stdout)
+subprocess.run([APP / "python.exe", "-c", real], cwd=APP, check=True)
 claude = Path.home() / ".local/bin/claude.exe"
-print(subprocess.run([claude, "--version"], check=True, capture_output=True, text=True).stdout)
+subprocess.run([claude, "--version"], check=True)
 
 fake = OUT / "claude"
 fake.mkdir(exist_ok=True)
