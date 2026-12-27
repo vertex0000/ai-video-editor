@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="panels.css?v=21">
 </head>
 <body data-tab="library">
 
@@ -38,12 +39,14 @@
   <symbol id="i-claude" viewBox="0 0 24 24"><path d="M4.500 6.500a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H11l-4.500 4v-4.200a3 3 0 0 1-2-2.800z"/><path d="M12 7v6M9.400 8.500l5.200 3M14.600 8.500l-5.200 3"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-presets" viewBox="0 0 24 24"><path d="M4 6h6l2 2.500h8V19H4zM12 11v5M9.500 13.500h5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
 </svg>
 
 <nav class="rail" id="rail" aria-label="Tools">
   <button data-tab="library" data-name="Project"><svg><use href="#i-library"/></svg><span>Project</span></button>
   <button data-tab="auto" data-name="Claude"><svg><use href="#i-claude"/></svg><span>Claude</span></button>
+  <button data-tab="presets" data-name="Effects &amp; Presets" class="desk"><svg><use href="#i-presets"/></svg><span>Effects &amp; Presets</span></button>
   <button data-tab="captions" data-name="Captions"><svg><use href="#i-captions"/></svg><span>Captions</span></button>
   <button data-tab="motion" data-name="Motion"><svg><use href="#i-motion"/></svg><span>Motion</span></button>
   <button data-tab="text" data-name="Text"><svg><use href="#i-text"/></svg><span>Text</span></button>
@@ -55,6 +58,7 @@
 
 <header class="top">
   <h1>AI Video Editor</h1>
+  <button id="windowBtn" aria-haspopup="menu" aria-expanded="false">Window</button>
   <p class="facts" id="facts" hidden></p>
   <label class="shape"><span class="sr">Video shape</span>
     <select id="aspect">
@@ -76,9 +80,18 @@
         <input type="file" id="file" accept="video/*" multiple class="sr">
       </label>
     </div>
+    <div class="media-info" id="mediaInfo" hidden></div>
+    <input type="search" class="find" id="mediaFind" placeholder="Search" aria-label="Search the project">
+    <div class="media-cols" aria-hidden="true"><span>Name</span><span>Type</span><span>Size</span><span>Length</span></div>
     <div class="media" id="media"></div>
     <p class="hint" id="libraryHint"></p>
     <a class="promo" id="promo" href="https://github.com/vertex0000/ai-video-editor#1-set-it-up-once" target="_blank" rel="noopener">Let Claude edit for you<small>Runs on your computer with your Claude plan</small></a>
+  </section>
+
+  <section data-panel="presets">
+    <h2>Effects &amp; Presets</h2>
+    <input type="search" class="find" id="presetFind" placeholder="Search" aria-label="Search effects and presets">
+    <div id="presetList"></div>
   </section>
 
   <section data-panel="auto">
@@ -105,7 +118,7 @@
   <section data-panel="captions">
     <h2>Captions</h2>
     <div id="captionTop"><button class="btn primary block" id="captionBtn" data-task>Make captions</button></div>
-    <div class="styles" id="styles"></div>
+    <div class="styles" id="styles" data-folder="Captions"></div>
     <button class="make" data-script="caption"><svg><use href="#i-code"/></svg><span>Make a style from a picture</span></button>
     <div class="f">Key word colour
       <div class="swatches" id="swatches"><input type="color" id="highlight" title="Any colour" aria-label="Key word colour: any colour"></div>
@@ -160,18 +173,18 @@
     <h2>Motion scenes</h2>
     <button class="make" data-script="scene"><svg><use href="#i-code"/></svg><span>Make a template from a picture</span></button>
     <div class="chips" id="groups"></div>
-    <div class="templates" id="templates"></div>
+    <div class="templates" id="templates" data-folder="Motion"></div>
     <p class="hint">Tap one to add it at the playhead. Then change its text and colours.</p>
   </section>
   <section data-panel="text">
     <h2>Text animations</h2>
     <button class="make" data-script="text"><svg><use href="#i-code"/></svg><span>Make an animation with AI</span></button>
-    <div class="templates" id="moves"></div>
+    <div class="templates" id="moves" data-folder="Text Animation"></div>
     <p class="hint">Tap one to add text at the playhead. The same animations are in the After Effects plugin.</p>
   </section>
   <section data-panel="word">
     <h2>Icons</h2>
-    <div class="cards" id="cards"></div>
+    <div class="cards" id="cards" data-folder="Icons"></div>
     <p class="hint">Tap one to add it at the playhead. You can change it to any other icon after that.</p>
     <h3>Big word behind you</h3>
     <button class="btn primary block" id="wordFillBtn" data-task>Pick words from my speech</button>
@@ -183,7 +196,7 @@
   <section data-panel="sounds">
     <h2>Sounds</h2>
     <p class="hint">Tap a name to hear it. Tap + to add it at the playhead.</p>
-    <div id="sounds"></div>
+    <div id="sounds" data-folder="Sounds"></div>
     <label class="btn block">Add your own sound
       <input type="file" id="soundFile" accept="audio/*,.mp3,.wav,.m4a" class="sr">
     </label>
@@ -192,7 +205,7 @@
   <section data-panel="pauses">
     <h2>Transitions</h2>
     <p class="hint">Pick one for every cut. To change just one cut, tap the clip after it.</p>
-    <div class="transitions" id="transitions"></div>
+    <div class="transitions" id="transitions" data-folder="Transitions"></div>
     <button class="btn block" id="mixBtn" data-task>Mix them</button>
     <button class="make" data-script="transition"><svg><use href="#i-code"/></svg><span>Make a transition from pictures</span></button>
     <label class="f">Length <input type="range" id="trLen" min="0.15" max="1" step="0.05"></label>
@@ -217,6 +230,12 @@
   <canvas id="view" width="16" height="9" hidden></canvas>
   <div id="picked" hidden></div>
   <div id="middle" hidden></div>
+  <label class="start" for="file"><svg><use href="#i-plus"/></svg>Add a video</label>
+  <div class="comp">
+    <select id="compZoom" aria-label="Zoom"><option value="0" id="compFit">Fit</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option><option value="2">200%</option></select>
+    <span id="compSize"></span>
+    <span id="compTime"></span>
+  </div>
 </main>
 
 <aside class="side" id="side">
@@ -245,6 +264,7 @@
   <h2 class="tab">Timeline</h2>
   <div class="tools">
     <span class="time"><b id="now">0:00.0</b> / <span id="total">0:00.0</span></span>
+    <input type="search" class="find" id="layerFind" placeholder="Search" aria-label="Search the timeline">
     <span class="group">
       <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
       <button id="redoBtn" title="Redo (Ctrl+Y)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
@@ -265,7 +285,7 @@
   </div>
   <div class="tracks">
     <div class="heads">
-      <div></div>
+      <div><span class="cols">Layer Name</span></div>
       <div class="c"><button id="showCaptions" aria-label="Show captions"><svg><use href="#i-eye"/></svg></button><i></i><span>Captions</span></div>
       <div class="g"><button id="showGraphics" aria-label="Show graphics"><svg><use href="#i-eye"/></svg></button><i></i><span>Graphics</span></div>
       <div class="s"><button id="showSounds" aria-label="Play sounds"><svg><use href="#i-sound"/></svg></button><i></i><span>Sounds</span></div>
@@ -353,6 +373,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=19"></script>
+<script type="module" src="app.js?v=21"></script>
 </body>
 </html>

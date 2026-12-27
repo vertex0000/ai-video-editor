@@ -27,6 +27,8 @@ const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=19";
 import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=19";
 import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=19";
+import { startPanels, openPanel } from "./panels.js?v=21";
+import { startLook, showFolder } from "./aelook.js?v=21";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -1171,7 +1173,7 @@ function drawTemplate(b, t = 2.8) {
 function playTemplate(b, draw = drawTemplate) {
   const from = performance.now();
   const step = () => {
-    const t = (performance.now() - from) / 1000, on = b.matches(":hover") && t < 3.6;
+    const t = (performance.now() - from) / 1000, on = b.matches(":hover, .play") && t < 3.6;
     draw(b, on ? t : undefined);
     if (on) requestAnimationFrame(step);
   };
@@ -1397,7 +1399,8 @@ function renderMedia() {
   $("media").replaceChildren(...[...media.values()].map((m) => {
     const b = el("button"), thumb = el("span", "thumb");
     if (m.poster) thumb.append(m.poster);
-    b.append(thumb, el("span", "name", m.name), el("small", "", clock(m.duration)));
+    b.append(thumb, el("span", "name", m.name), el("span", "type", "Video"), el("span", "size", `${(m.file.size / 1e6).toFixed(1)} MB`), el("small", "", clock(m.duration)));
+    b.dataset.shape = `${m.video.videoWidth} x ${m.video.videoHeight}`;
     b.title = "Add to the end of the timeline";
     b.onclick = () => { if (!busy) change(() => setClips([...P.clips, { id: uid(), mediaId: m.id, s: 0, e: m.duration }])); };
     return b;
@@ -1677,6 +1680,7 @@ const BOUND = [
 function openTab(tab) {
   document.body.dataset.tab = tab;
   for (const b of $("rail").children) b.classList.toggle("on", b.dataset.tab === tab);
+  openPanel(tab, showFolder);
 }
 function renderControls() {
   const none = !P.clips.length;
@@ -1759,6 +1763,7 @@ function renderLooks() {
     const b = el("button"), c = el("canvas");
     c.width = c.height = 260;
     b.dataset.tpl = k;
+    b.dataset.group = tpl.group;
     b.append(c, el("span", "", tpl.label));
     b.onclick = () => addScene(k);
     b.onpointerenter = (e) => { if (e.pointerType === "mouse") playTemplate(b); };
@@ -1920,6 +1925,8 @@ renderMedia();
 openTab("library");
 greet();
 refresh();
+startLook(showPicked);
+startPanels();
 if (isLocal) startLocal().catch((err) => say(err.message, { bad: true }));
 
 $("pluginBtn").onclick = () => { stop(); $("pluginDialog").showModal(); };
