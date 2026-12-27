@@ -34,11 +34,11 @@ function findPanels() {
   PANELS.auto.name = "Claude edit"; // the chat is called Claude too
   PANELS.chat = { name: "Claude", node: $("chat"), side: "left" };
   PANELS.stage = { name: "Composition", node: $("stage"), side: "top" };
-  PANELS.props = { name: "Properties", node: $("props"), side: "right" };
+  PANELS.props = { name: "Effect Controls", node: $("props"), side: "right" };
   PANELS.timeline = { name: "Timeline", node: document.querySelector(".timeline"), side: "bottom" };
   for (const p of Object.values(PANELS)) p.node.classList.add("dock");
 }
-const nameOf = (id) => (id === "props" && $("props").querySelector("h2")?.textContent ? `Properties: ${$("props").querySelector("h2").textContent}` : PANELS[id].name);
+const nameOf = (id) => (id === "props" && $("props").querySelector("h2")?.textContent ? `Effect Controls: ${$("props").querySelector("h2").textContent}` : PANELS[id].name);
 
 // ---------- the workspaces that come with the editor ----------
 const group = (tabs, size, on = tabs[0]) => ({ tabs, on, ...size });

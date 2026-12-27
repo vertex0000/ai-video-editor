@@ -126,7 +126,6 @@ body[data-tab=word] [data-panel=word], body[data-tab=text] [data-panel=text], bo
 .more[open] summary::after { transform: translateY(3px) rotate(225deg); }
 .more[open] { padding-bottom: 8px; }
 .more > .f:first-of-type { margin-top: 2px; }
-#props .more { margin-top: 14px; }
 .gfx.snd .item { background: var(--snd); }
 .gfx .item.scene { background: var(--scene); }
 input[type=file]:not(.sr) { font-size: 13px; }
@@ -402,3 +401,24 @@ dialog video { width: 100%; max-height: 50dvh; border-radius: 4px; background: #
 .photos { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .photos button { width: 60px; height: 60px; padding: 4px; border-radius: 8px; border: 1px solid #ffffff22; background: #ffffff10; cursor: pointer; }
 .photos img { width: 100%; height: 100%; object-fit: contain; }
+
+/* effect controls: everything that is applied to the selected thing */
+.effect { margin: 0 -12px; border-top: 1px solid var(--line); }
+.effect:last-child { border-bottom: 1px solid var(--line); }
+.effect-head { display: flex; align-items: center; min-height: 30px; padding: 0 8px; background: #2a2a2a; }
+.effect-fx { flex: none; width: 26px; height: 26px; padding: 0; border-radius: 3px; font: italic 600 13px/1 Georgia, serif; color: var(--accent); }
+.effect-fx[aria-pressed=false] { color: #777; text-decoration: line-through; }
+.effect-name { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px; text-align: left; font-weight: 600; overflow: hidden; white-space: nowrap; }
+.effect-name::before { content: ""; flex: none; border: solid transparent; border-width: 4px 0 4px 6px; border-left-color: var(--muted); }
+.effect-name[aria-expanded=true]::before { transform: rotate(90deg); }
+.effect.off .effect-name, .effect.off .effect-body { opacity: .5; }
+.effect-reset { flex: none; padding: 4px 6px; color: var(--accent); font-size: 13px; }
+.effect-x { flex: none; width: 24px; height: 26px; padding: 0; color: var(--muted); font-size: 16px; }
+:is(.effect-fx, .effect-reset, .effect-x):hover { background: var(--hover); border-radius: 3px; }
+.effect-body { padding: 4px 12px 12px; }
+.effect-body > .f { margin: 8px 0; }
+.effect-body > .hint { margin: 6px 0; }
+.effect-body > .f:has(> select) { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 10px; }
+.effect-body > .f > select { margin: 0; padding: 5px 8px; }
+#props > :not(.effect):has(+ .effect) { margin-bottom: 14px; }
+@media (max-width: 760px) { .effect-head { min-height: 42px; } .effect-fx, .effect-x { width: 38px; height: 40px; } .effect-reset { padding: 10px 8px; } }

@@ -19,7 +19,7 @@
 .ws .dock.shown { display: block; }
 .ws .dock.shown:is(#chat, .timeline, [data-panel=library]) { display: flex; flex-direction: column; }
 .ws #panel > .dock, .ws #props { background: var(--panel); padding: 12px; overflow-y: auto; }
-.ws #props:empty::before { content: "Select a clip, caption or graphic to change it here."; color: var(--muted); }
+.ws #props:empty::before { content: "Add a video. What is applied to it, or to the thing you select, shows here."; color: var(--muted); }
 .ws .dock > .tab, .ws #panel > .dock > :is(h2, .title):first-child, .ws #props > h2:first-child { display: none; }
 .ws #view { inset: 10px; width: calc(100% - 20px); height: calc(100% - 48px); }
 .ws #middle { top: 0; }

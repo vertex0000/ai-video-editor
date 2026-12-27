@@ -197,7 +197,7 @@ function bake(node) {
   for (let b = 0, i = 0; b < SIZE; b++) for (let g = 0; g < SIZE; g++) for (let r = 0; r < SIZE; r++, i += 4) out.set(f(r / e, g / e, b / e), i);
   return out;
 }
-export const isActive = (g) => !!g && (g.nodes.some((o) => !o.off) || Object.keys(FINISH).some((k) => g[k])) && g.strength !== 0;
+export const isActive = (g) => !!g && !g.off && (g.nodes.some((o) => !o.off) || Object.keys(FINISH).some((k) => g[k])) && g.strength !== 0;
 export const usesPerson = (g) => isActive(g) && g.nodes.some((o) => o.person && !o.off);
 const partial = (o) => o.window || o.person;
 
