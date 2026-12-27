@@ -153,3 +153,6 @@
 /* the composition and Project have their own way to add a video */
 .ws .composer:has(#ask[hidden]) { display: none; }
 @container (max-width: 720px) { .ws .tools .find { width: 130px; } }
+/* colour: its looks are a folder too, and the panel's name is not inside the section */
+.ws #colour > details:has([data-folder]) { display: none; }
+.ws .scopes { top: -12px; }

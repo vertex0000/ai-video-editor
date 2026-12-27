@@ -1,6 +1,6 @@
 // Everything that is painted on top of a video frame: captions, big words, and the person cut-out.
-import { strongest, isStrong, graphemes } from "./core.js?v=19";
-import { ICONS } from "./icons.js?v=19";
+import { strongest, isStrong, graphemes } from "./core.js?v=20";
+import { ICONS } from "./icons.js?v=20";
 
 const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const PERSON_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
@@ -644,7 +644,7 @@ export function loadPerson() {
 }
 
 /** Find the person in a frame. Returns { data, w, h } with 0..1 per pixel. */
-function findPerson(frame) {
+export function findPerson(frame) {
   const k = 256 / Math.max(frame.width, frame.height);
   const w = Math.round(frame.width * k), h = Math.round(frame.height * k);
   if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }

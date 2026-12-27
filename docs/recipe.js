@@ -1,11 +1,12 @@
 // Looks that a person adds by pasting code: caption styles, motion scenes and transitions.
 // The code is a list of settings (JSON). It is read and checked here and never run as a program.
-import { STYLES } from "./core.js?v=19";
-import { FONTS } from "./draw.js?v=19";
-import { ICONS } from "./icons.js?v=19";
-import { TRANSITIONS } from "./transitions.js?v=19";
-import { TEMPLATES, BACKS } from "./scenes.js?v=19";
-import { MOVES } from "./moves.js?v=19";
+import { STYLES } from "./core.js?v=20";
+import { FONTS } from "./draw.js?v=20";
+import { ICONS } from "./icons.js?v=20";
+import { TRANSITIONS } from "./transitions.js?v=20";
+import { TEMPLATES, BACKS } from "./scenes.js?v=20";
+import { MOVES } from "./moves.js?v=20";
+import { GRADES, SLIDERS, FINISH, ZONES } from "./grade.js?v=20";
 
 // ---------- what may be in a recipe ----------
 // Each rule takes (value, path, problems) and gives back a safe value. A wrong value is reported and left out.
@@ -74,6 +75,37 @@ const letters = {
 };
 const move = object({ x: track(-2, 2), y: track(-2, 2), scale: track(0, 6), rotate: track(-720, 720), opacity: track(0, 1), blur: track(0, 1) }, {});
 const paint = (other) => color(other, TOKENS);
+/** Points of a curve: [[x, y], ...]. */
+const points = (to, lo, hi, min = 1) => (v, path, problems) => {
+  if (v == null) return undefined;
+  if (!Array.isArray(v) || v.length < min || !v.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) { wrong(problems, path, `must be a list of at least ${min} points like [[0, ${lo}], [${to}, ${hi}]]`); return undefined; }
+  return v.slice(0, 16).map(([x, y]) => [Math.min(to, Math.max(0, x)), Math.min(hi, Math.max(lo, y))]).sort((a, b) => a[0] - b[0]);
+};
+const range = (v, path, problems) => {
+  if (v == null) return undefined;
+  if (!Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) { wrong(problems, path, "must be [from, to], from 0 to 1"); return undefined; }
+  return v.map((n) => Math.min(1, Math.max(0, n))).sort((a, b) => a - b);
+};
+const row = (v, path, problems) => {
+  if (v == null) return undefined;
+  if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) { wrong(problems, path, "must be three numbers"); return undefined; }
+  return v.map((n) => Math.min(2, Math.max(-2, n)));
+};
+const wheel = object({ r: num(-1, 1), g: num(-1, 1), b: num(-1, 1), y: num(-1, 1) });
+const zone = object({ exposure: num(-3, 3), saturation: num(0, 2), r: num(-1, 1), g: num(-1, 1), b: num(-1, 1) });
+const sliders = (all) => Object.fromEntries(Object.entries(all).map(([k, [, lo, hi]]) => [k, num(lo, hi)]));
+const gradeNode = object({
+  name: (v) => (v == null ? undefined : String(v).slice(0, 16)), off: yes(), ...sliders(SLIDERS),
+  lift: wheel, gamma: wheel, gain: wheel, offset: wheel, low: wheel, mid: wheel, high: wheel,
+  zones: object(Object.fromEntries(ZONES.map((z) => [z, zone]))),
+  curve: points(1, 0, 1, 2), curveR: points(1, 0, 1, 2), curveG: points(1, 0, 1, 2), curveB: points(1, 0, 1, 2),
+  hueHue: points(360, -1, 1), hueSat: points(360, -1, 1), hueLum: points(360, -1, 1), lumSat: points(1, -1, 1), satSat: points(1, -1, 1),
+  warp: list(object({ hue: num(0, 360, 0), sat: num(0, 1, 0.5), toHue: num(0, 360, 0), toSat: num(0, 1, 0.5) }), 1, 30),
+  mixer: object({ mono: yes(), r: row, g: row, b: row }),
+  qualifier: object({ hue: (v, path, problems) => { const h = num(0, 360)(Array.isArray(v) ? v[0] : v, path, problems); return h === undefined ? undefined : [h]; }, width: num(3, 120), sat: range, lum: range, soft: num(0, 1), invert: yes() }),
+  window: object({ shape: pick(["circle", "box", "gradient"], "circle"), x: num(-0.2, 1.2, 0.5), y: num(-0.2, 1.2, 0.45), w: num(0.05, 2.5, 0.6), h: num(0.05, 2.5, 0.6), rotate: num(-180, 180, 0), soft: num(0, 1, 0.3), invert: yes() }),
+  person: pick(["in", "out"]),
+});
 
 const RULES = {
   caption: object({
@@ -97,6 +129,7 @@ const RULES = {
     dur: num(0.03, 4, 0.6), each: num(0, 1, 0.08), loop: yes(false),
     from: object({ x: num(-6, 6), y: num(-6, 6), scale: num(0, 600), rotate: num(-720, 720), opacity: num(0, 100), blur: num(0, 2), tracking: num(-200, 2000) }, {}),
   }),
+  grade: object({ kind: text(20), name: text(24, "My colours"), strength: num(0, 1, 1), nodes: list(gradeNode, 1, 8, []), ...sliders(FINISH) }),
   scene: object({
     kind: text(20), name: text(24, "My scene"), bg: color("#0b0d12"), bg2: color(), color: color("#5b8cff"), back: pick(Object.keys(BACKS), "plain"), captions: yes(false),
     items: list(object({
@@ -109,7 +142,7 @@ const RULES = {
     }), 1, 40, []),
   }),
 };
-export const KINDS = { caption: "Caption", scene: "Motion", transition: "Transition", text: "Text" };
+export const KINDS = { caption: "Caption", scene: "Motion", transition: "Transition", text: "Text", grade: "Colour" };
 
 /** The JSON inside an answer: a code block, or else the first { ... } in it. */
 function findJson(answer) {
@@ -135,6 +168,7 @@ export function readRecipe(answer, kind) {
   const recipe = { ...RULES[is](raw, "", problems), kind: is };
   if (is === "scene" && !recipe.items.length) return { recipe: null, problems: [...problems, "items: a scene needs at least one item"] };
   if (is === "text" && !Object.keys(recipe.from).length) return { recipe: null, problems: [...problems, "from: say how the text differs at the start, for example { \"y\": 0.8, \"opacity\": 0 }"] };
+  if (is === "grade" && !recipe.nodes.some((o) => Object.keys(o).some((k) => k !== "name")) && !Object.keys(FINISH).some((k) => recipe[k])) return { recipe: null, problems: [...problems, "nodes: say what to change, for example [{ \"contrast\": 1.1, \"temp\": 0.2 }]"] };
   if (is === "transition") {
     // it has to begin on the old picture and end on the new one, or the video jumps
     const rest = { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 };
@@ -152,6 +186,7 @@ export const mine = new Map(); // id -> recipe
 export function register(id, r, group = "Mine") {
   if (r.kind === "transition") TRANSITIONS[id] = r.name;
   else if (r.kind === "text") MOVES[id] = { label: r.name, by: r.by, ease: r.ease, dur: r.dur, each: r.each, from: r.from, ...(r.loop && { loop: true }) };
+  else if (r.kind === "grade") GRADES[id] = { label: r.name, recipe: r };
   else if (r.kind === "scene") {
     const fields = [...(r.items.some((o) => o.type === "text") ? ["texts"] : []), ...(r.items.some((o) => o.type === "image") ? ["image"] : [])];
     TEMPLATES[id] = {
@@ -169,7 +204,7 @@ export function styleOf(r) {
     start.highlight = key.color || key.gradient?.[0] || active.color || start.color;
     return { label: r.name, layout: "custom", maxWords: Math.round(r.maxWords), zoom: r.zoom, whoosh: false, y: r.y, recipe: r, ...start, start };
 }
-export const recipeFonts = (r) => (!r || r.kind === "text" ? [] : r.kind === "scene" ? r.items.map((o) => o.font) : [r.text, r.key, r.active, ...(r.words || [])].map((o) => o?.font)).filter(Boolean);
+export const recipeFonts = (r) => (!r || r.kind === "text" || r.kind === "grade" ? [] : r.kind === "scene" ? r.items.map((o) => o.font) : [r.text, r.key, r.active, ...(r.words || [])].map((o) => o?.font)).filter(Boolean);
 
 function keep() {
   try { localStorage.setItem(SHELF, JSON.stringify([...mine])); return true; } catch { return false; } // private window or full
@@ -249,6 +284,31 @@ The font and colour are chosen in the editor, not here.
 
 Example:
 {"kind":"text","name":"Tumble","by":"letters","ease":"back","dur":0.6,"each":0.05,"from":{"y":-1.2,"rotate":-60,"opacity":0}}`,
+  grade: `{
+  "kind": "grade", "name": short name, "strength": 0-1 (normally 1),
+  "nodes": [NODE, ...] up to 8, each one works on the result of the one before; one node is enough for most looks, a second one for a part of the picture,
+  "vignette": -1 to 1 (above 0 is dark edges), "glow": 0-1, "grain": 0-1
+}
+NODE is, with everything optional:
+{
+  "exposure": -3 to 3 stops, "temp": -1 (blue) to 1 (warm), "tint": -1 (green) to 1 (magenta), "contrast": 0-2 (1 is unchanged), "pivot": 0.1-0.9, "saturation": 0-2 (1 is unchanged), "boost": -1 to 1 (saturation of pale colours), "hue": -180 to 180, "shadows": -1 to 1, "highlights": -1 to 1,
+  "lift", "gamma", "gain", "offset": WHEEL for the darkest parts, the middle, the brightest parts, everything,
+  "low", "mid", "high": WHEEL that only reaches shadows, midtones, highlights (log wheels), "lowRange": 0.05-0.6 and "highRange": 0.4-0.95 where they end and start,
+  "zones": {"black", "dark", "shadow", "light", "highlight", "specular"}, each {"exposure": -3 to 3, "saturation": 0-2, "r", "g", "b": -1 to 1},
+  "curve", "curveR", "curveG", "curveB": [[in, out], ...] from 0 to 1; [[0,0],[1,1]] is unchanged, [0,0.08] as first point gives faded blacks,
+  "hueHue", "hueSat", "hueLum": [[hue 0-360, -1 to 1], ...] turn that hue (1 is 60 degrees on), make it stronger or weaker, lighter or darker; 0 is unchanged. Hues: 0 red, 25 skin, 60 yellow, 120 green, 180 cyan, 220 sky, 300 magenta. Also give points with 0 for the hues that must stay,
+  "lumSat", "satSat": [[brightness or saturation 0-1, -1 to 1], ...] change of saturation,
+  "warp": [{"hue", "sat", "toHue", "toSat"}] pull one colour to another (hue 0-360, sat 0-1),
+  "mixer": {"r": [r, g, b], "g": [r, g, b], "b": [r, g, b]} or {"mono": true, "r": [r, g, b]} for black and white,
+  "midDetail": -1 to 1, "sharpen": 0-1, "blur": 0-1, "denoise": 0-1,
+  "qualifier": {"hue": 0-360, "width": 3-120, "sat": [from, to], "lum": [from, to], "soft": 0-1, "invert": true} the node only changes these colours,
+  "window": {"shape": "circle" | "box" | "gradient", "x", "y": middle from 0 to 1, "w", "h": 0.05-2.5 of the short side, "rotate", "soft": 0-1, "invert": true} the node only works in it (a gradient works above its line),
+  "person": "in" | "out" the node only changes the person, or only the background
+}
+WHEEL is {"r", "g", "b": -1 to 1, "y": -1 to 1 for brightness}. Small numbers are strong: 0.03 to 0.12 is normal. Keep r + g + b near 0.
+
+Example:
+{"kind":"grade","name":"Warm evening","nodes":[{"temp":0.25,"contrast":1.1,"lift":{"r":-0.05,"g":0,"b":0.06},"gain":{"r":0.06,"g":0.01,"b":-0.07},"hueSat":[[30,0.1],[120,-0.4],[220,0]]},{"person":"out","exposure":-0.4}],"vignette":0.25,"grain":0.1}`,
   scene: `{
   "kind": "scene", "name": short name,
   "bg": "#rrggbb", "bg2": "#rrggbb" (optional, the background fades to it), "color": "#rrggbb" the main colour, "back": "glow" | "grid" | "dots" | "plain",
@@ -273,10 +333,10 @@ ICONS: ${Object.keys(ICONS).join(", ")}.
 Example:
 {"kind":"scene","name":"Goal card","bg":"#0b1020","color":"#7aa8ff","back":"glow","items":[{"type":"box","x":0,"y":0,"w":0.8,"h":0.5,"color":"panel","border":"main","radius":0.12,"shadow":0.5,"enter":"rise"},{"type":"icon","icon":"target","x":0,"y":-0.12,"size":0.14,"color":"main","enter":"pop","at":0.2},{"type":"text","text":"New goal","x":0,"y":0.08,"w":0.7,"size":0.11,"color":"ink","enter":"rise","at":0.35}]}`,
 };
-const WHAT = { caption: "caption style", scene: "animated scene (motion graphic)", transition: "transition between two shots", text: "text animation" };
-export const promptFor = (kind) => `I use a video editor that reads JSON recipes. Look closely at the picture(s) I send with this message and write a recipe for a ${WHAT[kind]} that looks as close to them as possible.${kind === "transition" ? " If there are several pictures, they are moments of one transition in order. If I describe the movement in words, follow that." : ""}
+const WHAT = { caption: "caption style", scene: "animated scene (motion graphic)", transition: "transition between two shots", text: "text animation", grade: "colour grade" };
+export const promptFor = (kind) => `I use a video editor that reads JSON recipes. Look closely at the picture(s) I send with this message and write a recipe for a ${WHAT[kind]} that looks as close to them as possible.${kind === "transition" ? " If there are several pictures, they are moments of one transition in order. If I describe the movement in words, follow that." : ""}${kind === "grade" ? " The first picture has the colours I want. If there is a second one, it is a frame of my own video: work out what turns its colours into those of the first. If there is only one, write the grade for a normal, neutral video. If I describe the look in words, follow that." : ""}
 
-Look at: ${{ caption: "letter shapes, sizes compared with each other, colours, how the words are arranged, outline, shadow, glow, boxes and marks", scene: "background, colours, the shapes and where they are, text sizes, cards, icons, and what would move", transition: "which way things move, zoom, turn, blur, shapes that uncover the picture, coloured sheets and flashes", text: "what moves as one piece (letters, words or lines), which way it comes in, turn, size, blur, fading and rhythm. If I describe the movement in words, follow that" }[kind]}. Use only the settings below; anything else is ignored. If the picture shows something they can't do, choose the nearest thing. Take the look, not somebody's logo or name.
+Look at: ${{ caption: "letter shapes, sizes compared with each other, colours, how the words are arranged, outline, shadow, glow, boxes and marks", scene: "background, colours, the shapes and where they are, text sizes, cards, icons, and what would move", transition: "which way things move, zoom, turn, blur, shapes that uncover the picture, coloured sheets and flashes", text: "what moves as one piece (letters, words or lines), which way it comes in, turn, size, blur, fading and rhythm. If I describe the movement in words, follow that", grade: "how dark the blacks and how bright the whites are, contrast, the colour of shadows, midtones and highlights apart, how strong each colour is, which way greens, blues and skin are turned, dark edges, glow and grain. Skin must stay natural unless the picture shows otherwise" }[kind]}. Use only the settings below; anything else is ignored. If the picture shows something they can't do, choose the nearest thing. Take the look, not somebody's logo or name.
 
 Answer with one JSON code block and nothing before it.
 

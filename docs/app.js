@@ -1,18 +1,20 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=19";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=19";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=19";
-import { ICONS } from "./icons.js?v=19";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=19";
-import { place as scenery } from "./place.js?v=19";
-import { preparePhoto, previewOf } from "./photo.js?v=19";
-import { drawTry } from "./tryout.js?v=19";
-import { MOVES, drawMove } from "./moves.js?v=19";
-import { buildEdit } from "./auto.js?v=19";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=19";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=19";
+} from "./core.js?v=20";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=20";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=20";
+import { ICONS } from "./icons.js?v=20";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=20";
+import { place as scenery } from "./place.js?v=20";
+import { preparePhoto, previewOf } from "./photo.js?v=20";
+import { drawTry } from "./tryout.js?v=20";
+import { MOVES, drawMove } from "./moves.js?v=20";
+import { buildEdit } from "./auto.js?v=20";
+import { grader, isActive, usesPerson } from "./grade.js?v=20";
+import { colourPanel, windowAt } from "./colour.js?v=20";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=20";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=20";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -24,11 +26,11 @@ const photoFiles = new Map(); // id of a title's photo -> its file, to prepare i
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=19";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=19";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=19";
-import { startPanels, openPanel } from "./panels.js?v=21";
-import { startLook, showFolder } from "./aelook.js?v=21";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=20";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=20";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=20";
+import { startPanels, openPanel } from "./panels.js?v=20";
+import { startLook, showFolder } from "./aelook.js?v=20";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -44,6 +46,7 @@ let P = { // everything undo can bring back
   behind: false, behindY: 0.3, // stack captions behind the person, and how high
   frontX: 0.5, frontY: 0.66, // the words of those captions that stay in front
   trLen: 0.4, trColor: "#ffffff", trSound: "whoosh", // for every transition; its type sits on the clip it brings in
+  grade: null, // the colours of every clip that has no grade of its own (clip.grade)
   aspect: "original", showCaptions: true, showGraphics: true, showSounds: true, sound: true,
 };
 let undoStack = [], redoStack = [], lastKey = null, lastKeyAt = 0;
@@ -104,7 +107,8 @@ function refresh() {
 
 const canGoBehind = () => ["stack", "custom"].includes(STYLES[P.style].layout);
 const stackBehind = () => P.behind && canGoBehind();
-const needsPerson = () => stackBehind() || P.graphics.some((g) => g.behind);
+const gradeOf = (clip) => clip?.grade || P.grade;
+const needsPerson = () => stackBehind() || P.clips.some((c) => usesPerson(gradeOf(c))) || P.graphics.some((g) => g.behind);
 function startPerson() {
   return loadPerson().then(repaint, (err) => {
     console.error(err);
@@ -125,14 +129,23 @@ function drawFrame(to, video, zoom = 1) {
   const [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, W, H);
   to.drawImage(video, cx + (cw - cw / zoom) / 2, cy + (ch - ch / zoom) / 2, cw / zoom, ch / zoom, 0, 0, W, H);
 }
+const personFor = (picture, g) => (usesPerson(g) && personReady() ? findPerson(picture) : null);
+/** Give the picture on a canvas the colours of its clip. */
+function colourIn(to, clip, src, zoom, { show = -1, split = -1 } = {}) {
+  const g = gradeOf(clip), G = (isActive(g) || show >= 0) && grader("video");
+  if (!G) return;
+  to.drawImage(G.draw(to.canvas, g, { show, split, seed: Math.floor(src * 24), person: personFor(to.canvas, g), place: (w, node) => windowAt(w, node, { mediaId: clip.mediaId, src, zoom }) }), 0, 0);
+}
 
 // the last picture of the clip before a transition
 const still = document.createElement("canvas"), stillCtx = still.getContext("2d");
 let stillKey = null;
-const keyOf = (clip) => `${clip.mediaId}:${clip.e}:${view.width}x${view.height}:${P.zoom}`;
+const keyOf = (clip) => `${clip.mediaId}:${clip.e}:${view.width}x${view.height}:${P.zoom}:${JSON.stringify(gradeOf(clip))}`;
 function keepStill(clip, t) {
   if (still.width !== view.width || still.height !== view.height) { still.width = view.width; still.height = view.height; }
-  drawFrame(stillCtx, media.get(clip.mediaId).video, zoomAt(captions, t, P.zoom));
+  const { video } = media.get(clip.mediaId), zoom = zoomAt(captions, t, P.zoom);
+  drawFrame(stillCtx, video, zoom);
+  colourIn(stillCtx, clip, video.currentTime, zoom);
   stillKey = keyOf(clip);
 }
 /** The transition running at time t: { type, prev, start, p } or null. */
@@ -180,9 +193,11 @@ function moveOf(g) {
   const m = MOVES[g.move] || MOVES.rise;
   return { ...m, by: g.by || m.by, dur: m.dur / g.speed, each: m.each / g.speed, out: g.out };
 }
-function paint(video, t) {
-  const W = view.width, H = view.height;
-  drawFrame(ctx, video, zoomAt(captions, t, P.zoom));
+function paint(video, t, clip) {
+  const W = view.width, H = view.height, zoom = zoomAt(captions, t, P.zoom);
+  drawFrame(ctx, video, zoom);
+  colourIn(ctx, clip, video.currentTime, zoom, colour.view());
+  if (!exporting) colour.see(view, !!run);
   const tr = transitionAt(t);
   if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor, mine.get(tr.type) || shared.get(tr.type) || gone.get(tr.type));
 
@@ -270,6 +285,7 @@ function placeOf(o) {
 view.addEventListener("pointerdown", (e) => {
   if (e.button || busy || exporting || !P.clips.length) return;
   if (run) { stop(); return show(T); }
+  if (colour.press(e)) return;
   const o = under(e);
   if (!o) return select(null);
   e.preventDefault();
@@ -311,7 +327,7 @@ async function show(t) {
     const m = media.get(at.clip.mediaId);
     await fetchStill(T);
     await seek(m.video, Math.min(at.src, m.duration - 0.03));
-    if (!run) paint(m.video, T);
+    if (!run) paint(m.video, T, at.clip);
   } while (showAgain);
   showing = false;
 }
@@ -373,7 +389,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
       me.video = v;
       await seek(v, i === from.i ? from.src : c.s);
       if (!live()) break;
-      paint(v, offset + v.currentTime - c.s);
+      paint(v, offset + v.currentTime - c.s, c);
       onRoll();
       if (prev) cutSound(c);
       await v.play();
@@ -389,7 +405,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
         }
         const src = v.currentTime;
         T = Math.max(offset, Math.min(offset + c.e - c.s, offset + src - c.s));
-        paint(v, T);
+        paint(v, T, c);
         // keep the last picture before the cut; by the time the cut is noticed, the next shot may already show
         if (P.clips[i + 1]?.tr && src > c.e - 0.3 && src < c.e - 0.02) keepStill(c, T);
         ring(T);
@@ -580,7 +596,7 @@ function queueStrips() {
 }
 scroller.addEventListener("scroll", queueStrips);
 new ResizeObserver(() => setScale(scale)).observe(scroller);
-new ResizeObserver(() => showPicked()).observe($("stage"));
+new ResizeObserver(() => { showPicked(); colour.showWindow(); }).observe($("stage"));
 
 const timeAt = (e) => (e.clientX - content.getBoundingClientRect().left) / scale;
 
@@ -1030,11 +1046,11 @@ async function cutPauses() {
 }
 
 /** The current frame without captions or graphics. */
-function cleanFrame() {
+function cleanFrame(zoom = 1) {
   const frame = document.createElement("canvas");
   frame.width = view.width;
   frame.height = view.height;
-  drawFrame(frame.getContext("2d"), media.get(locate(P.clips, T).clip.mediaId).video);
+  drawFrame(frame.getContext("2d"), media.get(locate(P.clips, T).clip.mediaId).video, zoom);
   return frame;
 }
 const wordHeight = (top) => Math.min(0.6, Math.max(0.14, top)); // the head covers the lower half of the word
@@ -1518,9 +1534,9 @@ function showResult(blob) {
 
 // ---------- looks made from pasted code (see recipe.js) ----------
 const script = { kind: "caption", id: null, recipe: null };
-function openScript(kind, id = null) {
+function openScript(kind, id = null, code = "") {
   Object.assign(script, { kind, id, recipe: null });
-  $("code").value = id ? JSON.stringify(mine.get(id) || shared.get(id), null, 1) : "";
+  $("code").value = id ? JSON.stringify(mine.get(id) || shared.get(id), null, 1) : code;
   $("copyPrompt").textContent = "Copy the prompt";
   $("shareNote").textContent = "The library shows your looks in every browser.";
   $("shareNote").classList.remove("bad");
@@ -1539,6 +1555,7 @@ function readScript() {
   $("scriptTip").textContent = {
     caption: "Send it to Claude, ChatGPT or another AI with a picture of the captions you like.",
     scene: "Send it to Claude, ChatGPT or another AI with a picture of the graphic you like.",
+    grade: "Send it to Claude, ChatGPT or another AI with a picture whose colours you like. Add a screenshot of your own video as the second picture and it fits better.",
     text: "Send it to Claude, ChatGPT or another AI with a few screenshots of the text animation in order, or say in a line how it moves.",
     transition: "Send it to Claude, ChatGPT or another AI with 3 or 4 screenshots of the transition in order, or say in a line how it moves.",
   }[script.kind];
@@ -1654,8 +1671,9 @@ $("scriptSave").onclick = () => {
   const { id, kept } = saveRecipe(recipe, old || undefined);
   renderLooks();
   $("scriptDialog").close();
-  openTab({ caption: "captions", scene: "motion", transition: "pauses", text: "text" }[recipe.kind]);
+  openTab({ caption: "captions", scene: "motion", transition: "pauses", text: "text", grade: "color" }[recipe.kind]);
   if (recipe.kind === "caption") useStyle(id);
+  else if (recipe.kind === "grade") { if (P.clips.length && !busy) colour.use(id); }
   else if (recipe.kind === "scene" && !old) addScene(id);
   else if (recipe.kind === "text" && !old) addTitle(id);
   else if (recipe.kind === "transition" && !old && P.clips.length > 1 && !busy) setAllTransitions(() => id);
@@ -1669,6 +1687,26 @@ for (const [kind, label] of Object.entries(KINDS)) {
   b.onclick = () => openScript(kind);
   $("scriptKinds").append(b);
 }
+const gone = new Map(); // looks taken off the shelf that this video may still use
+const colour = colourPanel($("colour"), {
+  P: () => P, change, input, choice, button, field, say, task, repaint, picture, view, drag, offered, gone,
+  busy: () => busy, exporting: () => exporting, free: () => { busy = false; }, // a task hands over to a change that can be undone
+  clip: () => locate(P.clips, T)?.clip,
+  moment: () => { const at = locate(P.clips, T); return at && { mediaId: at.clip.mediaId, src: at.src, zoom: zoomAt(captions, T, P.zoom) }; },
+  plain: () => cleanFrame(zoomAt(captions, T, P.zoom)),
+  mask: personFor, person: () => { if (!personReady()) startPerson(); },
+  /** One picture of a video, small and without a grade. */
+  async frameAt(id, src, size) {
+    const { video, duration } = media.get(id), c = document.createElement("canvas"), k = size / Math.max(view.width, view.height), [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, view.width, view.height);
+    c.width = Math.round(view.width * k);
+    c.height = Math.round(view.height * k);
+    await seek(video, Math.max(0, Math.min(src, duration - 0.03)));
+    c.getContext("2d", { willReadFrequently: true }).drawImage(video, cx, cy, cw, ch, 0, 0, c.width, c.height);
+    return c;
+  },
+  back: () => show(T),
+  saveLook: (code) => openScript("grade", null, code),
+});
 document.querySelectorAll("[data-script]").forEach((b) => { b.onclick = () => openScript(b.dataset.script); });
 
 // ---------- controls ----------
@@ -1700,6 +1738,7 @@ function renderControls() {
   $("facts").replaceChildren(...facts.map(([n, name]) => { const f = el("span", "", ` ${name}`); f.prepend(el("b", "", n)); return f; }));
   for (const [id, key] of BOUND) $(id)[$(id).type === "checkbox" ? "checked" : "value"] = P[key];
   [...$("styles").children].forEach((b) => b.classList.toggle("on", b.dataset.style === P.style));
+  colour.render();
   $("behind").checked = P.behind;
   $("behind").disabled = none || busy;
   $("behindRow").hidden = !canGoBehind();
@@ -1717,7 +1756,6 @@ function useStyle(name) {
   change(() => Object.assign(P, styleDefaults(name)));
   if (STYLES[name].recipe?.behind && !P.behind && P.clips.length) $("behind").click();
 }
-const gone = new Map(); // looks taken off the shelf that this video may still use
 /** The pickers of caption styles, transitions and templates; drawn again when the person adds or removes a look. */
 function renderLooks() {
   $("styles").replaceChildren();
@@ -1748,6 +1786,7 @@ function renderLooks() {
     b.onclick = () => { if (!busy) setAllTransitions(() => k); };
     $("transitions").append(b);
   }
+  colour.renderLooks();
   $("groups").replaceChildren();
   const groups = ["All", ...new Set(offered(TEMPLATES).filter(([k]) => !gone.has(k)).map(([, t]) => t.group))];
   for (const name of groups) {
@@ -1925,7 +1964,7 @@ renderMedia();
 openTab("library");
 greet();
 refresh();
-startLook(showPicked);
+startLook(() => { showPicked(); colour.showWindow(); });
 startPanels();
 if (isLocal) startLocal().catch((err) => say(err.message, { bad: true }));
 

@@ -71,7 +71,7 @@ progress { width: 100%; height: 6px; accent-color: var(--ink); }
 .panel { grid-area: panel; padding: 16px 14px 14px; overflow-y: auto; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 .panel > section { display: none; }
 body[data-tab=library] [data-panel=library], body[data-tab=auto] [data-panel=auto], body[data-tab=motion] [data-panel=motion], body[data-tab=captions] [data-panel=captions],
-body[data-tab=word] [data-panel=word], body[data-tab=text] [data-panel=text], body[data-tab=sounds] [data-panel=sounds], body[data-tab=pauses] [data-panel=pauses] { display: block; }
+body[data-tab=word] [data-panel=word], body[data-tab=text] [data-panel=text], body[data-tab=color] [data-panel=color], body[data-tab=sounds] [data-panel=sounds], body[data-tab=pauses] [data-panel=pauses] { display: block; }
 .title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .title h2 { margin: 0; }
 .promo { display: block; margin-top: auto; padding: 14px 16px; border-radius: 4px; border: 1px solid var(--line); color: var(--accent); font-weight: 600; text-decoration: none; }
@@ -367,6 +367,36 @@ dialog video { width: 100%; max-height: 50dvh; border-radius: 4px; background: #
   #pluginBtn .short { display: inline; }
 }
 @media (max-width: 599px) { body:not(.home) #pluginBtn { display: none; } }
+
+/* colour; everything is as wide as the section it is in */
+.scopes { position: sticky; top: -16px; z-index: 2; margin: 0 0 10px; padding: 6px 0 0; background: var(--panel); }
+.scopes .chips { margin: 4px 0 0 -4px; }
+.scopes canvas, .tool .line { display: block; width: 100%; max-width: 460px; margin: 0 auto; border-radius: 3px; }
+.tool .line { margin: 8px auto; cursor: crosshair; touch-action: none; }
+.templates.grades { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px 8px; margin: 0 -4px 14px; padding: 4px; max-height: 218px; overflow-y: auto; }
+.templates.grades canvas { margin-bottom: 4px; }
+.templates.grades span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.templates.grades .on canvas { box-shadow: 0 0 0 2px var(--accent); }
+.wheels { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 14px 16px; margin-bottom: 14px; }
+.wheel canvas { display: block; width: 100%; max-width: 150px; margin: 4px auto; border-radius: 50%; cursor: move; touch-action: none; }
+.wheelhead { display: flex; justify-content: space-between; font-size: 13px; }
+.f.num:has(> input[type=range]) { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) 38px; margin: 7px 0; }
+.f.num output { float: none; text-align: right; font-variant-numeric: tabular-nums; }
+.nodes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.nodes button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; min-height: 40px; padding: 3px 9px; border-radius: 4px; background: var(--raised); font-size: 13px; line-height: 1.15; }
+.nodes small { color: var(--muted); }
+.nodes button:hover:not(:disabled) { background: var(--hover); }
+.nodes .on { box-shadow: 0 0 0 1.5px var(--accent); }
+.nodes .off { opacity: .5; text-decoration: line-through; }
+.btn.lit { border-color: var(--accent); color: var(--accent); }
+#colour .pair { margin: 6px 0; }
+#colour .chips { margin-bottom: 8px; }
+.tool > h3 { margin: 14px 0 4px; }
+.tool > .chips { margin-top: 8px; }
+@media (min-width: 761px) { .scopes { top: 30px; } } /* below the name of the panel */
+#gradeWindow { position: absolute; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #0008; pointer-events: none; }
+#gradeWindow.circle { border-radius: 50%; }
+#gradeWindow.gradient { border-width: 1.5px 0 0; }
 
 /* photos for Claude's edit */
 .photos { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
