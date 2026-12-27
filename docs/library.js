@@ -1,12 +1,13 @@
 // The template library: a public table in Supabase, so that every browser offers the same looks (see library/templates.sql).
 // A row either changes the settings of a look the editor can draw itself (builtin), or holds a whole recipe.
-import { STYLES } from "./core.js?v=19";
-import { FONTS } from "./draw.js?v=19";
-import { ICONS } from "./icons.js?v=19";
-import { TRANSITIONS } from "./transitions.js?v=19";
-import { TEMPLATES, BACKS } from "./scenes.js?v=19";
-import { MOVES } from "./moves.js?v=19";
-import { readRecipe, register } from "./recipe.js?v=19";
+import { STYLES } from "./core.js?v=20";
+import { FONTS } from "./draw.js?v=20";
+import { ICONS } from "./icons.js?v=20";
+import { TRANSITIONS } from "./transitions.js?v=20";
+import { TEMPLATES, BACKS } from "./scenes.js?v=20";
+import { MOVES } from "./moves.js?v=20";
+import { GRADES } from "./grade.js?v=20";
+import { readRecipe, register } from "./recipe.js?v=20";
 
 // This key is meant to be public: with it alone the table can be read, never changed. Changing takes the owner's login (library/owner.sql).
 const SITE = "https://fvvqwyjipqucqupwmqkz.supabase.co", TABLE = `${SITE}/rest/v1/templates`;
@@ -16,7 +17,7 @@ const COPY = "library"; // the last library this browser got, for when there is 
 export const shared = new Map(); // id -> recipe, for the looks that only the library has
 const hidden = new Set(), places = new Map();
 let rows = [];
-const LOOKS = { caption: STYLES, scene: TEMPLATES, transition: TRANSITIONS, text: MOVES };
+const LOOKS = { caption: STYLES, scene: TEMPLATES, transition: TRANSITIONS, text: MOVES, grade: GRADES };
 const builtIn = Object.fromEntries(Object.entries(LOOKS).map(([kind, all]) => [kind, new Set(Object.keys(all).filter((id) => !id.startsWith("my-")))]));
 
 const NAMED = { font: FONTS, keyFont: FONTS, icon: ICONS, back: BACKS };

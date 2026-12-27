@@ -1,18 +1,18 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=19";
-import { drawCaption, isLight, loadFonts } from "../draw.js?v=19";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=19";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=19";
-import { KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=19";
-import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=19";
-import { ICONS } from "../icons.js?v=19";
-import { transcribe } from "../media.js?v=19";
-import { place } from "../place.js?v=19";
-import { MOVES, drawMove } from "../moves.js?v=19";
-import { drawTry } from "../tryout.js?v=19";
-import { findBeats } from "./beats.js?v=19";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=19";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=20";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=20";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=20";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=20";
+import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=20";
+import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=20";
+import { ICONS } from "../icons.js?v=20";
+import { transcribe } from "../media.js?v=20";
+import { place } from "../place.js?v=20";
+import { MOVES, drawMove } from "../moves.js?v=20";
+import { drawTry } from "../tryout.js?v=20";
+import { findBeats } from "./beats.js?v=20";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=20";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -338,6 +338,7 @@ function showBeats() {
 }
 
 // ---------- a look from pasted code ----------
+const KINDS = Object.fromEntries(Object.entries(ALL_KINDS).filter(([k]) => TYPES[k])); // colour looks can't be built in After Effects yet
 const pasted = { kind: "scene", code: "" };
 /** Kept in the online library, so the website shows it too. The library itself refuses every login but the owner's. */
 async function toLibrary(recipe) {
@@ -394,6 +395,7 @@ function showScript() {
   const read = () => {
     const found = pasted.code.trim() ? readRecipe(pasted.code, pasted.kind) : { recipe: null, problems: [] };
     recipe = found.recipe;
+    if (recipe && !TYPES[recipe.kind]) { recipe = null; found.problems = ["This is a colour look. Paste it on the website, in Colour, and download it there as a LUT."]; }
     if (recipe) { pasted.kind = kind.value = recipe.kind; loadFonts("Aa\u20b9", recipeFonts(recipe)); }
     notes.replaceChildren(...(found.problems.length ? [el("b", "", recipe ? "It works, but this was left out:" : "This can't be used yet:")] : []), ...found.problems.slice(0, 6).map((p) => el("li", "", p)));
     view.hidden = !recipe;
