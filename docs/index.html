@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
 </head>
 <body data-tab="library">
 
@@ -37,6 +37,7 @@
   <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
   <symbol id="i-claude" viewBox="0 0 24 24"><path d="M4.500 6.500a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H11l-4.500 4v-4.200a3 3 0 0 1-2-2.800z"/><path d="M12 7v6M9.400 8.500l5.200 3M14.600 8.500l-5.200 3"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-colour" viewBox="0 0 24 24"><circle cx="12" cy="8.500" r="5"/><circle cx="8.500" cy="14.500" r="5"/><circle cx="15.500" cy="14.500" r="5"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
 </svg>
@@ -48,6 +49,7 @@
   <button data-tab="motion" data-name="Motion"><svg><use href="#i-motion"/></svg><span>Motion</span></button>
   <button data-tab="text" data-name="Text"><svg><use href="#i-text"/></svg><span>Text</span></button>
   <button data-tab="word" data-name="Graphics"><svg><use href="#i-word"/></svg><span>Graphics</span></button>
+  <button data-tab="color" data-name="Colour"><svg><use href="#i-colour"/></svg><span>Colour</span></button>
   <button data-tab="sounds" data-name="Sounds"><svg><use href="#i-note"/></svg><span>Sounds</span></button>
   <button data-tab="pauses" data-name="Cuts"><svg><use href="#i-cut"/></svg><span>Cuts</span></button>
   <button data-tab="edit" data-name="Edit" class="phone"><svg><use href="#i-edit"/></svg><span>Edit</span></button>
@@ -179,6 +181,10 @@
     <label class="f inline">Colour <input type="color" id="wordColor" value="#ffffff"></label>
     <label class="f inline">Faded repeats below <input type="checkbox" id="wordEcho"></label>
     <p class="hint">Works best with one person facing the camera.</p>
+  </section>
+  <section data-panel="color" id="colour">
+    <h2>Colour</h2>
+    <button class="make" data-script="grade"><svg><use href="#i-code"/></svg><span>Make a look from a picture</span></button>
   </section>
   <section data-panel="sounds">
     <h2>Sounds</h2>
@@ -353,6 +359,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=19"></script>
+<script type="module" src="app.js?v=20"></script>
 </body>
 </html>
