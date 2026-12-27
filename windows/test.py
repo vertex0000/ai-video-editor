@@ -53,7 +53,9 @@ try:
             print("still running:", app.poll() is None, why)
             subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Process pythonw, msedgewebview2, claude -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, MainWindowTitle, Path; Get-NetTCPConnection -State Listen -LocalPort 8766, 9333 -ErrorAction SilentlyContinue"], check=False)
             raise SystemExit("The window did not open")
-        page = browser.contexts[0].pages[0]
+        window = browser.contexts[0]
+        page = window.pages[0] if window.pages else window.wait_for_event("page")
+        page.wait_for_url("http://127.0.0.1:8766/**")
         page.on("console", lambda m: print("page:", m.type, m.text[:300]))
         page.get_by_role("button", name="Connect Claude").first.wait_for()
         time.sleep(3)
