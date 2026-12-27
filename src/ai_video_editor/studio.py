@@ -5,6 +5,7 @@ from __future__ import annotations
 import atexit
 import json
 import mimetypes
+import re
 import shutil
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import brain
 from .plan import WEB, check
+from .team import make_team_plan
 from .watch import watch
 
 PORT = 8765
@@ -46,6 +48,7 @@ class Studio:
     def __init__(self):
         self.edits: dict[str, dict] = {}  # id -> { name, path, words, plan, and for changes: seen, raw }
         self.jobs: dict[str, Job] = {}
+        self.photos: dict[str, tuple[str, bytes]] = {}  # id -> name and a small copy, for Claude to look at
         self.server = None
         self.lock = threading.Lock()
 
@@ -63,11 +66,11 @@ class Studio:
                 threading.Thread(target=self.server.serve_forever, daemon=True).start()
             return f"http://127.0.0.1:{self.server.server_port}/"
 
-    def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None) -> str:
+    def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None, team: list | None = None) -> str:
         """raw: the plan as Claude wrote it. Raises PlanError if something in it is wrong."""
-        plan = check(raw, seen["words"], seen["length"])
+        plan = check(raw, seen["words"], seen["length"], list(seen.get("photos", {})))
         key = uuid.uuid4().hex
-        self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw}
+        self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or []}
         return key
 
     def _job(self, work) -> str:
@@ -75,10 +78,14 @@ class Studio:
         self.jobs[key] = Job(work)
         return key
 
-    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str) -> str:
+    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None) -> str:
         def work(say):
             seen = watch(str(path), model_size=model, language=language, on_status=say)
             seen["brief"] = seen["brief"].replace(path.name, name, 1)
+            seen["photos"] = photos or {}
+            if team:
+                raw, notes = make_team_plan(seen, wish, say)
+                return self.add_edit(str(path), seen, raw, name, notes)
             return self.add_edit(str(path), seen, brain.make_plan(seen, wish, on_status=say), name)
 
         return self._job(work)
@@ -147,7 +154,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if not Path(edit["path"]).is_file():
                     return self._json({"error": "The video was moved or deleted."}, 404)
                 return self._file(Path(edit["path"]), mimetypes.guess_type(edit["path"])[0] or "video/mp4")
-            return self._json({k: edit[k] for k in ("name", "words", "plan")})
+            return self._json({k: edit[k] for k in ("name", "words", "plan", "team")})
         self._json({"error": "This edit isn't here any more. Ask Claude to make it again."}, 404)
 
     def do_POST(self):
@@ -160,6 +167,12 @@ class _Handler(BaseHTTPRequestHandler):
         parts = url.path.strip("/").split("/")
         if len(parts) == 4 and parts[3] == "change" and (edit := self.studio.edits.get(parts[2])) and left < 20_000:
             return self._json({"job": self.studio.change(edit, self.rfile.read(left).decode("utf-8", "replace"))})
+        if url.path == "/api/photos" and 0 < left < 4_000_000:
+            name = parse_qs(url.query).get("name", [""])[0]
+            if re.fullmatch(r"photo-\d{1,4}", name):  # it becomes a file name
+                key = uuid.uuid4().hex
+                self.studio.photos[key] = (name, self.rfile.read(left))
+                return self._json({"photo": key})
         if url.path != "/api/videos":
             self.close_connection = True
             return self._json({"error": "This edit isn't here any more. Add the video again."}, 404)
@@ -172,9 +185,10 @@ class _Handler(BaseHTTPRequestHandler):
                 left -= len(part)
         if left:
             return path.unlink()
+        photos = dict(self.studio.photos[k] for k in q.get("photos", "").split(",") if k in self.studio.photos)
         # the page offers the small models for browsers; this computer can do better
         model = {"tiny": "base", "base": "small", "small": "medium"}.get(q.get("model", ""), "small")
-        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""))})
+        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos)})
 
 
 studio = Studio()

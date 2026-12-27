@@ -1,18 +1,18 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=18";
-import { drawCaption, isLight, loadFonts } from "../draw.js?v=18";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=18";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=18";
-import { KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=18";
-import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=18";
-import { ICONS } from "../icons.js?v=18";
-import { transcribe } from "../media.js?v=18";
-import { place } from "../place.js?v=18";
-import { MOVES, drawMove } from "../moves.js?v=18";
-import { drawTry } from "../tryout.js?v=18";
-import { findBeats } from "./beats.js?v=18";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=18";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=19";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=19";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=19";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=19";
+import { KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=19";
+import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=19";
+import { ICONS } from "../icons.js?v=19";
+import { transcribe } from "../media.js?v=19";
+import { place } from "../place.js?v=19";
+import { MOVES, drawMove } from "../moves.js?v=19";
+import { drawTry } from "../tryout.js?v=19";
+import { findBeats } from "./beats.js?v=19";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=19";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -200,12 +200,12 @@ function button(text, fn, main) { const b = el("button", `btn${main ? " main" : 
 function sceneSheet(id) {
   const s = sceneSettings(id), icons = Object.keys(ICONS).sort().map((k) => [k, k.replace(/-/g, " ")]), LABEL = {
     text: { kinetic: "Text (the last line is coloured)", highlight: "Text (the last line is marked)", swap: "Old line, then new line", compare: "Two titles, with | between", stat: "Number", ring: "Number", price: "Price", quote: "Quote", search: "What gets typed", phone: "Name in the chat", nodes: "Middle box" }[id] || "Title",
-    sub: { search: "Hint before typing", stat: "Under the number", ring: "Under the ring", quote: "Who said it", phone: "Notification", price: "Plan name" }[id] || "Small text",
-    lines: { phone: "Messages, one per line. Start a reply with >", compare: "Left | right, one pair per line", alerts: "Title | message, one per line" }[id] || "One per line",
+    sub: { search: "Hint before typing", stat: "Under the number", ring: "Under the ring", quote: "Who said it", title3d: "Small label above", ticket: "Small text above", phone: "Notification", price: "Plan name" }[id] || "Small text",
+    lines: { phone: "Messages, one per line. Start a reply with >", compare: "Left | right, one pair per line", alerts: "Title | message, one per line", tiles: "Small word | number, one tile per line" }[id] || "One per line",
   };
   let seconds = 3;
   const makers = {
-    text: () => field(LABEL.text, input(["kinetic", "highlight", "swap", "quote"].includes(id) ? "area" : "text", s.text, (v) => { s.text = v; })),
+    text: () => field(LABEL.text, input(["kinetic", "highlight", "swap", "quote", "title3d"].includes(id) ? "area" : "text", s.text, (v) => { s.text = v; })),
     texts: () => { const d = el("div"); s.texts.forEach((t, i) => d.append(field(s.texts.length > 1 ? `Text ${i + 1}` : "Text", input(t.includes("\n") ? "area" : "text", t, (v) => { s.texts[i] = v; })))); return d; },
     sub: () => field(LABEL.sub, input("text", s.sub, (v) => { s.sub = v; })),
     lines: () => field(LABEL.lines, input("area", s.lines, (v) => { s.lines = v; })),

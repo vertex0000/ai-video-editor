@@ -36,9 +36,13 @@ async function finish(job, onStatus) {
 const post = async (path, body) => (await (await ask(path, { method: "POST", headers: { "X-Editor": "1" }, body })).json()).job;
 
 /** Hand a video to the desktop tool, which lets Claude look at it. onStatus(text) says how far it is. */
-export async function editWithClaude(file, { model, language, wish }, onStatus) {
+export async function editWithClaude(file, { model, language, wish, team, photos }, onStatus) {
   onStatus("Passing the video to the desktop tool");
-  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish })}`, file), onStatus);
+  const sent = [];
+  for (const { name, preview } of photos) {
+    sent.push((await (await ask(`/api/photos?${new URLSearchParams({ name })}`, { method: "POST", headers: { "X-Editor": "1" }, body: preview })).json()).photo);
+  }
+  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, team: team ? "1" : "", photos: sent.join(",") })}`, file), onStatus);
 }
 
 /** Ask Claude to change an edit it made. */

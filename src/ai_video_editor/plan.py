@@ -16,6 +16,7 @@ STYLES = {
     "duo": "two slanted lines in capitals, white then coloured", "curve": "serif text on a curve", "count": "a number large beside its words",
     "punch": "big capitals, zooms and whooshes", "bigword": "soft captions with small zooms", "clean": "plain, spoken word coloured",
     "bold": "big capitals, spoken word coloured", "minimal": "one white word at a time", "boxed": "on a dark box, for busy pictures",
+    "pill": "dark words on a white pill low in the picture, the spoken word on a coloured pill; goes with the teal and pink themes",
 }
 FONTS = ["inter", "montserrat", "poppins", "anton", "bebas", "serif", "hand", "exo"]
 TRANSITIONS = ["zoom", "whip", "flash", "fade", "slide", "circle", "glitch"]
@@ -25,8 +26,12 @@ SOUNDS = {  # the same names as in docs/sounds.js
     "sparkle": "magic, something new or beautiful", "shutter": "a photo", "typing": "text being typed", "boom": "a heavy moment, a big number",
     "riser": "tension before a reveal (1.6 s, starts before it)", "wrong": "a mistake, a no",
 }
-THEMES = ["green", "purple", "blue", "light"]
+THEMES = ["green", "purple", "blue", "light", "teal", "pink"]
+PHOTO_TEMPLATES = ["title3d"]
 TEMPLATES = {  # name: (what it shows, the texts it needs, the texts it can have)
+    "title3d": ("huge slanted 3D letters dropping in, 1 or 2 short lines with \\n between, the second one yellow; a number counts up; sub is a small label above", ["text"], ["sub"]),
+    "tiles": ("tiles unfolding one by one for days, dates or a countdown; every line is \"small word | number\", text is a short 3D line under them", ["lines"], ["text"]),
+    "ticket": ("a cinema ticket with a short text; sub is small above it", ["text"], ["sub"]),
     "kinetic": ("a strong short line in big moving text; \\n between lines, the last one is coloured", ["text"], []),
     "search": ("an AI search bar typing a question that is asked", ["text"], ["sub"]),
     "stat": ("one number counting up; sub says what it is", ["text", "sub"], []),
@@ -52,48 +57,76 @@ def icons() -> list[str]:
     return re.findall(r'^  "([\w-]+)":', (WEB / "icons.js").read_text(encoding="utf-8"), re.M)
 
 
-def guide() -> str:
+SHAPE = {  # what a plan consists of
+    "about": '"2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video\'s."',
+    "look": '{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition}',
+    "fixes": '[{"words": [3, 5], "text": "what was really said"}]',
+    "key": "[positions of the words that carry the meaning, about one per caption]",
+    "cuts": '[{"start": 4.1, "end": 5.0, "why": "pause"}]',
+    "transitions": '[{"at": 12.4, "type": one of TRANSITIONS}]',
+    "scenes": '[{"tpl": one of TEMPLATES, "words": [20, 27], "theme": one of THEMES (optional), "color" and "bg": "#rrggbb" (optional), ...its texts}]',
+    "big_words": '[{"text": "FREEDOM", "words": [30, 33], "behind": true}]',
+    "icons": '[{"word": 14, "icon": "banknote", "text": "Money", "x": 0.2, "y": 0.25}]',
+    "sounds": '[{"word": 14, "sound": one of SOUNDS, "vol": 0.1-0.8}, {"at": 12.4, "sound": "boom"}]',
+}
+
+
+def _lists() -> list[tuple[set, str]]:
+    return [
+        ({"look"}, f"STYLES: {'; '.join(f'{k} ({v})' for k, v in STYLES.items())}"),
+        ({"look"}, f"FONTS: {', '.join(FONTS)} (leave out to keep the style's own)"),
+        ({"transitions"}, f"TRANSITIONS: {', '.join(TRANSITIONS)}"),
+        ({"sounds", "look"}, f"SOUNDS: {'; '.join(f'{k} ({v})' for k, v in SOUNDS.items())}"),
+        ({"scenes"}, f"THEMES: {', '.join(THEMES)} (the first three are dark with a glow; teal and pink are a bright Miami pair with sun rays and a beach, made for title3d, tiles and ticket: change between the two from scene to scene. Without a theme each template keeps its own colours. Keep the scenes of one video in one family of colours that suits it)"),
+        ({"scenes"}, "TEMPLATES:\n" + "\n".join(f"- {k}: {what}. Needs {', '.join(need)}{'; can have ' + ', '.join(can) if can else ''}" for k, (what, need, can) in TEMPLATES.items())),
+        ({"icons", "scenes"}, f"ICONS: {', '.join(icons())}"),
+    ]
+
+
+RULES = [  # (the parts of a plan it is about, or nothing for all of them; the rule)
+    (set(), "Read the pictures. Keep captions, icons and big words off faces and off text that is already in the video. x and y are the middle of an icon, scene or big word, 0 to 1 from the left and the top; leave them out of scenes and big words unless something is in the way."),
+    ({"fixes", "key"}, 'Captions show the words by themselves; do not write them again. Use "fixes" for misheard words, names, spelling and full stops (a full stop also ends a caption). Keep the speaker\'s language and meaning.'),
+    ({"cuts"}, "Cut long pauses, false starts and repeats. Leave about 0.1 s around words, and never cut into a word you keep. Leave pauses that carry feeling or show something."),
+    ({"transitions"}, "Transitions belong where the subject, place or shot changes, not on every cut. Use one or two kinds."),
+    ({"icons"}, '"icons": when a word names something that can be pictured (money, time, phone, a place, a feeling), show it as that word is said. Choose by meaning in the sentence, not by the word alone. Leave at least a second between them, and none during a scene.'),
+    ({"scenes"}, '"scenes" cover the picture, so use them where the speech explains, counts, lists or asks, and not where the picture itself matters. Usually 1 to 5 seconds, together under 40% of the video, never overlapping. "behind": true keeps the speaker in front of a kinetic or title3d scene.'),
+    ({"big_words"}, '"big_words" sit behind a person facing the camera, for the few strongest moments. Give them a "color" that stands out from the background there, and a word the caption is not already showing large.'),
+    ({"sounds"}, '"sounds" make a moment land: when an icon, scene or big word appears, or when a word or something in the picture calls for one (money: cash, a photo: shutter, a wrong answer: wrong). Choose by meaning. Usually one every 3 to 6 seconds at most, "vol" 0.2-0.4 under speech, never two at once, and none in sad or serious moments. You cannot hear the video, only its words and how loud it is, so do not claim to have listened to it.'),
+    (set(), 'Everything on screen must come from this video. Never make up a number, price, result, quote or chat. Every number has to be among the spoken words; if it was said in words, add "said": "fifty percent" with the exact words.'),
+    (set(), "Match the energy: calm speech gets few, soft effects; fast speech can take more."),
+    (set(), "No speech? Then edit to the pictures: cuts, transitions, a few big words or icons about what is seen."),
+]
+
+
+def shape(keys) -> str:
+    return "{\n" + ",\n".join(f'  "{k}": {SHAPE[k]}' for k in keys) + "\n}"
+
+
+def details(keys, photos=()) -> str:
+    """The names and rules that belong to these parts of a plan."""
+    keys = set(keys)
+    text = "\n".join(t for about, t in _lists() if about & keys)
+    text += "\n\nWhat makes it good:\n" + "\n".join(f"- {t}" for about, t in RULES if not about or about & keys)
+    if photos and "scenes" in keys:
+        text += (f"\n- The user gave photos for this video: {', '.join(photos)}. A title3d scene can have one: \"photo\": \"{photos[0]}\". It stands on the lower edge, "
+                 "in front of the title. Use each where the speech is about what it shows, and do not say it shows something it does not.")
+    return text
+
+
+TIMES = 'Times are seconds in the original video. Anything with a length can say "words": [first, last] (positions in the transcript) or "start" and "end".'
+
+
+def guide(photos=()) -> str:
     """How to write a plan. Goes to Claude together with the video's words and pictures."""
     return f"""You are the editor of this video. First understand it: who is in it, what they say and mean, what happens in the picture, what the mood is, where it gets interesting. Then make the whole edit as one JSON plan.
 
-Times are seconds in the original video. Anything with a length can say "words": [first, last] (positions in the transcript) or "start" and "end".
+{TIMES}
 
-{{
-  "about": "2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video's.",
-  "look": {{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition}},
-  "fixes": [{{"words": [3, 5], "text": "what was really said"}}],
-  "key": [positions of the words that carry the meaning, about one per caption],
-  "cuts": [{{"start": 4.1, "end": 5.0, "why": "pause"}}],
-  "transitions": [{{"at": 12.4, "type": one of TRANSITIONS}}],
-  "scenes": [{{"tpl": one of TEMPLATES, "words": [20, 27], "theme": one of THEMES (optional), "color" and "bg": "#rrggbb" (optional), ...its texts}}],
-  "big_words": [{{"text": "FREEDOM", "words": [30, 33], "behind": true}}],
-  "icons": [{{"word": 14, "icon": "banknote", "text": "Money", "x": 0.2, "y": 0.25}}],
-  "sounds": [{{"word": 14, "sound": one of SOUNDS, "vol": 0.1-0.8}}, {{"at": 12.4, "sound": "boom"}}]
-}}
+{shape(SHAPE)}
 
 Only "about" and "look" with a "style" are required, but a good edit uses what the video calls for.
 
-STYLES: {"; ".join(f"{k} ({v})" for k, v in STYLES.items())}
-FONTS: {", ".join(FONTS)} (leave out to keep the style's own)
-TRANSITIONS: {", ".join(TRANSITIONS)}
-SOUNDS: {"; ".join(f"{k} ({v})" for k, v in SOUNDS.items())}
-THEMES: {", ".join(THEMES)} (the first three are dark with a glow; without a theme each template keeps its own colours. Keep the scenes of one video in one family of colours that suits it)
-TEMPLATES:
-{chr(10).join(f"- {k}: {what}. Needs {', '.join(need)}{'; can have ' + ', '.join(can) if can else ''}" for k, (what, need, can) in TEMPLATES.items())}
-ICONS: {", ".join(icons())}
-
-What makes it good:
-- Read the pictures. Keep captions, icons and big words off faces and off text that is already in the video. x and y are the middle of an icon, scene or big word, 0 to 1 from the left and the top; leave them out of scenes and big words unless something is in the way.
-- Captions show the words by themselves; do not write them again. Use "fixes" for misheard words, names, spelling and full stops (a full stop also ends a caption). Keep the speaker's language and meaning.
-- Cut long pauses, false starts and repeats. Leave about 0.1 s around words, and never cut into a word you keep. Leave pauses that carry feeling or show something.
-- Transitions belong where the subject, place or shot changes, not on every cut. Use one or two kinds.
-- "icons": when a word names something that can be pictured (money, time, phone, a place, a feeling), show it as that word is said. Choose by meaning in the sentence, not by the word alone. Leave at least a second between them, and none during a scene.
-- "scenes" cover the picture, so use them where the speech explains, counts, lists or asks, and not where the picture itself matters. Usually 1 to 5 seconds, together under 40% of the video, never overlapping. "behind": true keeps the speaker in front of a kinetic scene.
-- "big_words" sit behind a person facing the camera, for the few strongest moments. Give them a "color" that stands out from the background there, and a word the caption is not already showing large.
-- "sounds" make a moment land: when an icon, scene or big word appears, or when a word or something in the picture calls for one (money: cash, a photo: shutter, a wrong answer: wrong). Choose by meaning. Usually one every 3 to 6 seconds at most, "vol" 0.2-0.4 under speech, never two at once, and none in sad or serious moments. You cannot hear the video, only its words and how loud it is, so do not claim to have listened to it.
-- Everything on screen must come from this video. Never make up a number, price, result, quote or chat. Every number has to be among the spoken words; if it was said in words, add "said": "fifty percent" with the exact words.
-- Match the energy: calm speech gets few, soft effects; fast speech can take more.
-- No speech? Then edit to the pictures: cuts, transitions, a few big words or icons about what is seen."""
+{details(SHAPE, photos)}"""
 
 
 class PlanError(ValueError):
@@ -104,7 +137,7 @@ def _digits(text: str) -> list[str]:
     return [n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)]
 
 
-def check(plan: dict, words: list[dict], length: float) -> dict:
+def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
     """The plan with every time worked out in seconds. Raises PlanError with all mistakes at once."""
     wrong: list[str] = []
     if not isinstance(plan, dict):
@@ -243,6 +276,13 @@ def check(plan: dict, words: list[dict], length: float) -> dict:
         scene = {"tpl": o["tpl"], **extras(o, where), **color(o, "bg", where), "behind": o.get("behind") is True}
         if o.get("theme") is not None and one_of(o["theme"], THEMES, f"{where}.theme"):
             scene["theme"] = o["theme"]
+        if o.get("photo") is not None:
+            if o["tpl"] not in PHOTO_TEMPLATES:
+                wrong.append(f"{where}: only {', '.join(PHOTO_TEMPLATES)} can have a photo")
+            elif not photos:
+                wrong.append(f"{where}: the user gave no photos, take \"photo\" out")
+            elif one_of(o["photo"], list(photos), f"{where}.photo"):
+                scene["photo"] = o["photo"]
         for k in [*need, *can]:
             v = o.get(k)
             if k in ("lines", "icons") and isinstance(v, str):

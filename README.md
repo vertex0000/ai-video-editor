@@ -40,6 +40,10 @@ Claude Code needs a Pro plan or higher. Without it, the Claude app can still mak
 
 **In the editor:** double-click **AI Video Editor** and add a video. Claude starts by itself. Afterwards, tell it in the chat what to change, or change it yourself.
 
+**The team:** in the editor a small team of Claude agents makes the edit. A director watches the video and plans every shot; then separate agents do the cuts, captions, motion, pictures (b-roll) and sounds, and a reviewer checks the whole. The chat shows what each one did. This asks Claude 7 times or a few more, so it uses more of your plan; switch off *Work as a team of agents* in the Claude panel to let one Claude do everything. Later changes in the chat are always made by one Claude, and so are edits from the Claude app.
+
+**Photos:** *Add photos for the edit* in the Claude panel, before you press *Let Claude edit it*. Small copies go to Claude, and the photos can appear under 3D titles. People are cut out by themselves. For things and animals use a PNG with a see-through background; any other photo is shown whole. For the bright pink and teal look, tell Claude "GTA style: 3D titles, pill captions, teal and pink".
+
 **In the Claude app:** say "Edit `C:\Users\you\Videos\reel1.mp4`". The finished edit opens in the editor.
 
 The first video takes longer, because the speech AI (about 500 MB) downloads once. Press **Export** to save the video. It records in real time, so a one-minute video takes about a minute.
@@ -50,11 +54,11 @@ How it works: the tool writes down the words with their times (Whisper, on your 
 
 ### In the editor
 
-- **Captions:** 14 styles. Colours, font, size, height, glow, capitals and zoom can be changed for each.
+- **Captions:** 15 styles. Colours, font, size, height, glow, capitals and zoom can be changed for each.
 - **Sounds:** water drop, bell, pop, click, ding, money and more, all made by the editor itself, plus your own sound files. They sit on their own track on the timeline.
 - **Make a look from a picture:** copy the prompt in the Captions, Motion or Cuts panel, send it to Claude with your picture, and paste the answer. It becomes a caption style, a motion template or a transition that is saved in your browser. The code is only settings (JSON); the editor never runs it.
 - **Template library:** the captions, motion scenes and transitions come from a public Supabase table, so every browser shows the same ones. Without a connection the editor uses the copy from last time, or its own looks. `library/templates.sql` makes the table and says what goes in it. The built-in ones can only be changed from the Supabase dashboard. Your own looks go in with **Save to library** in the editor, after signing in; `library/owner.sql` makes one login the owner, and nobody else can add anything.
-- **Motion:** 18 animated full-screen scenes, each with its own look: bold lines, marker, old to new, running bands, quote, big number, ring, chart, price card, steps, checklist, side by side, connected boxes, AI search, notifications, phone chat, floating icons with your own logo, app screen with your own screenshot. Main colour, background and backdrop can be changed in every scene.
+- **Motion:** 21 animated full-screen scenes, each with its own look: 3D title with your photo in front, day tiles, ticket, bold lines, marker, old to new, running bands, quote, big number, ring, chart, price card, steps, checklist, side by side, connected boxes, AI search, notifications, phone chat, floating icons with your own logo, app screen with your own screenshot. Main colour, background and backdrop can be changed in every scene.
 - **Graphics:** one giant word behind the speaker's head, and icon cards (209 icons).
 - **Cuts:** 7 transitions (Zoom, Whip, Flash, Fade, Slide, Circle, Glitch) with length, colour and sound; pause cutting.
 - **Moving things:** drag any caption, word, icon or motion scene on the video, with the mouse or a finger. Captions move together, or one alone with "Move only this caption".

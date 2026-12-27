@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body data-tab="library">
 
@@ -86,6 +86,13 @@
     <div id="autoLocal" hidden>
       <p class="hint">Claude listens to the video and looks at it, then makes the whole edit: captions, cuts, transitions, motion scenes and icons for what is said. All of it can be changed.</p>
       <label class="f inline">Start as soon as I add a video <input type="checkbox" id="autoStart" checked></label>
+      <label class="f inline">Work as a team of agents <input type="checkbox" id="autoTeam" checked></label>
+      <p class="hint">A director plans every shot, then separate agents do the cuts, captions, motion, pictures and sounds, and one checks it all. It uses more of your Claude plan. Switch it off for one Claude doing everything.</p>
+      <label class="btn block">Add photos for the edit
+        <input type="file" id="photoFile" accept="image/*" multiple class="sr">
+      </label>
+      <div class="photos" id="photos"></div>
+      <p class="hint">Claude can put them under 3D titles. People are cut out by themselves; for things and animals use a PNG with a see-through background.</p>
       <button class="btn primary block" id="autoBtn" data-task>Let Claude edit it</button>
       <p class="hint">Still pictures from the video and the words said in it go to Claude, through your own Claude account, and count towards your plan. The video file stays on this computer. The language and quality of the speech AI are set in Captions.</p>
     </div>
@@ -346,6 +353,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=18"></script>
+<script type="module" src="app.js?v=19"></script>
 </body>
 </html>
