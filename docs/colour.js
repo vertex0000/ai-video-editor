@@ -564,12 +564,13 @@ export function colourPanel(box, h) {
   }
   let pictured; // the video that the small pictures show
   function render(again = false) {
-    if (!open()) return;
-    if (pictured !== h.clip()?.mediaId) { pictured = h.clip()?.mediaId; setTimeout(drawLooks, pictured ? 300 : 0); } // the first frame needs a moment
     const g = now(), count = g?.nodes.length || 1;
+    // these are also shown in Effects & Presets, which can be open without this panel
+    if (pictured !== h.clip()?.mediaId) { pictured = h.clip()?.mediaId; setTimeout(drawLooks, pictured ? 300 : 0); } // the first frame needs a moment
+    for (const b of looks.children) b.classList.toggle("on", (g?.look || "") === b.dataset.grade && !!(g?.look || !isActive(g)));
+    if (!open()) return;
     ui.node = Math.min(ui.node, count - 1);
     const o = node(), key = JSON.stringify([h.clip()?.id, mine(), count, ui, g?.nodes.map((q) => [q.off, q.name, !!q.window, !!q.qualifier, q.person]), o.window?.shape, !!o.qualifier?.hue, !!o.mixer?.mono, o.lut, Object.keys(o.track || {}), h.P().clips.length, h.busy()]);
-    for (const b of looks.children) b.classList.toggle("on", (g?.look || "") === b.dataset.grade && !!(g?.look || !isActive(g)));
     if (!again && key === built) { syncs.forEach((f) => f()); return showWindow(); }
     built = key;
     syncs = [];

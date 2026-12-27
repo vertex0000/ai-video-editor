@@ -1,0 +1,158 @@
+/* Movable panels on a computer screen (panels.js). Everything here needs html.ws, which is off on a phone. */
+.spaces, #windowBtn, .rail .desk, .start, .comp, .media-cols, .media-info, .find, .heads .cols, .media :is(.type, .size) { display: none; }
+@media (min-width: 761px) {
+  #windowBtn { display: block; height: 26px; padding: 0 9px; border-radius: 3px; }
+  #windowBtn:hover, #windowBtn[aria-expanded=true] { background: var(--hover); }
+  .top h1 { flex: none; }
+  #windowBtn { margin-right: auto; }
+}
+.ws body, .ws body.home, .ws body:not(.home) { grid-template: "top" 38px "rail" 34px / minmax(0, 1fr); align-content: start; }
+.ws .rail { padding-right: 32%; }
+.ws .spaces { display: flex; grid-area: rail; justify-self: end; align-items: center; max-width: 31%; overflow-x: auto; scrollbar-width: none; z-index: 3; }
+.spaces button { flex: none; height: 28px; padding: 0 9px; color: var(--muted); white-space: nowrap; }
+.spaces button:hover, .spaces button.on { color: var(--ink); }
+.spaces button.on { color: var(--accent); }
+.spaces span { margin-left: 6px; }
+
+.ws .dock { position: fixed; grid-area: auto; max-height: none; margin: 0; border-radius: 0 0 3px 3px; }
+.ws .dock:not(.shown) { display: none !important; }
+.ws .dock.shown { display: block; }
+.ws .dock.shown:is(#chat, .timeline, [data-panel=library]) { display: flex; flex-direction: column; }
+.ws #panel > .dock, .ws #props { background: var(--panel); padding: 12px; overflow-y: auto; }
+.ws #props:empty::before { content: "Select a clip, caption or graphic to change it here."; color: var(--muted); }
+.ws .dock > .tab, .ws #panel > .dock > :is(h2, .title):first-child, .ws #props > h2:first-child { display: none; }
+.ws #view { inset: 10px; width: calc(100% - 20px); height: calc(100% - 48px); }
+.ws #middle { top: 0; }
+.ws .stage { overflow: hidden; background: #1a1a1a; }
+.ws .home .shape, .ws .home #exportBtn { display: none; }
+.ws .home .chat { padding: 0 10px 10px; }
+.ws .talk > :first-child { margin-top: auto; }
+.ws .rail :is([data-tab=motion], [data-tab=text], [data-tab=sounds]) { display: none; }
+.ws .rail .desk { display: flex; }
+/* the looks are in Effects & Presets, so the tools keep only their settings */
+.ws [data-folder], .ws [data-folder] + .hint, .ws #panel .make, .ws [data-panel=pauses] > h2:first-child + .hint { display: none; }
+
+.ws .home .start { position: absolute; inset: 0; bottom: 28px; margin: auto; width: 210px; height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; border-radius: 3px; background: #242424; font-size: 15px; cursor: pointer; }
+.ws .home .start:hover { background: var(--raised); }
+.start svg { width: 40px; height: 40px; stroke-width: 1; }
+.ws .comp { position: absolute; left: 0; right: 0; bottom: 0; height: 28px; display: flex; align-items: center; gap: 16px; padding: 0 10px; background: var(--panel); border-top: 1px solid var(--line); color: var(--muted); font-variant-numeric: tabular-nums; }
+.comp select { width: auto; padding: 1px 6px; color: var(--accent); }
+#compTime { color: var(--accent); }
+
+.ws .find { display: block; width: 100%; height: 26px; padding: 0 8px 0 26px; border: 1px solid #4a4a4a; border-radius: 3px; background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a6a6a6' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='6'/%3E%3Cpath d='m15 15 5 5'/%3E%3C/svg%3E") 6px center / 15px no-repeat; }
+.ws #panel > [data-panel=presets].shown { display: flex; flex-direction: column; padding: 8px 0 0; }
+.ws #presetFind { flex: none; width: calc(100% - 16px); margin: 0 8px 6px; }
+#presetList { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
+#presetList > .hint { padding: 0 12px; }
+.folder, .preset { display: flex; align-items: center; width: 100%; height: 24px; padding: 0 8px 0 calc(24px + var(--depth, 0) * 16px); text-align: left; white-space: nowrap; overflow: hidden; }
+.folder::before { content: ""; flex: none; margin-left: -14px; margin-right: 8px; border: solid transparent; border-width: 4px 0 4px 6px; border-left-color: var(--muted); }
+.folder[aria-expanded=true]::before { transform: rotate(90deg); }
+.preset-row { display: flex; }
+.preset-row .preset { flex: 1; color: #cfcfcf; }
+.preset.make-row { padding-left: 40px; color: var(--accent); }
+:is(.folder, .preset):hover, .preset-row:hover { background: var(--raised); }
+.preset-row.on { background: #4a4a4a; }
+.preset-row.on .preset { color: #fff; }
+.preset-add { width: 28px; padding: 0; color: var(--muted); }
+.preset-add:hover { color: var(--ink); }
+.ws :is(.folder, .preset, .preset-add):focus-visible { outline-offset: -2px; }
+.preset-preview { position: fixed; z-index: 700; width: 210px; padding: 5px; border-radius: 4px; background: #0d0d0d; border: 1px solid #4a4a4a; box-shadow: 0 8px 28px rgb(0 0 0 / .55); pointer-events: none; }
+.preset-preview canvas { display: block; width: 100%; border-radius: 2px; }
+.preset-preview.styles { display: block; margin: 0; }
+.preset-preview.styles button { width: 100%; height: 84px; box-shadow: none; }
+
+.ws #panel > [data-panel=library] { padding: 8px 0 0; }
+.ws #mediaFind { flex: none; width: calc(100% - 16px); margin: 0 8px 6px; }
+.ws .media-info:not([hidden]) { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; flex: none; padding: 0 8px 8px; color: var(--muted); }
+.media-info canvas { width: 92px; height: 52px; object-fit: contain; background: #0d0d0d; }
+.media-info :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-info b { color: var(--ink); font-weight: 600; }
+.ws .media-cols, .ws .media button { display: grid; grid-template-columns: minmax(0, 1fr) 40px 54px 44px; column-gap: 8px; align-items: center; padding: 0 8px; height: 24px; border-radius: 0; }
+.ws .media-cols { flex: none; border: solid var(--line); border-width: 1px 0; color: var(--muted); font-size: 12px; }
+.ws .media .thumb { display: none; }
+.ws .media :is(.type, .size) { display: block; color: var(--muted); white-space: nowrap; }
+.ws .media .name { align-self: center; font-weight: 400; }
+.ws .media small { align-self: center; }
+.ws .media button:first-child:not(:hover) { background: none; }
+.ws #libraryHint { padding: 0 8px; }
+.ws .miss { opacity: .15; }
+.ws .media .miss { display: none; }
+
+.ws .tools { grid-template-columns: auto minmax(60px, 240px) auto 1fr auto; }
+.ws .time { min-width: 150px; }
+.ws .tools .play { justify-self: center; }
+.ws .heads .cols { display: inline; padding-left: 54px; color: var(--muted); font-size: 12px; }
+.ws .heads .cols::before { content: none; }
+.ws .tools { flex: none; }
+.ws .tracks { flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
+.ws .timeline { container-type: inline-size; }
+@container (max-width: 720px) {
+  .tools { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+  .time { min-width: 0; }
+}
+/* work in progress and errors stay in sight when the chat is closed */
+.ws #chat:not(.shown) { display: contents !important; }
+.ws #chat:not(.shown) > :not(.status) { display: none; }
+.ws #chat:not(.shown) > .status { position: fixed; z-index: 800; right: 16px; bottom: 16px; width: 320px; margin: 0; box-shadow: 0 4px 18px rgb(0 0 0 / .5); }
+
+.dock-bar, .dock-frame, .dock-seam, .dock-window { position: fixed; }
+.dock-bar { display: flex; align-items: stretch; background: var(--panel); border-radius: 3px 3px 0 0; box-shadow: inset 0 -1px var(--line); padding-right: 16px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.dock-bar::after { content: ""; position: absolute; right: 5px; top: 9px; width: 7px; height: 10px; background: radial-gradient(circle, #6c6c6c 1px, transparent 1.3px) 0 0 / 3.5px 3.5px; cursor: grab; }
+.dock-tabs { flex: 0 1 auto; display: flex; overflow: hidden; }
+.dock-tab { flex: none; display: flex; align-items: center; padding: 0 2px 0 0; color: var(--muted); touch-action: none; }
+.dock-tab.on { color: var(--ink); }
+.dock-tab.on .dock-name { box-shadow: inset 0 -2px #b4b4b4; }
+.dock-tab:hover { color: var(--ink); }
+.dock-name { height: 28px; padding: 0 2px; margin: 0 2px; font-weight: 600; white-space: nowrap; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
+.dock-menu, .dock-x, .dock-add { display: grid; place-items: center; width: 18px; height: 20px; padding: 0; border-radius: 3px; color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; }
+.dock-tab :is(.dock-x, .dock-menu) { opacity: 0; }
+.dock-tab :is(.dock-x, .dock-menu):focus-visible, .dock-tab:hover .dock-x, .dock-tab.on :is(.dock-x, .dock-menu) { opacity: 1; }
+.dock-tab:not(.on) :is(.dock-menu, .dock-add) { display: none; }
+/* names under each other, each opens in place */
+.dock-bar.stacked { padding: 0; pointer-events: none; background: none; box-shadow: none; }
+.dock-bar.stacked::after { content: none; }
+.stacked .dock-tabs { flex: 1; flex-direction: column; }
+.stacked .dock-tab { height: 28px; background: var(--panel); border-top: 2px solid var(--bg); pointer-events: auto; }
+.stacked .dock-tab:first-child { border-top: 0; border-radius: 3px 3px 0 0; }
+.stacked .dock-tab .dock-name { flex: 1; height: 100%; max-width: none; text-align: left; box-shadow: none; }
+:is(.dock-menu, .dock-x, .dock-add):hover { background: var(--hover); color: var(--ink); }
+.dock-more { flex: none; padding: 0 6px; color: var(--muted); }
+.dock-more:hover { color: var(--ink); }
+.dock-frame { pointer-events: none; border-radius: 3px; }
+.dock-frame.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.dock-seam { touch-action: none; }
+.dock-seam.row { cursor: col-resize; }
+.dock-seam.col { cursor: row-resize; }
+.dock-seam:hover { background: linear-gradient(var(--accent), var(--accent)) center / 100% 100%; opacity: .5; }
+.dock-window { background: #0d0d0d; border: 1px solid #4a4a4a; border-radius: 4px; box-shadow: 0 8px 28px rgb(0 0 0 / .55); cursor: move; touch-action: none; }
+.dock-window .dock-x { position: absolute; right: 3px; top: 0; height: 17px; }
+.dock-window i { position: absolute; right: -7px; bottom: -7px; width: 16px; height: 16px; cursor: nwse-resize; }
+
+.dock-moving, .dock-moving * { user-select: none !important; -webkit-user-select: none !important; }
+.dock-moving.row * { cursor: col-resize !important; }
+.dock-moving.col * { cursor: row-resize !important; }
+.dock-moving.grab * { cursor: grabbing !important; }
+.dock-over { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 900; pointer-events: none; }
+.dock-over polygon { fill: rgb(75 160 255 / .1); stroke: rgb(75 160 255 / .55); stroke-width: 1; }
+.dock-over .on { fill: rgb(75 160 255 / .45); }
+.dock-over .line { fill: #fff; stroke: none; }
+.dock-over .edge { fill: rgb(63 191 160 / .8); stroke: none; }
+.dock-ghost { position: fixed; left: 0; top: 0; z-index: 901; padding: 4px 10px; border-radius: 3px; background: #000; border: 1px solid #5a5a5a; pointer-events: none; }
+
+.dock-list { position: fixed; z-index: 1000; min-width: 210px; max-height: calc(100vh - 8px); overflow-y: auto; padding: 4px; border-radius: 4px; background: #2b2b2b; border: 1px solid #4a4a4a; box-shadow: 0 8px 28px rgb(0 0 0 / .55); font-size: 13px; }
+.dock-list button { display: flex; align-items: center; width: 100%; padding: 4px 12px 4px 26px; border-radius: 3px; text-align: left; position: relative; white-space: nowrap; }
+.dock-list button:is(:hover, :focus-visible):not(:disabled) { background: var(--fill); color: #fff; outline: 0; }
+.dock-list button.on::before { content: "✓"; position: absolute; left: 9px; }
+.dock-list kbd { margin-left: auto; padding-left: 24px; font: inherit; color: var(--muted); }
+.dock-list p { margin: 4px 10px 2px; max-width: 260px; color: var(--muted); }
+.dock-list hr { margin: 4px 0; }
+.ws body[data-tab=library] .rail [data-tab=captions]:not(.on) { background: none; color: var(--muted); }
+.ws #props > h2:first-child + .f { margin-top: 0; }
+.ws .home .promo { margin: auto 8px 8px; padding: 8px 12px; }
+.dock-none { position: fixed; inset: 45% 0 auto; margin: 0; text-align: center; color: var(--muted); }
+/* the composition and Project have their own way to add a video */
+.ws .composer:has(#ask[hidden]) { display: none; }
+@container (max-width: 720px) { .ws .tools .find { width: 130px; } }
+/* colour: its looks are a folder too, and the panel's name is not inside the section */
+.ws #colour > details:has([data-folder]) { display: none; }
+.ws .scopes { top: -12px; }
