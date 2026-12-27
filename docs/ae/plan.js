@@ -1,11 +1,11 @@
 // Makes the plans that After Effects builds: a motion scene, a set of captions, or a transition between two layers.
-import { STYLES, chunkWords, captionAt } from "../core.js?v=18";
-import { drawCaption } from "../draw.js?v=18";
-import { TEMPLATES, colours, drawScene } from "../scenes.js?v=18";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=18";
-import { mine } from "../recipe.js?v=18";
-import { shared } from "../library.js?v=18";
-import { Recorder, record, colour, thin, r2, r4, parts, apply } from "./record.js?v=18";
+import { STYLES, chunkWords, captionAt } from "../core.js?v=19";
+import { drawCaption } from "../draw.js?v=19";
+import { TEMPLATES, background, colours, drawScene } from "../scenes.js?v=19";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=19";
+import { mine } from "../recipe.js?v=19";
+import { shared } from "../library.js?v=19";
+import { Recorder, record, colour, thin, r2, r4, parts, apply } from "./record.js?v=19";
 
 const rgb = (css) => colour(css).slice(0, 3).map(r4);
 const still = (v) => [[0, v]];
@@ -19,7 +19,10 @@ const block = (name, color, w, h, x, y, end, more = {}) => ({
 function backdrop(g, W, H, end) {
   const th = colours(g), u = Math.min(W, H), step = u / 12, out = [];
   out.push(block("Background", g.bg, W, H, W / 2, H / 2, end, g.bg2 ? { fade: { from: still([0, 0]), to: still([0, H]), a: rgb(g.bg), b: rgb(g.bg2) } } : {}));
-  if (g.back === "glow") {
+  if (g.back === "rays" || g.back === "beach") {
+    const all = record((ctx, t) => background(ctx, th, g.back, t, W, H * 1.5, g.bg2), { W, H, fps: 5, start: 0, end });
+    out.push(...all.layers.slice(1)); // the first one is the plain colour that is already there
+  } else if (g.back === "glow") {
     const big = Math.max(W, H), k = th.light ? 0.5 : 1, R = big * (th.light ? 0.45 : 0.34), r = R * 0.42, c = 0.5523 * r;
     const ring = [[0, -r, -c, -r, c, -r], [r, 0, r, -c, r, c], [0, r, c, r, -c, r], [-r, 0, -r, c, -r, -c]].map((p) => p.map(r2));
     // After Effects may stop a blur at the edge of its shape, which makes it square. Two specks far outside make that edge wide enough.

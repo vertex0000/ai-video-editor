@@ -1,6 +1,6 @@
 // Everything that is painted on top of a video frame: captions, big words, and the person cut-out.
-import { strongest, isStrong, graphemes } from "./core.js?v=18";
-import { ICONS } from "./icons.js?v=18";
+import { strongest, isStrong, graphemes } from "./core.js?v=19";
+import { ICONS } from "./icons.js?v=19";
 
 const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const PERSON_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
@@ -84,7 +84,7 @@ export function drawCaption(ctx, cap, look, W, H, t, part = "all") {
   const at = part === "front" ? null : cap.chunk.words.find((w) => w.at)?.at; // this caption was moved by itself
   if (at) look = { ...look, x: at[0], y: at[1], behindY: at[1] };
   ctx.translate(W * ((part === "front" ? look.frontX : look.x) - 0.5), 0);
-  const draw = { line: drawLine, stack: drawStack, flow: drawFlow, duo: drawDuo, curve: drawCurve, count: drawCount, custom: drawCustom }[look.layout];
+  const draw = { line: drawLine, stack: drawStack, flow: drawFlow, duo: drawDuo, curve: drawCurve, pill: drawPill, count: drawCount, custom: drawCustom }[look.layout];
   draw(ctx, cap, look, W, H, t, part);
   ctx.restore();
 }
@@ -124,6 +124,38 @@ function drawLine(ctx, cap, look, W, H, t) {
       if (active && look.glow > 0.05) lightUp(ctx, size, color, look.glow);
       ctx.fillStyle = color;
       ctx.fillText(words[i], -widths[i] / 2, 0);
+      ctx.restore();
+      x += widths[i] + space;
+    }
+  });
+}
+
+/** Dark words on a white pill; the spoken word sits on a coloured pill of its own. */
+function drawPill(ctx, cap, look, W, H, t) {
+  const size = Math.min(W, H) * look.size * look.scale, list = cap.chunk.words;
+  setFont(ctx, look.font, size);
+  const text = list.map((w) => wordText(w, look.upper)), widths = text.map((s) => ctx.measureText(s).width);
+  const pad = size * 0.32, space = Math.max(size * 0.5, ctx.measureText(" ").width), high = size * 1.75;
+  const sheet = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill(); };
+  wrap(list, (i) => widths[i], space, W * 0.8).forEach((l, n, all) => {
+    const y = H * look.y + high * 1.06 * (n + 0.5 - all.length / 2);
+    let x = (W - l.w) / 2;
+    ctx.save();
+    ctx.shadowColor = "rgba(40,10,40,0.25)";
+    ctx.shadowBlur = size * 0.5;
+    ctx.shadowOffsetY = size * 0.12;
+    sheet(x - pad * 2, y - high / 2, l.w + pad * 4, high, "#ffffff");
+    ctx.restore();
+    for (const i of l.idx) {
+      const active = i === cap.active, p = active ? fadeIn(t, list[i].start, 0.12) : 1;
+      ctx.save();
+      ctx.translate(x + widths[i] / 2, y);
+      if (active) {
+        ctx.scale(0.85 + 0.15 * p, 0.85 + 0.15 * p);
+        sheet(-widths[i] / 2 - pad, -size * 0.67, widths[i] + pad * 2, size * 1.34, look.highlight);
+      }
+      ctx.fillStyle = active ? (isLight(look.highlight) ? "#1a1418" : "#ffffff") : look.color;
+      ctx.fillText(text[i], -widths[i] / 2, size * 0.02);
       ctx.restore();
       x += widths[i] + space;
     }

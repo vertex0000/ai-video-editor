@@ -1,11 +1,11 @@
 // Looks that a person adds by pasting code: caption styles, motion scenes and transitions.
 // The code is a list of settings (JSON). It is read and checked here and never run as a program.
-import { STYLES } from "./core.js?v=18";
-import { FONTS } from "./draw.js?v=18";
-import { ICONS } from "./icons.js?v=18";
-import { TRANSITIONS } from "./transitions.js?v=18";
-import { TEMPLATES, BACKS } from "./scenes.js?v=18";
-import { MOVES } from "./moves.js?v=18";
+import { STYLES } from "./core.js?v=19";
+import { FONTS } from "./draw.js?v=19";
+import { ICONS } from "./icons.js?v=19";
+import { TRANSITIONS } from "./transitions.js?v=19";
+import { TEMPLATES, BACKS } from "./scenes.js?v=19";
+import { MOVES } from "./moves.js?v=19";
 
 // ---------- what may be in a recipe ----------
 // Each rule takes (value, path, problems) and gives back a safe value. A wrong value is reported and left out.

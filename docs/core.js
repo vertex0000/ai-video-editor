@@ -20,6 +20,7 @@ export const STYLES = {
   clean: style("Clean", "line", "montserrat", "#ffe600", 3, { size: 0.07, outline: 0.012, pop: 1.12, glow: 0 }),
   bold: style("Bold", "line", "montserrat", "#3cff5a", 2, { size: 0.085, outline: 0.016, pop: 1.2, upper: true, glow: 0 }),
   minimal: style("Minimal", "line", "montserrat", "#ffffff", 1, { size: 0.075, outline: 0.006, pop: 1, glow: 0 }),
+  pill: style("Pill", "pill", "montserrat", "#ff3f9e", 3, { color: "#33272e", size: 0.058, glow: 0, y: 0.88 }),
   boxed: style("Boxed", "line", "montserrat", "#ffe600", 4, { size: 0.06, outline: 0, box: true, pop: 1, glow: 0 }),
 };
 

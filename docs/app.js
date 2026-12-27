@@ -1,29 +1,32 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=18";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=18";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=18";
-import { ICONS } from "./icons.js?v=18";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=18";
-import { place as scenery } from "./place.js?v=18";
-import { drawTry } from "./tryout.js?v=18";
-import { MOVES, drawMove } from "./moves.js?v=18";
-import { buildEdit } from "./auto.js?v=18";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=18";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=18";
+} from "./core.js?v=19";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, headTop, isLight } from "./draw.js?v=19";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=19";
+import { ICONS } from "./icons.js?v=19";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=19";
+import { place as scenery } from "./place.js?v=19";
+import { preparePhoto, previewOf } from "./photo.js?v=19";
+import { drawTry } from "./tryout.js?v=19";
+import { MOVES, drawMove } from "./moves.js?v=19";
+import { buildEdit } from "./auto.js?v=19";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=19";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=19";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
 const scroller = $("scroller"), content = $("content");
 const phone = matchMedia("(max-width: 760px)");
 
-const pictures = new Map(); // id -> image for app screens (never changes with undo)
+const pictures = new Map(); // id -> image for app screens and titles (never changes with undo)
+const photoFiles = new Map(); // id of a title's photo -> its file, to prepare it in another way
+const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=18";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=18";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=18";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=19";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=19";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=19";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -88,7 +91,7 @@ function refresh() {
   if (P.font !== st.font) look.keyFont = null; // a chosen font also applies to the big word
   T = Math.min(T, total);
   if (selected && !getSelected()) selected = null;
-  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.filter((g) => g.move).map((g) => g.font), ...P.graphics.flatMap((g) => recipeFonts(TEMPLATES[g.tpl]?.recipe))]).then(repaint);
+  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.filter((g) => g.move).map((g) => g.font), ...P.graphics.flatMap((g) => [...recipeFonts(TEMPLATES[g.tpl]?.recipe), ...(TEMPLATES[g.tpl]?.fonts || [])])]).then(repaint);
   if (needsPerson() && !personReady()) startPerson();
   sizeView();
   renderControls();
@@ -190,7 +193,7 @@ function paint(video, t) {
   if (person) ctx.drawImage(person, 0, 0);
   shown.filter((g) => !g.behind).forEach(draw);
   // white words would vanish on a light scene
-  const on = scene && isLight(scene.bg) ? { ...look, color: "#15161c", highlight: isLight(look.highlight) ? (isLight(scene.color) ? "#15161c" : scene.color) : look.highlight, glow: 0 } : look;
+  const on = scene && isLight(scene.bg) && look.layout !== "pill" ? { ...look, color: "#15161c", highlight: isLight(look.highlight) ? (isLight(scene.color) ? "#15161c" : scene.color) : look.highlight, glow: 0 } : look;
   if (cap) drawCaption(ctx, cap, on, W, H, t, capBehind ? "front" : "all");
   boxes = null;
   showPicked();
@@ -849,16 +852,28 @@ function sceneProps(box, s) {
       put({ image: id }, "image");
     } catch { say("Couldn't open that picture. Try a PNG or JPG.", { bad: true }); }
   }, { accept: "image/*" });
+  const photo = input("file", "", () => photo.files[0] && task(async () => put({ image: await addPhoto(photo.files[0]) }, "image")), { accept: "image/*" });
   const makers = {
+    photo: () => {
+      const d = el("div"), file = photoFiles.get(s.image);
+      d.append(field("Photo in front of the title", photo));
+      if (file) d.append(field("Use", choice({ cut: "Cut-out", whole: "Whole photo" }, pictures.get(s.image).wide ? "whole" : "cut", (v) => task(async () => put({ image: await addPhoto(file, v === "whole") }, "image")))));
+      if (s.image) {
+        const size = input("range", s.photoSize, (v) => put({ photoSize: +v }, "photoSize"), { min: 0.4, max: 1.8, step: 0.01 });
+        size.value = s.photoSize;
+        d.append(field("Photo size", size), button("Remove photo", () => put({ image: null }, "image"), "btn block"));
+      }
+      return d;
+    },
     texts: () => {
       const d = el("div");
       s.texts.forEach((t, i) => d.append(field(s.texts.length > 1 ? `Text ${i + 1}` : "Text", input(t.includes("\n") ? "textarea" : "text", t, (v) => put({ texts: P.graphics.find((g) => g.id === s.id).texts.with(i, v) }, `texts${i}`)))));
       return d;
     },
-    text: () => field(s.tpl === "kinetic" ? "Text (the last line is coloured)" : { stat: "Number", ring: "Number", compare: "Two titles, with | between", swap: "Old line, then new line", highlight: "Text (the last line is marked)", quote: "Quote", price: "Price", search: "What gets typed", phone: "Name in the chat", nodes: "Middle box" }[s.tpl] || "Title",
-      input(["kinetic", "swap", "highlight", "quote"].includes(s.tpl) ? "textarea" : "text", s.text, (v) => put({ text: v }, "text"))),
-    sub: () => field({ search: "Hint before typing", stat: "Under the number", ring: "Under the ring", quote: "Who said it", phone: "Notification (leave empty for none)" }[s.tpl] || "Plan name", input("text", s.sub || "", (v) => put({ sub: v }, "sub"))),
-    lines: () => field({ phone: "Messages, one per line. Start a reply with >", nodes: "Boxes, one per line", checklist: "Points, one per line", steps: "Steps, one per line", compare: "Left | right, one pair per line", alerts: "Title | message, one per line" }[s.tpl] || "Features, one per line", input("textarea", s.lines || "", (v) => put({ lines: v }, "lines"))),
+    text: () => field(s.tpl === "kinetic" ? "Text (the last line is coloured)" : { stat: "Number", ring: "Number", compare: "Two titles, with | between", swap: "Old line, then new line", highlight: "Text (the last line is marked)", quote: "Quote", title3d: "Title (the last line is yellow)", tiles: "Line under the tiles", ticket: "Big text", price: "Price", search: "What gets typed", phone: "Name in the chat", nodes: "Middle box" }[s.tpl] || "Title",
+      input(["kinetic", "swap", "highlight", "quote", "title3d"].includes(s.tpl) ? "textarea" : "text", s.text, (v) => put({ text: v }, "text"))),
+    sub: () => field({ search: "Hint before typing", stat: "Under the number", ring: "Under the ring", quote: "Who said it", title3d: "Small label above", ticket: "Small text above", phone: "Notification (leave empty for none)" }[s.tpl] || "Plan name", input("text", s.sub || "", (v) => put({ sub: v }, "sub"))),
+    lines: () => field({ phone: "Messages, one per line. Start a reply with >", nodes: "Boxes, one per line", checklist: "Points, one per line", steps: "Steps, one per line", compare: "Left | right, one pair per line", alerts: "Title | message, one per line", tiles: "Small word | number, one tile per line" }[s.tpl] || "Features, one per line", input("textarea", s.lines || "", (v) => put({ lines: v }, "lines"))),
     values: () => field("Numbers, with commas between", input("text", s.values || "", (v) => put({ values: v }, "values"))),
     icon: () => field(s.tpl === "orbit" ? "Middle icon" : "Icon", choice(names, s.icon, (v) => put({ icon: v }, "icon"))),
     icons: () => {
@@ -1082,6 +1097,44 @@ function use(name) {
   s.append(u);
   return s;
 }
+/** Get a photo ready for titles. Returns its id in pictures. */
+async function addPhoto(file, whole = false) {
+  say("Getting the photo ready", { value: null });
+  let photo;
+  try { photo = await preparePhoto(file, whole); } catch (err) {
+    console.error(err);
+    throw new Error("Couldn't open that picture. Try a PNG or JPG.");
+  }
+  const id = uid();
+  pictures.set(id, photo);
+  photoFiles.set(id, file);
+  return id;
+}
+let photoCount = 0;
+function showPhotos() {
+  $("photos").replaceChildren(...photos.map((p) => {
+    const b = el("button"), img = el("img");
+    b.type = "button";
+    b.title = `Take out ${p.name}`;
+    b.setAttribute("aria-label", b.title);
+    img.src = p.url;
+    img.alt = p.name;
+    b.append(img);
+    b.onclick = () => { photos.splice(photos.indexOf(p), 1); showPhotos(); };
+    return b;
+  }));
+}
+$("photoFile").onchange = () => {
+  const files = [...$("photoFile").files].slice(0, 12 - photos.length);
+  $("photoFile").value = "";
+  if (files.length) task(async () => {
+    for (const f of files) {
+      const id = await addPhoto(f), preview = await previewOf(pictures.get(id));
+      photos.push({ name: `photo-${++photoCount}`, id, preview, url: URL.createObjectURL(preview) });
+      showPhotos();
+    }
+  });
+};
 function addScene(tpl) {
   if (!P.clips.length || busy) return;
   const start = Math.min(T, Math.max(0, total - 1)), g = makeScene({ tpl, start, end: Math.min(total, start + 3) });
@@ -1192,6 +1245,7 @@ function greet() {
 // ---------- Claude's edit (see claude.js) ----------
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const made = new Map(); // media id -> { id, plan }: the last edit Claude made for each video
+const photoIds = new Map(); // "photo-1" -> its id in pictures; stays when the photo is taken out of the list
 
 /**
  * Put edits made by Claude on the timeline, one after the other. edits: [{ m, id, plan, words }]. One undo takes it all back.
@@ -1243,7 +1297,7 @@ async function applyEdits(edits) {
       ...P.graphics,
       ...items.big.filter(wanted).map(({ y: at = y, ...o }) => makeWord(at, { color: "#ffffff", echo: false, ...o })),
       ...items.icons.filter(wanted).map((o) => makeCard({ color, ...o })),
-      ...items.scenes.filter(wanted).map((o) => makeScene(o)),
+      ...items.scenes.filter(wanted).map(({ photo, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
       ...items.sounds.filter(wanted).map((o) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
     ].sort((a, b) => a.start - b.start);
   });
@@ -1261,17 +1315,19 @@ async function applyEdits(edits) {
   count(items.icons.length, "icon");
   count(items.sounds.length, "sound");
   addMessage(edits.map((e) => e.plan.about).join("\n\n"));
+  for (const { team } of edits) if (team?.length) addMessage(team.map((a) => `${a.who}: ${a.note}`).join("\n"));
   if (!last) addMessage(`On the timeline now: ${found.join(", ")}. Press play. Tap anything to change it${canAskClaude ? ", or tell me what to change" : ""}.`);
 }
 
 /** Let Claude edit every video on the timeline, or change the edits it made. */
 async function claudeEdit(wish = "") {
   if (!canAskClaude) { openTab("auto"); return; }
+  for (const p of photos) photoIds.set(p.name, p.id);
   const list = usedMedia(), again = wish && list.every((m) => made.has(m.id));
   const status = (text) => say(text, { value: null }), edits = [];
   for (const m of list) {
     const id = again ? await changeEdit(made.get(m.id).id, wish, status)
-      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: wish || asked.join("\n") }, status);
+      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: wish || asked.join("\n"), team: $("autoTeam").checked, photos }, status);
     edits.push({ m, id, ...(await getEdit(id)) });
   }
   if (!again) made.clear();
@@ -1709,7 +1765,7 @@ function renderLooks() {
     $("templates").append(b);
   }
   const added = [...mine.values(), ...shared.values()].flatMap(recipeFonts);
-  loadFonts("Aa₹", ["inter", ...added]).then(() => { [...$("templates").children].forEach((b) => drawTemplate(b)); [...$("moves").children].forEach((b) => drawMoveCard(b)); });
+  loadFonts("Aa₹", ["inter", "montserrat", ...added]).then(() => { [...$("templates").children].forEach((b) => drawTemplate(b)); [...$("moves").children].forEach((b) => drawMoveCard(b)); });
 }
 renderLooks();
 loadLibrary().then(() => {

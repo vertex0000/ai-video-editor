@@ -1,7 +1,7 @@
 // Motion scenes: full-screen animated graphics that cover the video for a moment while the voice goes on.
 // A scene is a graphic { tpl, bg, color, back, text, sub, lines, icon, values, graph, image, tilt, y, size, start, end, behind }.
-import { graphemes } from "./core.js?v=18";
-import { alpha, iconPath, isLight, setFont } from "./draw.js?v=18";
+import { graphemes } from "./core.js?v=19";
+import { alpha, iconPath, isLight, setFont } from "./draw.js?v=19";
 
 /** Looks that Claude can name; the editor turns them into the colours of the scene. */
 export const THEMES = {
@@ -9,14 +9,19 @@ export const THEMES = {
   purple: { bg: "#0a0614", color: "#b987ff", back: "glow" },
   blue: { bg: "#040914", color: "#4fa8ff", back: "glow" },
   light: { bg: "#f7f6ff", color: "#5b3df5", back: "glow" },
+  teal: { bg: "#12c4c2", color: "#ff4fa6", back: "rays" }, // these two belong together: Miami colours
+  pink: { bg: "#ff86d2", color: "#14bdbb", back: "beach" },
 };
-export const BACKS = { glow: "Soft glow", grid: "Grid", dots: "Dots", plain: "Plain" };
+export const BACKS = { glow: "Soft glow", grid: "Grid", dots: "Dots", rays: "Sun rays", beach: "Beach", plain: "Plain" };
 
 /**
  * look: the colours a new scene starts with. fields: which settings the editor shows.
  * captions: whether spoken captions stay on over the scene (in upright videos). thumb: shorter texts for the small picture in the panel.
  */
 export const TEMPLATES = {
+  title3d: { label: "3D title", group: "Text", fields: ["text", "sub", "photo"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#12c4c2", color: "#ff4fa6", back: "rays" }, start: { text: "Before\nlaunch", sub: "", y: 0.22, photoSize: 1 }, thumb: { y: 0.5 } },
+  tiles: { label: "Day tiles", group: "Numbers", fields: ["lines", "text"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#ff86d2", color: "#14bdbb", back: "beach" }, start: { text: "Sold out", lines: "Day | 1\nDay | 2\nDay | 3", y: 0.24 }, thumb: { y: 0.5 } },
+  ticket: { label: "Ticket", group: "Text", fields: ["text", "sub"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#ff86d2", color: "#ff3f9e", back: "beach" }, start: { text: "Admit one", sub: "Tonight only", y: 0.26 }, thumb: { y: 0.5 } },
   kinetic: { label: "Bold lines", group: "Text", fields: ["text"], captions: false, look: { bg: "#f3f0ff", color: "#5b3df5", back: "glow" }, start: { text: "Attention\nis expensive" } },
   highlight: { label: "Marker", group: "Text", fields: ["text"], captions: false, look: { bg: "#fbf8f0", color: "#ffd93b", back: "plain" }, start: { text: "Read this\none more time" }, thumb: { text: "Read\nthis twice" } },
   swap: { label: "Old to new", group: "Text", fields: ["text"], captions: false, look: { bg: "#15171c", color: "#ff7a45", back: "plain" }, start: { text: "Guessing\nTesting" } },
@@ -63,7 +68,8 @@ function box(ctx, x, y, w, h, r) {
   ctx.roundRect(x, y, w, h, r);
 }
 
-function background(ctx, th, back, t, W, H, base2) {
+/** The backdrop. H is one and a half times the height of the video, see drawScene. */
+export function background(ctx, th, back, t, W, H, base2) {
   ctx.fillStyle = th.base;
   if (base2) {
     const g = ctx.createLinearGradient(0, 0, 0, H / 1.5); // the area is taller than the video, see drawScene
@@ -91,6 +97,30 @@ function background(ctx, th, back, t, W, H, base2) {
     for (let x = (W % step) / 2; x < W; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
     for (let y = (t * step * 0.25) % step; y < H; y += step) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
     ctx.stroke();
+  } else if (back === "rays") { // a slow sunburst from behind the subject
+    const n = 13, cx = W / 2, cy = H * 0.42, r = Math.hypot(W, H);
+    ctx.fillStyle = "rgba(255,255,255,0.17)";
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = ((i + 0.25) / n) * Math.PI * 2 + t * 0.07, half = (Math.PI / n) * 0.5;
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a - half) * r, cy + Math.sin(a - half) * r);
+      ctx.lineTo(cx + Math.cos(a + half) * r, cy + Math.sin(a + half) * r);
+      ctx.closePath();
+    }
+    ctx.fill();
+  } else if (back === "beach") { // sky that pales towards the sea, then sand
+    const h = H / 1.5, sky = ctx.createLinearGradient(0, h * 0.2, 0, h * 0.72);
+    sky.addColorStop(0, base2 ? mix(th.base, base2, 0.3) : th.base);
+    sky.addColorStop(1, mix(th.base, "#ffffff", 0.75));
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, h * 0.2, W, h * 0.53);
+    ctx.fillStyle = "#35cfd0";
+    ctx.fillRect(0, h * 0.72, W, h * 0.05);
+    ctx.fillStyle = "#bdf1ec";
+    ctx.fillRect(0, h * 0.765, W, h * (0.018 + 0.004 * Math.sin(t * 1.5)));
+    ctx.fillStyle = "#fff3ee";
+    ctx.fillRect(0, h * 0.778, W, H);
   } else if (back === "dots") {
     ctx.fillStyle = alpha(th.ink, 0.13);
     ctx.beginPath();
@@ -147,8 +177,157 @@ export function countTo(text, p) {
   return text.slice(0, m.index) + now + text.slice(m.index + m[0].length);
 }
 
+const SLANT = -0.16, SUN = "#ffd92e";
+/** A line of heavy slanted letters with depth, standing on y; they drop in one after the other. */
+function letters3d(ctx, text, size, y, face, side, age, wait = 0.045) {
+  setFont(ctx, "anton", size);
+  // letters that join (Hindi) move as whole words
+  const list = /[^\u0000-\u024f\u2000-\u20cf]/.test(text) ? text.split(/(\s+)/) : graphemes(text), widths = list.map((s) => ctx.measureText(s).width);
+  const depth = size * 0.1, steps = ctx.ops ? 2 : 9; // in After Effects every step is a layer
+  const from = -widths.reduce((a, b) => a + b, 0) / 2;
+  const each = (paint) => {
+    let x = from;
+    list.forEach((s, i) => {
+      const age2 = age - i * wait, p = spring(age2 / 0.4), mid = x + widths[i] / 2;
+      x += widths[i];
+      if (age2 <= 0 || !s.trim()) return;
+      ctx.save();
+      ctx.globalAlpha *= clamp(age2 / 0.12);
+      ctx.translate(mid, y - (1 - p) * size * 0.7);
+      ctx.rotate((1 - p) * 0.5);
+      ctx.transform(1, 0, SLANT, 1, 0, 0);
+      ctx.translate(0, size * 0.36); // turns and leans around the middle of the letter
+      paint(s);
+      ctx.restore();
+    });
+  };
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = size * 0.035;
+  ctx.fillStyle = ctx.strokeStyle = side;
+  for (let n = steps; n >= 0; n--) { // the whole depth first, so that it never covers the next letter
+    const k = (n / steps) * depth;
+    each((s) => { ctx.strokeText(s, k * 0.55, k); ctx.fillText(s, k * 0.55, k); });
+  }
+  ctx.fillStyle = face;
+  each((s) => ctx.fillText(s, 0, 0));
+  ctx.restore();
+}
+function label(ctx, text, y, size, fill, ink, p, maxW) {
+  if (p <= 0) return;
+  ctx.save();
+  ctx.globalAlpha *= clamp(p);
+  ctx.translate(0, y);
+  ctx.scale(0.6 + 0.4 * p, 0.6 + 0.4 * p);
+  size = fit(ctx, text, "montserrat", size, maxW);
+  const w = ctx.measureText(text).width + size * 1.3, h = size * 1.75;
+  ctx.fillStyle = fill;
+  box(ctx, -w / 2, -h / 2, w, h, h / 2);
+  ctx.fill();
+  ctx.fillStyle = ink;
+  ctx.fillText(text, 0, size * 0.03);
+  ctx.restore();
+}
+/** The person's photo, standing on the lower edge in front of the title. photo.wide: a whole picture instead of a cut-out. */
+function drawPhoto(ctx, g, photo, age, W, H) {
+  const p = spring((age - 0.12) / 0.55), grow = 1 + age * 0.012, size = g.photoSize || 1;
+  if (age < 0.12) return;
+  const k = photo.wide ? Math.max(W / photo.width, (H * 0.6) / photo.height) * Math.max(1, size) : Math.min((H * 0.58) / photo.height, (W * 0.94) / photo.width) * size;
+  ctx.save();
+  ctx.translate(W / 2, H * 1.012 + (1 - p) * H * 0.5);
+  ctx.scale(k * grow, k * grow);
+  if (!photo.wide) ctx.rotate(Math.sin(age * 1.3) * 0.008);
+  ctx.drawImage(photo, -photo.width / 2, -photo.height);
+  ctx.restore();
+}
+
 // Each template draws around (0, 0). u is the short side of the video; age is seconds since it began.
 const DRAW = {
+  title3d(ctx, g, th, u, age) {
+    const lines = g.text.toUpperCase().split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 4);
+    const sizes = lines.map((l) => fit(ctx, l, "anton", u * (lines.length > 2 ? 0.23 : 0.3), u * 0.82)), gap = 1.07;
+    const slam = 1 + 0.1 * (1 - out(age / 0.3)), high = sizes.reduce((a, s) => a + s * gap, 0);
+    if (!ctx.ops) for (let i = 0; i < 16; i++) { // confetti
+      const x = (((i * 0.618) % 1) - 0.5) * u * 1.05, fall = ((i * 0.37 + age * (0.1 + (i % 4) * 0.03)) % 1) * u * 1.7 - u * 0.4;
+      ctx.save();
+      ctx.globalAlpha *= 0.9 * out(age / 0.5);
+      ctx.translate(x + Math.sin(age * 2 + i) * u * 0.02, fall);
+      ctx.rotate(age * (1 + (i % 3)) + i);
+      ctx.fillStyle = [SUN, "#ffffff", g.color][i % 3];
+      ctx.fillRect(-u * 0.009, -u * 0.005, u * 0.018, u * 0.01);
+      ctx.restore();
+    }
+    ctx.scale(slam, slam);
+    let y = -high / 2, wait = 0;
+    lines.forEach((l, i) => {
+      const s = sizes[i], sunny = lines.length > 1 && i === lines.length - 1;
+      y += (s * gap) / 2;
+      letters3d(ctx, countTo(l, out((age - wait) / 1.1)), s, y, sunny ? SUN : "#ffffff", g.color, age - wait);
+      wait += Math.min(0.3, l.length * 0.04);
+      y += (s * gap) / 2;
+    });
+    ctx.textAlign = "center";
+    if (g.sub) label(ctx, g.sub.toUpperCase(), -high / 2 - u * 0.055, u * 0.05, g.color, "#ffffff", spring((age - 0.1) / 0.4), u * 0.76);
+  },
+
+  tiles(ctx, g, th, u, age) { // a line is "small word | big number"
+    const all = linesOf(g).slice(0, 14).map(pairOf), per = all.length > 4 ? Math.min(7, Math.ceil(all.length / Math.ceil(all.length / 7))) : all.length || 1;
+    const step = Math.min(u * 0.29, (u * 0.9) / per), w = step * 0.9, h = w * 1.12, rows = Math.ceil(all.length / per), wait = Math.min(0.35, ((g.end - g.start) * 0.5) / Math.max(1, all.length));
+    const size = g.text ? fit(ctx, g.text.toUpperCase(), "anton", u * 0.22, u * 0.8) : 0, top = -(rows * h * 1.1 + size * 1.15) / 2;
+    all.forEach(([small, big], i) => {
+      const p = spring((age - 0.1 - i * wait) / 0.35), row = Math.floor(i / per), many = Math.min(per, all.length - row * per);
+      if (p <= 0) return;
+      const number = big || small, word = big ? small.toUpperCase() : "";
+      ctx.save();
+      ctx.globalAlpha *= clamp(p);
+      ctx.translate(((i % per) - (many - 1) / 2) * step, top + h * 1.1 * (row + 0.5));
+      ctx.scale(p, Math.max(0.01, p)); // unfolds
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      box(ctx, -w / 2, -h / 2, w, h, w * 0.14);
+      ctx.fill();
+      ctx.fillStyle = g.color;
+      box(ctx, -w * 0.47, -h / 2 + w * 0.03, w * 0.94, h - w * 0.06, w * 0.12);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      if (word) { fit(ctx, word, "montserrat", w * 0.22, w * 0.8); ctx.fillText(word, 0, -h * 0.29); }
+      fit(ctx, number.toUpperCase(), "anton", h * (word ? 0.52 : 0.62), w * 0.8);
+      ctx.fillText(number.toUpperCase(), 0, word ? h * 0.13 : h * 0.02);
+      ctx.restore();
+    });
+    if (g.text) letters3d(ctx, g.text.toUpperCase(), size, top + rows * h * 1.1 + size * 0.62, SUN, "#ff4fa6", age - 0.2 - all.length * wait);
+  },
+
+  ticket(ctx, g, th, u, age) {
+    const p = spring(age / 0.5), w = u * 0.84, h = u * 0.36, r = u * 0.03;
+    ctx.translate(0, (1 - p) * -u * 0.4);
+    ctx.rotate(-0.035 - (1 - p) * 0.3);
+    ctx.save();
+    ctx.shadowColor = "rgba(60,10,50,0.3)";
+    ctx.shadowBlur = u * 0.05;
+    ctx.shadowOffsetY = u * 0.015;
+    ctx.fillStyle = "#fffafc";
+    box(ctx, -w / 2, -h / 2, w, h, r);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = g.color;
+    ctx.lineWidth = u * 0.005;
+    box(ctx, -w / 2 + r, -h / 2 + r, w - r * 2, h - r * 2, r * 0.6);
+    ctx.stroke();
+    ctx.fillStyle = g.color;
+    ctx.beginPath(); // where it is torn off
+    for (const x of [-w / 2 + r * 2.6, w / 2 - r * 2.6]) for (let i = 0; i < 7; i++) { const y = (i - 3) * h * 0.115; ctx.moveTo(x + u * 0.006, y); ctx.arc(x, y, u * 0.006, 0, 7); }
+    ctx.fill();
+    if (g.sub) {
+      fit(ctx, g.sub.toUpperCase(), "montserrat", u * 0.055, w * 0.7);
+      ctx.fillText(g.sub.toUpperCase(), 0, -h * 0.24);
+    }
+    ctx.fillStyle = "#1d1a1f";
+    const s = fit(ctx, g.text.toUpperCase() || " ", "anton", u * (g.sub ? 0.17 : 0.21), w * 0.7);
+    ctx.fillText(countTo(g.text.toUpperCase(), out((age - 0.2) / 0.9)), 0, g.sub ? h * 0.12 : s * 0.02);
+  },
+
   highlight(ctx, g, th, u, age) { // the last line gets a marker swept over it
     const lines = g.text.split("\n").filter((l) => l.trim());
     const sizes = lines.map((l) => fit(ctx, l, "inter", u * 0.17, u * 0.8)), total = sizes.reduce((a, b) => a + b * 1.25, 0);
@@ -867,6 +1046,7 @@ export function drawScene(ctx, g, t, W, H, image, bare = false) {
     ctx.translate(0, H * (1 - rise) * 0.5);
   }
   if (!bare) background(ctx, th, g.back, age, W, H * 1.5, g.bg2);
+  ctx.save();
   ctx.translate(W * g.x, H * g.y);
   ctx.scale(g.size, g.size);
   if (g.tilt) { // leans as if seen from the side, and drifts a little
@@ -877,5 +1057,7 @@ export function drawScene(ctx, g, t, W, H, image, bare = false) {
   ctx.textBaseline = "middle";
   if (DRAW[g.tpl]) DRAW[g.tpl](ctx, g, th, u, age, H * 0.62, image);
   else drawItems(ctx, g.recipe || TEMPLATES[g.tpl].recipe, g, th, u, age, image);
+  ctx.restore();
+  if (image && !bare && TEMPLATES[g.tpl].fields?.includes("photo")) drawPhoto(ctx, g, image, age, W, H);
   ctx.restore();
 }
