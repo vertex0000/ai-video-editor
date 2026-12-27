@@ -36,7 +36,9 @@ def connect(on_status=lambda text: None) -> bool:
         if os.name != "nt":
             raise RuntimeError("Claude Code isn't installed on this computer. See the README, step 1.")
         on_status("Installing Claude Code. This takes a few minutes")
-        done = _run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex"], timeout=1200)
+        # a PowerShell 7 that started us would leave its own module path, which Windows' PowerShell can't use
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        done = _run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex"], timeout=1200, env=env)
         if not find_claude():
             raise RuntimeError(f"Claude Code could not be installed: {(done.stderr or done.stdout).strip()[-400:] or 'no reason given'}")
     if not signed_in():

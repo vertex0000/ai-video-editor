@@ -42,4 +42,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload $env:TAG dist/AI-Video-Editor-Setup.exe --clobber
+        run: gh release upload $env:TAG dist/AI-Video-Editor-Setup.exe build/test/1-first-start.png build/test/2-edited.png --clobber
