@@ -22,7 +22,9 @@ ANSWER = r'''{"result": "{\"about\": \"A short test\", \"look\": {\"style\": \"c
 
 
 def start() -> subprocess.Popen:
-    return subprocess.Popen([APP / "pythonw.exe", "-m", "ai_video_editor.app"], cwd=APP, env=ENV)
+    # like the icon on the desktop does, but with a port through which Playwright can use the window
+    code = "import webview; webview.settings['REMOTE_DEBUGGING_PORT'] = 9333; from ai_video_editor.app import main; main()"
+    return subprocess.Popen([APP / "pythonw.exe", "-c", code], cwd=APP, env=ENV)
 
 
 # first the real installer of Claude Code, as on a computer that doesn't have it
@@ -35,7 +37,7 @@ fake = OUT / "claude"
 fake.mkdir(exist_ok=True)
 (fake / "claude.cmd").write_text(STAND_IN)
 (fake / "answer.json").write_text(ANSWER)
-ENV = {**os.environ, "PATH": f"{fake};{os.environ['PATH']}", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9333"}
+ENV = {**os.environ, "PATH": f"{fake};{os.environ['PATH']}"}
 
 app = start()
 try:
@@ -44,9 +46,12 @@ try:
             try:
                 browser = p.chromium.connect_over_cdp("http://127.0.0.1:9333")
                 break
-            except Exception:  # noqa: BLE001 - not open yet
+            except Exception as err:  # noqa: BLE001 - not open yet
+                why = err
                 time.sleep(1)
         else:
+            print("still running:", app.poll() is None, why)
+            subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Process pythonw, msedgewebview2, claude -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, MainWindowTitle, Path; Get-NetTCPConnection -State Listen -LocalPort 8766, 9333 -ErrorAction SilentlyContinue"], check=False)
             raise SystemExit("The window did not open")
         page = browser.contexts[0].pages[0]
         page.on("console", lambda m: print("page:", m.type, m.text[:300]))
