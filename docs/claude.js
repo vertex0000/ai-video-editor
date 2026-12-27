@@ -10,8 +10,11 @@ async function ask(path, options) {
   return res;
 }
 
-/** { claude: can this computer ask Claude by itself } */
+/** { claude: can this computer ask Claude by itself, so it is installed and signed in } */
 export const hello = async () => (await ask("/api/hello")).json();
+
+/** Install Claude Code if needed and sign in. */
+export const connectClaude = async (onStatus) => finish(await post("/api/connect"), onStatus);
 
 /** An edit that Claude made: { name, words, plan }. */
 export const getEdit = async (id) => (await ask(`/api/edits/${encodeURIComponent(id)}`)).json();

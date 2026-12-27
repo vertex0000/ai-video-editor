@@ -18,11 +18,12 @@ There are two ways to use it:
 
 ### Windows
 
-1. On this page click **Code → Download ZIP**, then unzip it.
-2. Double-click **setup-windows.bat**. If Windows warns you, choose *More info → Run anyway*.
-3. Sign in to Claude when the browser asks.
+1. Download **AI-Video-Editor-Setup.exe** from [Releases](https://github.com/vertex0000/ai-video-editor/releases) and open it. Windows may say "Windows protected your PC", because the file has no paid signature: choose *More info → Run anyway*.
+2. **AI Video Editor** opens, and is on your desktop from now on. Press **Connect Claude** and sign in when the browser asks. If Claude Code is missing, it is installed first.
 
-It installs Python and Claude Code if they are missing, connects the Claude app, and puts **AI Video Editor** on your desktop.
+Nothing else is needed: no Python, no terminal. The app is made from `windows/`, on GitHub (`.github/workflows/windows-app.yml`). If something goes wrong, the log is `%LOCALAPPDATA%\AI Video Editor data\log.txt`.
+
+The Claude app (second way below) needs the older setup: **Code → Download ZIP**, unzip, double-click **setup-windows.bat**.
 
 ### Mac
 

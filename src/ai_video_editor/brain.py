@@ -17,6 +17,39 @@ def find_claude() -> str | None:
     return shutil.which("claude") or (str(home) if home.is_file() else None)
 
 
+def _run(cmd: list[str], **more) -> subprocess.CompletedProcess:
+    """Run a program without a console window popping up."""
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **more)
+
+
+def signed_in() -> bool:
+    claude = find_claude()
+    try:
+        return bool(claude) and _run([claude, "auth", "status"], timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def connect(on_status=lambda text: None) -> bool:
+    """Install Claude Code if it is missing and sign in, so that nobody needs a terminal for it."""
+    if not find_claude():
+        if os.name != "nt":
+            raise RuntimeError("Claude Code isn't installed on this computer. See the README, step 1.")
+        on_status("Installing Claude Code. This takes a few minutes")
+        done = _run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex"], timeout=1200)
+        if not find_claude():
+            raise RuntimeError(f"Claude Code could not be installed: {(done.stderr or done.stdout).strip()[-400:] or 'no reason given'}")
+    if not signed_in():
+        on_status("Sign in to Claude in the browser window that just opened, then come back here")
+        try:
+            _run([find_claude(), "auth", "login"], timeout=600)
+        except subprocess.TimeoutExpired:
+            pass
+        if not signed_in():
+            raise RuntimeError("You are not signed in to Claude yet. Press Connect Claude to try again.")
+    return True
+
+
 def _ask(claude: str, prompt: str, folder: str, model: str = "") -> str:
     # with an API key in the environment, Claude Code would bill that instead of using the plan
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
@@ -32,7 +65,7 @@ def _ask(claude: str, prompt: str, folder: str, model: str = "") -> str:
         answer = {}
     if done.returncode or answer.get("is_error") or "result" not in answer:
         why = str(answer.get("result") or done.stderr or done.stdout).strip()[-400:]
-        raise RuntimeError(f"Claude couldn't answer: {why or 'no reason given'}. If you are not signed in, open a terminal, run \"claude\" once and sign in.")
+        raise RuntimeError(f"Claude couldn't answer: {why or 'no reason given'}. If you are signed out, close the editor, open it again and press Connect Claude.")
     return answer["result"]
 
 
