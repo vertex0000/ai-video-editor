@@ -1,19 +1,19 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=20";
-import { drawCaption, isLight, loadFonts } from "../draw.js?v=20";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=20";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=20";
-import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=20";
-import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=20";
-import { ICONS } from "../icons.js?v=20";
-import { hinglishWords } from "../hinglish.js?v=20";
-import { transcribe, hindiTip } from "../media.js?v=20";
-import { place } from "../place.js?v=20";
-import { MOVES, drawMove } from "../moves.js?v=20";
-import { drawTry } from "../tryout.js?v=20";
-import { findBeats } from "./beats.js?v=20";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=20";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=21";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=21";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=21";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=21";
+import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=21";
+import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=21";
+import { ICONS } from "../icons.js?v=21";
+import { hinglishWords } from "../hinglish.js?v=21";
+import { transcribe, hindiTip } from "../media.js?v=21";
+import { place } from "../place.js?v=21";
+import { MOVES, drawMove } from "../moves.js?v=21";
+import { drawTry } from "../tryout.js?v=21";
+import { findBeats } from "./beats.js?v=21";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=21";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {

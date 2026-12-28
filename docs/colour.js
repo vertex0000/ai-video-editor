@@ -1,7 +1,7 @@
 // The Colour section: the controls for a grade (see grade.js), the scopes, and the windows on the preview.
-import { GRADES, ZONES, SLIDERS, FINISH, balance, curve, grader, hueOf, isActive, luts, matchTo, measure, readCube, toCube, val } from "./grade.js?v=20";
-import { place as scenery } from "./place.js?v=20";
-import { uid } from "./core.js?v=20";
+import { GRADES, ZONES, SLIDERS, FINISH, balance, curve, grader, hueOf, isActive, luts, matchTo, measure, readCube, toCube, val } from "./grade.js?v=21";
+import { place as scenery } from "./place.js?v=21";
+import { uid } from "./core.js?v=21";
 
 const TOOLS = { wheels: "Wheels", bars: "Bars", log: "Log", zones: "Zones", curves: "Curves", hue: "Hue curves", warper: "Warper", mixer: "Mixer", key: "Qualifier", window: "Window", detail: "Detail", finish: "Finish", lut: "LUT" };
 const CURVES = { curve: ["All", "#e3e3e3"], curveR: ["Red", "#ff5c5c"], curveG: ["Green", "#4fd06a"], curveB: ["Blue", "#5c9dff"] };

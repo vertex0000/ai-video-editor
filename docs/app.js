@@ -1,21 +1,21 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=20";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=20";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=20";
-import { ICONS } from "./icons.js?v=20";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=20";
-import { place as scenery } from "./place.js?v=20";
-import { preparePhoto, previewOf } from "./photo.js?v=20";
-import { drawTry } from "./tryout.js?v=20";
-import { MOVES, drawMove } from "./moves.js?v=20";
-import { buildEdit } from "./auto.js?v=20";
-import { grader, isActive, usesPerson } from "./grade.js?v=20";
-import { colourPanel, windowAt } from "./colour.js?v=20";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=20";
-import { hinglishWords } from "./hinglish.js?v=20";
-import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=20";
+} from "./core.js?v=21";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=21";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=21";
+import { ICONS } from "./icons.js?v=21";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=21";
+import { place as scenery } from "./place.js?v=21";
+import { preparePhoto, previewOf } from "./photo.js?v=21";
+import { drawTry } from "./tryout.js?v=21";
+import { MOVES, drawMove } from "./moves.js?v=21";
+import { buildEdit } from "./auto.js?v=21";
+import { grader, isActive, usesPerson } from "./grade.js?v=21";
+import { colourPanel, windowAt } from "./colour.js?v=21";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=21";
+import { hinglishWords } from "./hinglish.js?v=21";
+import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=21";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -27,11 +27,11 @@ const photoFiles = new Map(); // id of a title's photo -> its file, to prepare i
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=20";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=20";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=20";
-import { startPanels, openPanel } from "./panels.js?v=20";
-import { startLook, showFolder } from "./aelook.js?v=20";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=21";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=21";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=21";
+import { startPanels, openPanel } from "./panels.js?v=21";
+import { startLook, showFolder } from "./aelook.js?v=21";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
