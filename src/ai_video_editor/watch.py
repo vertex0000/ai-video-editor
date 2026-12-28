@@ -136,7 +136,7 @@ def _brief(name: str, words: list[dict], sound: np.ndarray, shots: list[float], 
     return "\n".join(lines)
 
 
-def watch(path: str, model_size: str = "small", language: str | None = None, transcript_json: str | None = None, on_status=lambda text: None) -> dict:
+def watch(path: str, model_size: str = "auto", language: str | None = None, transcript_json: str | None = None, on_status=lambda text: None) -> dict:
     """Returns { words, length, brief (text for Claude), sheets (JPEG bytes) }."""
     on_status("Looking at the picture")
     pictures, shots, length = _pictures(path)

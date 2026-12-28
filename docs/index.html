@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=23">
-<link rel="stylesheet" href="panels.css?v=23">
+<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="panels.css?v=24">
 </head>
 <body data-tab="library">
 
@@ -162,12 +162,14 @@
       </label>
       <label class="f">Quality
         <select id="model">
+          <option value="auto" selected>Automatic, the largest for Hindi</option>
           <option value="tiny">Fast (40 MB download)</option>
-          <option value="base" selected>Better (80 MB)</option>
-          <option value="small">Best, slow (250 MB)</option>
+          <option value="base">Better (80 MB)</option>
+          <option value="small">Good, slow (250 MB)</option>
+          <option value="large">Best (760 MB, needs a graphics card)</option>
         </select>
       </label>
-      <p class="hint">The speech AI downloads once, then it is saved in your browser. For Hindi, Best hears a lot better.</p>
+      <p class="hint">The speech AI downloads once, then it is saved in your browser. Automatic takes the largest one for Hindi (760 MB) if this computer can run it, else the 250 MB one. Choosing the language yourself also helps.</p>
       <button class="link" id="wordsBtn" data-task>Save the words for After Effects (.json)</button>
       <label class="link">Use a saved transcript (.json)
         <input type="file" id="transcriptFile" accept=".json,application/json" class="sr">
@@ -384,6 +386,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=23"></script>
+<script type="module" src="app.js?v=24"></script>
 </body>
 </html>

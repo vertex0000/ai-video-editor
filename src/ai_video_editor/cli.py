@@ -44,12 +44,12 @@ def main() -> None:
         sp.add_argument("video")
         sp.add_argument("-o", "--output")
         sp.add_argument("--transcript", help="use an existing .transcript.json instead of transcribing")
-        sp.add_argument("--model", default="small")
+        sp.add_argument("--model", default="auto")
         sp.add_argument("--language")
 
     t = sub.add_parser("transcribe")
     t.add_argument("video")
-    t.add_argument("--model", default="small")
+    t.add_argument("--model", default="auto")
     t.add_argument("--language")
 
     c = sub.add_parser("cut")

@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import brain
 from .plan import WEB, check
 from .team import make_team_plan
+from .transcribe import HINDI_MODEL
 from .watch import watch
 
 PORT = 8765
@@ -193,7 +194,7 @@ class _Handler(BaseHTTPRequestHandler):
             return path.unlink()
         photos = dict(self.studio.photos[k] for k in q.get("photos", "").split(",") if k in self.studio.photos)
         # the page offers the small models for browsers; this computer can do better
-        model = {"tiny": "base", "base": "small", "small": "medium"}.get(q.get("model", ""), "small")
+        model = {"tiny": "base", "base": "small", "small": "medium", "large": HINDI_MODEL}.get(q.get("model", ""), "auto")
         self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos)})
 
 
