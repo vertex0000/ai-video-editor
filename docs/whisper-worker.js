@@ -1,6 +1,6 @@
 // Runs Whisper speech-to-text in the browser (Transformers.js), off the main thread.
 import { pipeline, env, Tensor } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1";
-import { spokenLanguage } from "./whisper-language.js?v=25";
+import { spokenLanguage } from "./whisper-language.js?v=26";
 
 env.allowLocalModels = false;
 
@@ -70,12 +70,12 @@ self.onmessage = async (e) => {
   const { audio, model } = e.data;
   let { language } = e.data, size = model;
   try {
-    if (model === "auto") { // the small speech AIs do well for English, but get a lot of Hindi wrong
+    if (model.startsWith("auto")) { // the small speech AIs do well for English, but get a lot of Hindi wrong
       if (!language) {
         await use("base");
         language = await spokenLanguage(asr, audio, Tensor);
       }
-      size = language === "hi" ? "large" : "base";
+      size = language !== "hi" ? "base" : model === "auto" ? "large" : "small"; // auto-small: the After Effects panel
     }
     let result;
     if (size === "large") {

@@ -12,8 +12,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .app import HOME
+from .speech_model import home
 
+HOME = home()
 KEY = HOME / "pexels-key.txt"
 CLIPS = HOME / "clips"
 MOST = 60_000_000  # bytes of one clip

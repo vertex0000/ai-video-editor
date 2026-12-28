@@ -1,14 +1,14 @@
 // The live screen: what Claude's agents are doing while they edit. Every line, mark and cursor comes from an event that the
 // desktop tool sends while an agent is writing (live.py). A cursor goes to what its agent has just written; while the agent
 // is thinking it stands still. The only thing done here for the eye is that entries arriving together are shown one by one.
-import { THEMES, TEMPLATES, drawScene } from "./scenes.js?v=25";
-import { drawBigWord, drawCard, loadFonts } from "./draw.js?v=25";
+import { THEMES, TEMPLATES, drawScene } from "./scenes.js?v=26";
+import { drawBigWord, drawCard, loadFonts } from "./draw.js?v=26";
 
 const COLOUR = { Director: "#ffd35c", Cuts: "#ff7a6b", Captions: "#4fd1b8", Motion: "#b59bff", "B-roll": "#ffa24d", Sound: "#7ddc6f", Reviewer: "#6bb8ff", Claude: "#ff9a6b" };
 const LANES = ["Plan", "Cuts", "Captions", "Motion", "B-roll", "Sound"];
 const HOME = { Director: "Plan", Claude: "Plan" }; // where a cursor waits; the others wait in the row with their own name
-const laneOf = ({ part, item }) => ({ shots: "Plan", cuts: "Cuts", transitions: "Cuts", fixes: "Captions", key: "Captions", big_words: "Motion", icons: "B-roll", sounds: "Sound" }[part] || (item?.photo ? "B-roll" : "Motion"));
-const WHAT = { shots: "shot", cuts: "cut", transitions: "transition", fixes: "correction", key: "key word", scenes: "scene", big_words: "big word", icons: "icon", sounds: "sound" };
+const laneOf = ({ part, item }) => ({ shots: "Plan", cuts: "Cuts", transitions: "Cuts", fixes: "Captions", key: "Captions", big_words: "Motion", icons: "B-roll", broll: "B-roll", shorts: "Plan", sounds: "Sound" }[part] || (item?.photo ? "B-roll" : "Motion"));
+const WHAT = { shots: "shot", cuts: "cut", transitions: "transition", fixes: "correction", key: "key word", scenes: "scene", big_words: "big word", icons: "icon", broll: "clip", shorts: "Short", sounds: "sound" };
 const DOING = { start: "starting", think: "thinking", read: "looking", write: "writing", fix: "correcting", done: "done", failed: "stopped", skip: "not needed" };
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

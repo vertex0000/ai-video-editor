@@ -98,6 +98,7 @@ class Live:
         self.lock, self.began = Lock(), time.monotonic()
         self.words: list[dict] = []
         self.length = 0.0
+        self.waiting: list[str] | None = None
         self.stopped, self.running = False, set()  # the programs that work for this job
 
     def stop(self) -> None:
@@ -107,12 +108,21 @@ class Live:
             run.kill()
 
     def add(self, kind: str, who: str = "", **more) -> None:
+        if self.waiting:
+            if kind != "item":
+                return
+            agents, self.waiting = self.waiting, None
+            self.heard(self.words, self.length, agents)
         with self.lock:
             self.events.append({"kind": kind, "who": who, "t": round(time.monotonic() - self.began, 1), **more})
 
     def since(self, n: int) -> list[dict]:
         with self.lock:
             return self.events[max(0, n):]
+
+    def wait(self, words: list[dict], length: float, agents: list[str]) -> None:
+        """For the chat: the screen only opens once something for the timeline is written, not for a question."""
+        self.words, self.length, self.waiting = words, length, agents
 
     def heard(self, words: list[dict], length: float, agents: list[str]) -> None:
         self.words, self.length = words, length

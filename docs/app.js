@@ -1,22 +1,28 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
-  uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=25";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=25";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=25";
-import { ICONS } from "./icons.js?v=25";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=25";
-import { place as scenery } from "./place.js?v=25";
-import { preparePhoto, previewOf } from "./photo.js?v=25";
-import { drawTry } from "./tryout.js?v=25";
-import { MOVES, drawMove } from "./moves.js?v=25";
-import { buildEdit } from "./auto.js?v=25";
-import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=25";
-import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=25";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude, stopClaude } from "./claude.js?v=25";
-import { hinglishWords } from "./hinglish.js?v=25";
-import { liveScreen } from "./live.js?v=25";
-import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=25";
+  uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt, skipIds,
+} from "./core.js?v=26";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=26";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=26";
+import { ICONS } from "./icons.js?v=26";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=26";
+import { place as scenery } from "./place.js?v=26";
+import { preparePhoto, previewOf } from "./photo.js?v=26";
+import { drawTry } from "./tryout.js?v=26";
+import { MOVES, drawMove } from "./moves.js?v=26";
+import { buildEdit } from "./auto.js?v=26";
+import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=26";
+import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=26";
+import { chatId, goTo, hasFile, isOldChat, keepWith, listChats, openChat, openFile, saveSoon } from "./chats.js?v=26";
+import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=26";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=26";
+import { hinglishWords } from "./hinglish.js?v=26";
+import { liveScreen } from "./live.js?v=26";
+import { JOBS } from "./templates.js?v=26";
+import { addRoll, addStock, hasRoll, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=26";
+import { review } from "./review.js?v=26";
+import { shortsPanel } from "./shorts.js?v=26";
+import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=26";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -24,15 +30,16 @@ const scroller = $("scroller"), content = $("content");
 const phone = matchMedia("(max-width: 760px)");
 
 const pictures = new Map(); // id -> image for app screens and titles (never changes with undo)
+const photoWays = new Map(); // the same id -> "cut", "whole" or "plain" (an app screen)
 const photoFiles = new Map(); // id of a title's photo -> its file, to prepare it in another way
 const photos = []; // what Claude may use: { name, id, preview }
-const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
+const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move && !g.roll;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=25";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=25";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=25";
-import { startPanels, openPanel, placePanels } from "./panels.js?v=25";
-import { startLook, showFolder } from "./aelook.js?v=25";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=26";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=26";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=26";
+import { startPanels, openPanel, placePanels } from "./panels.js?v=26";
+import { startLook, showFolder } from "./aelook.js?v=26";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -50,7 +57,8 @@ let P = { // everything undo can bring back
   frontX: 0.5, frontY: 0.66, // the words of those captions that stay in front
   trLen: 0.4, trColor: "#ffffff", trSound: "whoosh", // for every transition; its type sits on the clip it brings in
   grade: null, // the colours of every clip that has no grade of its own (clip.grade)
-  aspect: "original", showCaptions: true, showGraphics: true, showSounds: true, sound: true,
+  aspect: "original", focus: 0.5, // focus: what stays in view when a wide video is shown upright, from the left
+  showCaptions: true, showGraphics: true, showSounds: true, sound: true,
 };
 let undoStack = [], redoStack = [], lastKey = null, lastKeyAt = 0;
 let lastCut = null; // lets "cut the pauses" run again with new settings from the uncut version
@@ -97,6 +105,7 @@ function findCaptions() {
   captions = chunkWords(words, parseInt(P.maxWords, 10) || STYLES[P.style].maxWords);
 }
 function refresh() {
+  saveSoon();
   total = clipsLength(P.clips);
   findCaptions();
   const st = STYLES[P.style];
@@ -134,7 +143,7 @@ function sizeView() {
 }
 function drawFrame(to, video, zoom = 1) {
   const W = view.width, H = view.height;
-  const [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, W, H);
+  const [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, W, H, P.focus);
   to.drawImage(video, cx + (cw - cw / zoom) / 2, cy + (ch - ch / zoom) / 2, cw / zoom, ch / zoom, 0, 0, W, H);
 }
 const personFor = (picture, g) => (usesPerson(g) && personReady() ? findPerson(picture) : null);
@@ -148,7 +157,7 @@ function colourIn(to, clip, src, zoom, look = {}) {
 // the last picture of the clip before a transition
 const still = document.createElement("canvas"), stillCtx = still.getContext("2d");
 let stillKey = null;
-const keyOf = (clip) => `${clip.mediaId}:${clip.e}:${view.width}x${view.height}:${P.zoom}:${JSON.stringify(gradeOf(clip))}`;
+const keyOf = (clip) => `${clip.mediaId}:${clip.e}:${view.width}x${view.height}:${P.zoom}:${P.focus}:${JSON.stringify(gradeOf(clip))}`;
 function keepStill(clip, t) {
   if (still.width !== view.width || still.height !== view.height) { still.width = view.width; still.height = view.height; }
   const { video } = media.get(clip.mediaId), zoom = zoomAt(captions, t, P.zoom);
@@ -179,10 +188,11 @@ function onScreen(t) {
   const word = on.filter(isWord).reduce((a, o) => (a && a.start > o.start ? a : o), null);
   const scene = on.filter((o) => o.tpl).reduce((a, o) => (a && a.start > o.start ? a : o), null);
   const shown = [...(word ? [word] : []), ...on.filter((o) => (o.icon && !o.tpl) || o.move)];
+  const roll = scene ? null : rollAt(on, t); // a clip over the whole picture
   const own = cap?.chunk.words.find((w) => w.at)?.at; // [x, y, behind the person]
-  const capBehind = cap && stackBehind() && !word && !scene && (!own || own[2]); // a big word or a scene already fills that place
+  const capBehind = cap && stackBehind() && !word && !scene && !roll && (!own || own[2]); // a big word or a scene already fills that place
   const room = view.height > view.width * 1.2; // only an upright video has space for a scene and captions
-  return { cap: cap && (!scene || (room && TEMPLATES[scene.tpl].captions)) ? cap : null, capBehind, scene, shown };
+  return { cap: cap && (!scene || (room && TEMPLATES[scene.tpl].captions)) ? cap : null, capBehind, scene, roll, shown };
 }
 
 const drawerOf = (g) => (g.move ? drawTitle : g.icon ? drawCard : drawBigWord);
@@ -210,9 +220,10 @@ function paint(video, t, clip) {
   const tr = transitionAt(t);
   if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor, mine.get(tr.type) || shared.get(tr.type) || gone.get(tr.type));
 
-  const { cap, capBehind, scene, shown } = onScreen(t);
+  const { cap, capBehind, scene, roll, shown } = onScreen(t);
+  if (roll) drawRoll(ctx, roll, W, H);
   const draw = (g) => drawerOf(g)(ctx, g, t, W, H);
-  const person = (capBehind || scene?.behind || shown.some((g) => g.behind)) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
+  const person = (capBehind || scene?.behind || (!roll && shown.some((g) => g.behind))) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
   if (scene) drawScene(ctx, scene, t, W, H, pictures.get(scene.image));
   shown.filter((g) => g.behind).forEach(draw);
   if (capBehind) drawCaption(ctx, cap, sized(look, cap), W, H, t, "back");
@@ -335,7 +346,8 @@ async function show(t) {
     if (!at || run) break;
     const m = media.get(at.clip.mediaId);
     await fetchStill(T);
-    await seek(m.video, Math.min(at.src, m.duration - 0.03));
+    const roll = P.showGraphics && rollAt(P.graphics, T);
+    await Promise.all([seek(m.video, Math.min(at.src, m.duration - 0.03)), roll && seekRoll(roll, T)]);
     if (!run) paint(m.video, T, at.clip);
   } while (showAgain);
   showing = false;
@@ -375,6 +387,7 @@ function ring(t) {
   }
 }
 function hush() {
+  stopRolls();
   ringing.forEach((end) => end());
   ringing.clear();
 }
@@ -396,7 +409,8 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
       hush(); // a jump takes a moment; what still sounds goes on after it
       if (me.video) { me.video.pause(); onJump(); }
       me.video = v;
-      await seek(v, i === from.i ? from.src : c.s);
+      const begin = i === from.i ? t : offset, roll = P.showGraphics && rollAt(P.graphics, begin);
+      await Promise.all([seek(v, i === from.i ? from.src : c.s), roll && seekRoll(roll, begin)]);
       if (!live()) break;
       paint(v, offset + v.currentTime - c.s, c);
       onRoll();
@@ -418,6 +432,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
         // keep the last picture before the cut; by the time the cut is noticed, the next shot may already show
         if (P.clips[i + 1]?.tr && src > c.e - 0.3 && src < c.e - 0.02) keepStill(c, T);
         ring(T);
+        if (P.showGraphics) runRolls(P.graphics, T);
         movePlayhead(true);
         if (src >= c.e - 0.02 || v.ended) return done();
         requestAnimationFrame(tick);
@@ -518,7 +533,7 @@ function renderTimeline() {
     return grips(b, c);
   }));
   const item = (g) => {
-    const b = place(el("button", "item" + (g.tpl ? " scene" : "") + (g.off ? " dim" : "") + (isOn("graphic", g.id) ? " on" : ""), g.sound ? soundName(g.sound) : g.text || TEMPLATES[g.tpl]?.label), g.start, g.end);
+    const b = place(el("button", "item" + (g.tpl ? " scene" : "") + (g.off ? " dim" : "") + (isOn("graphic", g.id) ? " on" : ""), g.sound ? soundName(g.sound) : g.text || (g.roll ? "Clip" : TEMPLATES[g.tpl]?.label)), g.start, g.end);
     b.dataset.graphic = g.id;
     return grips(b, g);
   };
@@ -965,6 +980,13 @@ function zoomEffect() {
     reset: () => rebuild(() => { P.zoom = STYLES[P.style].zoom; }),
   }, slider("Amount", P.zoom, (v) => change(() => { P.zoom = v; }, "zoom"), 1, 1.3));
 }
+/** Which part of a wide video an upright picture shows. */
+function frameEffect() {
+  const { video } = media.get(P.clips[0].mediaId);
+  if (video.videoWidth / video.videoHeight <= (view.width / view.height) * 1.01) return [];
+  return [effect({ id: "frame", name: "Picture", note: "The video is wider than this shape. Choose the part that shows.", reset: () => rebuild(() => { P.focus = 0.5; }) },
+    slider("Left to right", P.focus, (v) => change(() => { P.focus = v; }, "focus"), 0, 1))];
+}
 /** The grade itself is made in Colour; here it can be judged, made weaker, switched off or taken away. */
 function colourEffect(clip) {
   const own = !!clip?.grade, g = gradeOf(clip), open = button("Open Colour", () => openTab("color"), "btn block");
@@ -1018,7 +1040,7 @@ function renderProps() {
   if (!s && !whole) return box.replaceChildren();
 
   if (whole) {
-    box.replaceChildren(el("h2", "", "Whole video"), captionEffect(), zoomEffect(), colourEffect());
+    box.replaceChildren(el("h2", "", "Whole video"), captionEffect(), zoomEffect(), ...frameEffect(), colourEffect());
   } else if (selected.type === "clip") {
     const i = P.clips.indexOf(s);
     const swap = (to) => change(() => {
@@ -1037,6 +1059,8 @@ function renderProps() {
       ...(i ? [transitionEffect(s, i)] : []),
       colourEffect(s), zoomEffect(),
     );
+  } else if (s.roll) {
+    rollProps(box, s);
   } else if (s.sound) {
     soundProps(box, s);
   } else if (s.tpl) {
@@ -1076,6 +1100,22 @@ function renderProps() {
   box.scrollTop = at;
 }
 
+function rollProps(box, s) {
+  const { put, redo } = putOn(s.id);
+  box.replaceChildren(
+    el("h2", "", "Clip over the video"),
+    effect({ id: "main", name: "Clip", on: !s.off, toggle: (on) => redo({ off: !on }), remove: removeSelected, removes: "Delete clip" },
+      slider("Starts at (seconds)", s.skip || 0, (v) => put({ skip: v }, "skip"), 0, Math.max(0.1, rollLength(s.roll) - 0.5), 0.1),
+      slider("Left to right", s.focus ?? 0.5, (v) => put({ focus: v }, "focus"), 0, 1)),
+    el("p", "hint", "Drag it on the timeline to move it, and its edges to make it shorter or longer. The voice goes on under it."),
+  );
+  if (s.page) {
+    const a = el("a", "", `${s.by || "Somebody"} on Pexels`), p = el("p", "hint", "Free clip by ");
+    Object.assign(a, { href: s.page, target: "_blank", rel: "noopener" });
+    p.append(a);
+    box.append(p);
+  }
+}
 const soundName = (k) => SOUNDS[k]?.label || "Sound";
 function soundProps(box, s) {
   const { put, redo } = putOn(s.id), now = () => P.graphics.find((g) => g.id === s.id);
@@ -1140,6 +1180,8 @@ function sceneProps(box, s) {
     try {
       const id = uid();
       pictures.set(id, await createImageBitmap(f));
+      photoFiles.set(id, f);
+      photoWays.set(id, "plain");
       put({ image: id }, "image");
     } catch { say("Couldn't open that picture. Try a PNG or JPG.", { bad: true }); }
   }, { accept: "image/*" });
@@ -1242,6 +1284,7 @@ function splitItem(s) {
   change(() => {
     if (selected.type === "graphic") {
       const o = P.graphics.find((g) => g.id === s.id), rest = { ...structuredClone(o), id: uid(), start: T, auto: false };
+      if (o.roll) rest.skip = (o.skip || 0) + T - o.start;
       delete rest.from;
       Object.assign(o, { end: T, auto: false });
       P.graphics.push(rest);
@@ -1427,8 +1470,24 @@ async function addPhoto(file, whole = false) {
   const id = uid();
   pictures.set(id, photo);
   photoFiles.set(id, file);
+  photoWays.set(id, whole ? "whole" : "cut");
   return id;
 }
+/** Clips of the user's own that Claude may lay over the speech. It sees one picture of each. */
+$("rollFile").onchange = () => {
+  const files = [...$("rollFile").files].slice(0, 12 - photos.length);
+  $("rollFile").value = "";
+  if (files.length) task(async () => {
+    for (const f of files) {
+      say(`Opening ${f.name}`, { value: null });
+      const id = uid();
+      await addRoll(id, f);
+      const preview = await rollPicture(id);
+      photos.push({ name: `clip-${++photoCount}`, id, preview, url: URL.createObjectURL(preview) });
+      showPhotos();
+    }
+  });
+};
 let photoCount = 0;
 function showPhotos() {
   $("photos").replaceChildren(...photos.map((p) => {
@@ -1540,17 +1599,26 @@ function setAllTransitions(pick) {
 }
 
 // ---------- chat ----------
+const messages = []; // { text, mine }: what was said in this chat, without the greeting
+let greeting = false;
 function addMessage(text, mine = false) {
+  if (!greeting) { messages.push({ text, mine }); saveSoon(); }
   const b = el("p", mine ? "bubble mine" : "bubble", text);
   $("talk").append(b);
   b.scrollIntoView({ block: "nearest" });
 }
 function greet() {
+  if (messages.length) return;
+  greeting = true;
+  greetings();
+  greeting = false;
+}
+function greetings() {
   $("talk").replaceChildren();
   if (canAskClaude) {
-    addMessage("Hi! Give me a video and I'll edit all of it.");
-    addMessage("I listen to what is said and look at the picture, then I add:\n1. Captions in a style that fits\n2. Cuts and transitions\n3. Motion scenes, and icons for what is said");
-    addMessage("Write what you'd like here or in the Claude edit panel, and add the video. My agents do the rest. I get still pictures from it and the words said in it; the file stays on this computer.");
+    addMessage("Hi! Add a video and tell me what to make. Write or speak, in Hindi, Hinglish or English.");
+    addMessage("For example:\n\u2022 Pause kaat do aur Hinglish captions lagao\n\u2022 Gaane ki beat par transitions daalo\n\u2022 Make the captions glow in blue");
+    addMessage("I get still pictures from the video and the words said in it. The video file stays on this computer.");
   } else if (isLocal) {
     addMessage("Hi! To let me edit your videos, connect your Claude account once. You need a Claude plan (Pro or higher).");
     const b = el("button", "btn primary", "Connect Claude");
@@ -1569,27 +1637,112 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const made = new Map(); // media id -> { id, plan }: the last edit Claude made for each video
 const photoIds = new Map(); // "photo-1" -> its id in pictures; stays when the photo is taken out of the list
 
+const PARTS = { cuts: "Cuts and transitions", scenes: "Motion scenes", big_words: "Big words", broll: "Clips over the video", icons: "Icons", sounds: "Sounds" };
+/** Is so much new that it's worth a look first? */
+function isBig(edits, old) {
+  return edits.some(({ m, plan }) => {
+    const was = old.get(m.id)?.plan;
+    if (!was || was.look.style !== plan.look.style) return true;
+    let n = 0;
+    for (const k of [...Object.keys(PARTS), "transitions"]) {
+      const [a, b] = [was, plan].map((p) => new Set((p[k] || []).map((o) => JSON.stringify(o))));
+      n += [...a].filter((o) => !b.has(o)).length + [...b].filter((o) => !a.has(o)).length;
+    }
+    return n >= 6;
+  });
+}
+const take = () => ({ project: JSON.stringify(P), made: [...made] });
+function give({ project, made: list }) {
+  stop();
+  P = JSON.parse(project);
+  selected = null;
+  made.clear();
+  for (const [k, v] of list) made.set(k, v);
+  undoStack = [];
+  redoStack = [];
+  lastKey = null;
+  refresh();
+  setScale(fitScale());
+}
+
 /**
- * Put edits made by Claude on the timeline, one after the other. edits: [{ m, id, plan, words }]. One undo takes it all back.
- * When Claude changes an edit it made before, whatever it left the same keeps the changes made by hand.
+ * Put edits made by Claude on the timeline (see putEdits) and say in the chat what is there now. aspect: the shape of the video.
+ * look: show a preview first when the edit is big. fresh: it takes the place of the edits before it.
+ * Gives false when the user didn't want it; then everything is as it was.
  */
-async function applyEdits(edits) {
+async function applyEdits(edits, { look = false, fresh = false, aspect } = {}) {
+  const was = take(), undo = [...undoStack], redo = [...redoStack], old = new Map(made), first = JSON.parse(was.project);
+  const back = () => { give(was); undoStack = [...undo]; redoStack = [...redo]; };
+  const run = (off) => { if (fresh) made.clear(); return putEdits(edits, { off, aspect }); };
+  let tell = await run(new Set());
+  if (look && $("autoReview").checked && isBig(edits, fresh ? new Map() : old)) {
+    say("");
+    const count = (p) => [p.clips.length, p.graphics.filter((g) => !g.sound).length, p.graphics.filter((g) => g.sound).length];
+    const facts = () => {
+      const [a, b] = [first, P].map((p) => [clock(clipsLength(p.clips)), ...count(p).map(String)]);
+      return ["Length", "Pieces", "Graphics and clips", "Sounds"].map((name, i) => [name, a[i], b[i]]);
+    };
+    let done = take(), shown = true;
+    const kept = await review({
+      facts: facts(),
+      parts: Object.entries(PARTS).filter(([k]) => edits.some(({ plan }) => plan[k]?.length || (k === "cuts" && plan.transitions.length))).map(([key, label]) => ({ key, label })),
+      onPlay: () => togglePlay(),
+      async onSide(after) {
+        stop();
+        if (after !== shown) { shown = after; give(after ? done : was); }
+        await show(0);
+      },
+      async onParts(off) {
+        back();
+        tell = await run(off);
+        done = take();
+        return facts();
+      },
+    });
+    stop();
+    const all = [...undo, was.project].slice(-60);
+    if (!kept) {
+      back();
+      show(0);
+      addMessage("I left everything as it was. Tell me what should be different and I'll make it again.");
+      return false;
+    }
+    undoStack = all;
+    renderControls();
+  }
+  tell();
+  return true;
+}
+/**
+ * Put edits on the timeline, one after the other. edits: [{ m, id, plan, words }]. One undo takes it all back. off: parts to leave out.
+ * When Claude changes an edit it made before, whatever it left the same keeps the changes made by hand.
+ * Gives a function that tells the user what is on the timeline.
+ */
+async function putEdits(edits, { off = new Set(), aspect } = {}) {
+  const lost = await fetchRolls(edits);
   const before = JSON.stringify(P), depth = undoStack.length;
   const last = edits.length === 1 && usedMedia().length === 1 && made.get(edits[0].m.id)?.plan;
   const kept = (...keys) => last && keys.every((k) => same(last[k], edits[0].plan[k]));
-  const keepWords = kept("fixes", "key"), keepClips = kept("cuts", "transitions");
+  const keepWords = kept("fixes", "key"), keepClips = kept("cuts", "transitions") || (last && off.has("cuts"));
   const look = { ...edits[0].plan.look, maxWords: String(edits[0].plan.look.maxWords || "") };
-  const built = edits.map(({ m, plan, words: heard }) => ({ m, heard, ...buildEdit(plan, heard, m.id, m.duration, keepClips && P.clips) }));
+  const built = edits.map(({ m, plan, words: heard }) => ({ m, heard, ...buildEdit(off.has("cuts") ? { ...plan, cuts: [], transitions: [] } : plan, heard, m.id, m.duration, keepClips && P.clips) }));
   let offset = 0;
-  const items = { scenes: [], big: [], icons: [], sounds: [] };
+  const items = { scenes: [], big: [], broll: [], icons: [], sounds: [] }, leftOut = [];
   for (const e of built) {
     for (const k of Object.keys(items)) items[k].push(...e[k].map((o) => ({ ...o, start: o.start + offset, end: o.end + offset, auto: true })));
     offset += clipsLength(e.clips);
+  }
+  for (const [k, list] of Object.entries({ scenes: "scenes", big: "big_words", broll: "broll", icons: "icons", sounds: "sounds" })) if (off.has(list)) {
+    leftOut.push(...items[k].map((o) => o.from)); // so that it stays away when Claude changes the edit
+    items[k] = [];
   }
   const all = Object.values(items).flat(), mine = P.graphics.filter((g) => !g.auto && (!g.from || all.some((o) => o.from === g.from)));
   const wanted = (o) => !P.gone.includes(o.from) && !mine.some((g) => g.from === o.from);
   change(() => {
     P.graphics = mine;
+    P.gone = [...P.gone, ...leftOut];
+    if (!last) P.focus = 0.5;
+    if (aspect) P.aspect = aspect;
     if (!keepClips) setClips(built.flatMap((e) => e.clips));
     for (const e of built) {
       e.m.words = e.heard.map(({ word, start, end }) => ({ word, start, end }));
@@ -1619,6 +1772,8 @@ async function applyEdits(edits) {
     P.graphics = [
       ...P.graphics,
       ...items.big.filter(wanted).map(({ y: at = y, ...o }) => makeWord(at, { color: "#ffffff", echo: false, ...o })),
+      ...items.broll.filter(wanted).map(({ search, clip, stock, ...o }) => ({ id: uid(), text: search || "Your clip", roll: stock ? `stock-${stock}` : photoIds.get(clip), ...o })).filter((g) => hasRoll(g.roll))
+        .map((g) => ({ ...g, end: Math.min(g.end, g.start + Math.max(1, rollLength(g.roll) - 0.05)) })),
       ...items.icons.filter(wanted).map((o) => makeCard({ color, ...o })),
       ...items.scenes.filter(wanted).map(({ photo, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
       ...items.sounds.filter(wanted).map((o) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
@@ -1635,35 +1790,268 @@ async function applyEdits(edits) {
   count(P.clips.filter((c) => c.tr).length, "transition");
   count(items.scenes.length, "motion scene");
   count(items.big.length, "big word");
+  count(P.graphics.filter((g) => g.roll).length, "clip");
   count(items.icons.length, "icon");
   count(items.sounds.length, "sound");
-  addMessage(edits.map((e) => e.plan.about).join("\n\n"));
-  for (const { team } of edits) if (team?.length) addMessage(team.map((a) => `${a.who}: ${a.note}`).join("\n"));
-  if (!last) addMessage(`On the timeline now: ${found.join(", ")}. Press play. Tap anything to change it${canAskClaude ? ", or tell me what to change" : ""}.`);
+  return () => {
+    if (lost) addMessage(lost);
+    const notes = edits.flatMap(({ team }) => (team?.length ? [team.map((a) => `${a.who}: ${a.note}`).join("\n")] : []));
+    if (edits.some((e) => e.reply)) return notes.forEach((t) => addMessage(t)); // the answer comes after the looks
+    addMessage(edits.map((e) => e.plan.about).join("\n\n"));
+    notes.forEach((t) => addMessage(t));
+    if (found.length) addMessage(`On the timeline now: ${found.join(", ")}. Press play. Tap anything to change it${canAskClaude ? ", or tell me what to change" : ""}.`);
+  };
+}
+/** Open the free clips of these edits. Says which ones are missing. */
+async function fetchRolls(edits) {
+  let bad = 0;
+  for (const { plan } of edits) for (const { stock } of plan.broll || []) if (stock) {
+    try { await addStock(stock); } catch (err) { console.error(err); bad++; }
+  }
+  return bad ? `${bad} free clip${bad > 1 ? "s" : ""} could not be opened, so ${bad > 1 ? "they are" : "it is"} not in the video.` : "";
 }
 
-/** Let Claude edit every video on the timeline, or change the edits it made. */
-async function claudeEdit(wish = "") {
+/** What Claude gets to know about a video for a new edit. */
+const forClaude = (m, more = {}) => ({
+  model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), team: $("autoTeam").checked, photos, speech: $("autoSpeech").checked, clips: $("autoClips").checked, shape: P.aspect,
+  words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })), ...more,
+});
+/** Run one request with the live screen. ask(status, events) gives the id of the edit, or several. */
+async function watchClaude(m, status, ask) {
+  const live = liveScreen({ file: m.file, photoOf: (name) => pictures.get(photoIds.get(name)), onStop: stopClaude });
+  try {
+    const id = await ask((text, value) => { status(text, value); live.status(text); }, live.events);
+    await live.finish();
+    return id;
+  } finally { live.close(); }
+}
+const sayStop = (text, value = null) => say(text, { value, canStop: true });
+
+/** Let Claude edit every video on the timeline, or change the edits it made. fresh: make them anew. aspect: the shape they get. */
+async function claudeEdit(wish = "", { fresh = false, aspect } = {}) {
   if (!canAskClaude) { openTab("auto"); return; }
   for (const p of photos) photoIds.set(p.name, p.id);
-  const list = usedMedia(), again = wish && list.every((m) => made.has(m.id));
+  const list = usedMedia(), again = !fresh && wish && list.every((m) => made.has(m.id));
   if (!again && wish && !asked.includes(wish)) asked.push(wish);
   stopClaude(false);
-  const status = (text, value = null) => say(text, { value, canStop: true }), edits = [];
+  const status = sayStop, edits = [];
   for (const m of list) {
-    const live = liveScreen({ file: m.file, photoOf: (name) => pictures.get(photoIds.get(name)), onStop: stopClaude });
-    const both = (text, value) => { status(text, value); live.status(text); };
-    let id;
-    try {
-      id = again ? await changeEdit(made.get(m.id).id, wish, both, live.events)
-      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), team: $("autoTeam").checked, photos, speech: $("autoSpeech").checked,
-        words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })) }, both, live.events);
-      await live.finish();
-    } finally { live.close(); }
+    const id = await watchClaude(m, status, (both, events) => (again
+      ? changeEdit(made.get(m.id).id, { wish, ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, events)
+      : editWithClaude(m.file, forClaude(m, aspect && { shape: aspect }), both, events)));
     edits.push({ m, id, ...(await getEdit(id)) });
   }
-  if (!again) made.clear();
-  await applyEdits(edits);
+  if (edits.every((e) => e.same)) for (const { m, id, plan } of edits) made.set(m.id, { id, plan });
+  else if (!(await applyEdits(edits, { look: true, fresh: !again, aspect }))) return;
+  for (const e of edits) {
+    for (const o of e.looks || []) await useLook(o, e.m, status);
+    if (e.reply) addMessage(e.reply);
+  }
+}
+
+/** A template: a new edit from a request that is ready. What stands in the message box goes with it. */
+function useJob(name) {
+  if (busy) return;
+  const job = JOBS[name], more = $("wish").value.trim(), wish = [job.wish, more && `The user adds: ${more}`].filter(Boolean).join("\n");
+  $("wish").value = "";
+  sizeWish();
+  asked.length = 0;
+  asked.push(wish);
+  addMessage(more ? `${job.name}: ${more}` : job.name, true);
+  if (P.clips.length) return task(() => claudeEdit(wish, { fresh: true, aspect: job.aspect }));
+  waiting = { fresh: true, aspect: job.aspect };
+  addMessage("Got it. Now add the video.");
+  $("file").click();
+}
+let waiting = null; // how to edit the video that was asked for with a template
+for (const [k, job] of Object.entries(JOBS)) {
+  const b = el("button", "btn", job.name);
+  b.type = "button";
+  b.title = job.note;
+  b.dataset.job = k;
+  b.onclick = () => useJob(k);
+  $("jobs").insertBefore(b, $("shortsBtn"));
+}
+
+// ---------- a long video into Shorts (see shorts.js) ----------
+const shorts = shortsPanel({
+  task, take, give,
+  busy: () => busy || exporting,
+  say: (text) => addMessage(text),
+  async make(count, most) {
+    const m = P.clips.length ? media.get((selected?.type === "clip" ? getSelected() : P.clips[0]).mediaId) : null;
+    if (!m) throw new Error("Add the long video first.");
+    for (const p of photos) photoIds.set(p.name, p.id);
+    stopClaude(false);
+    const wish = $("wish").value.trim();
+    $("wish").value = "";
+    sizeWish();
+    addMessage(`Make ${count} Shorts, up to ${most} seconds each${wish ? `: ${wish}` : ""}`, true);
+    const ids = await watchClaude(m, sayStop, (both, events) => editWithClaude(m.file, forClaude(m, { wish, team: false, shape: "9:16", shorts: count, most }), both, events));
+    const edits = [];
+    for (const id of ids) {
+      const { words: heard, ...edit } = await getEdit(id);
+      m.words = heard;
+      edits.push({ ...edit, id });
+    }
+    return { m, edits };
+  },
+  /** Open a Short for the first time: an edit of its own, from the whole video. */
+  async put(mediaId, edit) {
+    const m = media.get(mediaId), { grade } = P;
+    give({ project: JSON.stringify({ ...P, clips: [{ id: uid(), mediaId, s: 0, e: m.duration }], graphics: [], edited: [], gone: [], words: {}, grade }), made: [] });
+    await putEdits([{ m, ...edit, words: m.words }], { aspect: "9:16" });
+    undoStack = [];
+    renderControls();
+  },
+  film: (title) => film(title),
+  show: (films) => (films.length ? showFilms(films) : $("exportDialog").close()),
+});
+
+/** The looks Claude may choose by name in the chat: { kind: { id: label } }. */
+function readyLooks() {
+  const names = (o) => Object.fromEntries(offered(o).filter(([k]) => !gone.has(k)).map(([k, v]) => [k, v.label || v]));
+  return { caption: names(STYLES), text: names(MOVES), scene: Object.fromEntries(offered(TEMPLATES).filter(([, t]) => t.recipe).map(([k, t]) => [k, t.label])), transition: names(TRANSITIONS), grade: names(GRADES) };
+}
+/** Put a look on the video that Claude chose, or first let it write a new one. */
+async function useLook(o, m, status) {
+  let id = o.use;
+  if (o.make) {
+    const prompt = `${promptFor(o.kind)}\n\nThere is no picture this time. This is what the user wants, in words: ${o.make}`;
+    let answer = await askForLook(prompt, status), got = readRecipe(answer, o.kind);
+    if (!got.recipe) {
+      answer = await askForLook(`${prompt}\n\nYour last answer was:\n${answer}\n\nIt can't be used: ${got.problems.slice(0, 12).join("; ")}. Answer with the whole corrected JSON.`, status);
+      got = readRecipe(answer, o.kind);
+    }
+    if (!got.recipe) return addMessage(`The new ${KINDS[o.kind].toLowerCase()} look didn't work out, so it is not in the video. Describe it in another way and I'll try again.`);
+    id = saveRecipe(got.recipe).id;
+    renderLooks();
+    addMessage(`New look: ${got.recipe.name}. You can use it again from Effects & Presets.`);
+  }
+  const at = (t) => { // seconds in the original video -> on the timeline
+    let from = 0;
+    for (const c of P.clips) {
+      if (c.mediaId === m.id && t < c.e) return from + Math.max(0, t - c.s);
+      from += c.e - c.s;
+    }
+    return from;
+  };
+  const start = Math.min(at(o.start || 0), Math.max(0, total - 0.5)), end = Math.min(total, Math.max(start + 0.5, at(o.end || 0))), text = String(o.text || "").slice(0, 200);
+  change(() => {
+    if (o.kind === "caption") Object.assign(P, styleDefaults(id), { showCaptions: true });
+    else if (o.kind === "grade") P.grade = gradeFrom(id);
+    else if (o.kind === "transition") P.clips = P.clips.map((c, i) => ({ ...c, tr: i ? id : "" }));
+    else {
+      P.showGraphics = true;
+      if (o.kind === "scene") {
+        const g = makeScene({ tpl: id, start, end });
+        if (text && g.texts?.length) g.texts = [text, ...g.texts.slice(1)];
+        P.graphics.push(g);
+      } else P.graphics.push({ id: uid(), move: id, by: null, speed: 1, out: false, text: text || "Your text", font: "inter", color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#ffffff", size: 1, x: o.x ?? 0.5, y: o.y ?? 0.3, behind: false, start, end });
+    }
+  });
+}
+
+// ---------- the chat is kept, with its edit (see chats.js) ----------
+function everything() {
+  if (!messages.length && !media.size) return null;
+  const files = new Map([...media.values()].map((m) => [m.id, m.file])), used = new Set(P.graphics.map((g) => g.image));
+  for (const [id, f] of photoFiles) files.set(id, f);
+  for (const p of photos) used.add(p.id);
+  const kept = shorts.keep(), text = kept ? JSON.stringify(kept) : ""; // a Short that isn't open uses files too
+  for (const id of photoFiles.keys()) if (text.includes(`"${id}"`) || text.includes(`\\"${id}\\"`)) used.add(id);
+  const rolls = [...photos.filter((p) => hasRoll(p.id)).map((p) => p.id), ...P.graphics.filter((g) => g.roll).map((g) => g.roll)].filter((id) => hasRoll(id) && !id.startsWith("stock-"));
+  for (const id of photoIds.values()) if (hasRoll(id) && text.includes(id)) rolls.push(id);
+  for (const id of rolls) files.set(id, rollFile(id));
+  for (const id of [...files.keys()]) if (photoFiles.has(id) && !used.has(id)) files.delete(id);
+  const sounds = [...soundFiles].filter(([k]) => P.graphics.some((g) => g.sound === k));
+  for (const [k, f] of sounds) files.set(k, f);
+  const title = messages.find((o) => o.mine)?.text || [...media.values()][0]?.name || "Chat";
+  return { files, lost: lostFiles, chat: {
+    title: title.slice(0, 80), messages, project: P, asked, edits: [...[...made.values()].map((e) => e.id), ...shorts.ids()], shorts: kept, rolls: [...new Set(rolls)].map((id) => ({ id, name: rollFile(id).name, type: rollFile(id).type })), made: [...made],
+    media: [...media.values()].map((m) => ({ id: m.id, name: m.name, type: m.file.type, words: m.words })),
+    pictures: [...photoFiles].filter(([id]) => files.has(id)).map(([id, f]) => ({ id, name: f.name, type: f.type, how: photoWays.get(id) || "cut" })),
+    photos: photos.map(({ name, id }) => ({ name, id })), photoIds: [...photoIds], sounds: sounds.map(([id, f]) => ({ id, name: f.name, type: f.type })),
+  } };
+}
+const lostFiles = []; // of this chat; they stay on the computer, in case they open next time
+let opened = false;
+async function openKept() {
+  say("Opening the chat", { value: null });
+  const c = await openChat(), file = async (o) => { hasFile(o.id); return new File([await openFile(o.id)], o.name, { type: o.type }); };
+  skipIds(JSON.stringify(c));
+  for (const { text, mine } of c.messages) addMessage(text, mine);
+  if (!c.messages.length) $("talk").replaceChildren();
+  const lost = [];
+  for (const o of c.media) {
+    try {
+      const m = await loadMedia(await file(o), $("sources"), () => { queueStrips(); renderMedia(); });
+      Object.assign(m, { id: o.id, words: o.words });
+      media.set(m.id, m);
+    } catch (err) { console.error(err); lost.push(o.name); lostFiles.push(o.id); }
+  }
+  for (const o of c.pictures) {
+    try {
+      const f = await file(o);
+      pictures.set(o.id, o.how === "plain" ? await createImageBitmap(f) : await preparePhoto(f, o.how === "whole"));
+      photoFiles.set(o.id, f);
+      photoWays.set(o.id, o.how);
+    } catch (err) { console.error(err); lost.push(o.name); lostFiles.push(o.id); }
+  }
+  for (const o of c.sounds) try { await addSoundFile(await file(o), o.id); } catch (err) { console.error(err); lost.push(o.name); lostFiles.push(o.id); }
+  for (const o of c.rolls || []) try { await addRoll(o.id, await file(o)); } catch (err) { console.error(err); lost.push(o.name); lostFiles.push(o.id); }
+  const stocks = new Set(JSON.stringify([c.project, c.shorts]).match(/stock-\d+/g));
+  for (const id of stocks) try { await addStock(id.slice(6)); } catch (err) { console.error(err); lost.push("a free clip"); }
+  for (const o of c.photos) if (pictures.has(o.id) || hasRoll(o.id)) {
+    const preview = hasRoll(o.id) ? await rollPicture(o.id) : await previewOf(pictures.get(o.id));
+    photos.push({ ...o, preview, url: URL.createObjectURL(preview) });
+    photoCount = Math.max(photoCount, +o.name.split("-")[1]);
+  }
+  showPhotos();
+  for (const [k, v] of c.photoIds) photoIds.set(k, v);
+  for (const [k, v] of c.made) made.set(k, v);
+  asked.push(...c.asked);
+  shorts.bring(c.shorts);
+  Object.assign(P, c.project);
+  for (const k of ["clips"]) P[k] = P[k].filter((o) => media.has(o.mediaId)); // a video that didn't arrive
+  if (!STYLES[P.style]) Object.assign(P, styleDefaults("clean")); // a look that was deleted since
+  refresh();
+  setScale(fitScale());
+  renderMedia();
+  renderSounds();
+  show(0);
+  opened = true;
+  return lost.length ? `Could not be opened: ${lost.join(", ")}` : "";
+}
+function startChats() {
+  $("chatBar").hidden = false;
+  $("newChat").onclick = () => { if (!busy) goTo(""); };
+  $("chatsBtn").onclick = () => {
+    const box = $("chats");
+    box.hidden = !box.hidden;
+    if (!box.hidden) listChats(box.firstElementChild).catch((err) => say(err.message, { bad: true }));
+  };
+  $("chatSettings").onclick = () => openPanel("auto", showFolder);
+  $("micBtn").onclick = async () => {
+    if (isRecording()) return stopRecording();
+    if (busy) return say("Wait until this is done, then speak.");
+    try {
+      const { done } = await recordVoice();
+      $("micBtn").classList.add("on");
+      $("wish").placeholder = "Listening. Tap the microphone again when you are done";
+      const sound = await done;
+      $("micBtn").classList.remove("on");
+      await task(async () => {
+        stopClaude(false);
+        const text = await hearVoice(sound, (t, value = null) => say(t, { value, canStop: true }));
+        if (!text) return "I didn't hear any words. Try again, closer to the microphone.";
+        $("wish").value = `${$("wish").value} ${text}`.trim();
+        sizeWish();
+        $("wish").focus();
+        return "Check the text, then send it.";
+      });
+    } catch (err) { say(err.message, { bad: true }); }
+  };
 }
 
 $("stopBtn").onclick = () => { stopClaude(); $("stopBtn").hidden = true; };
@@ -1678,7 +2066,7 @@ function send() {
   order(text);
 }
 const next = []; // what was asked while something else was running
-/** Something to do for Claude, from the chat or the Claude panel. Without a video it waits for one. */
+/** Something to do for Claude. Without a video it waits for one. */
 function order(text) {
   if (text) addMessage(text, true);
   if (busy) {
@@ -1702,8 +2090,24 @@ function sizeWish() {
   $("wish").style.height = `${Math.min(140, $("wish").scrollHeight)}px`;
 }
 
+function showKey(there) {
+  $("clipKeyState").textContent = there ? "Your Pexels key is saved on this computer." : "Without a key Claude uses only your own clips.";
+  $("clipKeySave").textContent = there ? "Take the key away" : "Save the key";
+  $("clipKey").hidden = there;
+}
+$("clipKeySave").onclick = () => task(async () => {
+  const key = $("clipKey").hidden ? "" : $("clipKey").value.trim();
+  if (!key && !$("clipKey").hidden) return "Paste your key from Pexels first.";
+  say("Trying the key", { value: null });
+  const there = await saveStockKey(key);
+  $("clipKey").value = "";
+  showKey(there);
+  return there ? "The key works. Claude can use free clips now." : "The key is gone from this computer.";
+});
 async function lookForClaude() {
-  canAskClaude = (await hello()).claude;
+  const { claude, stock } = await hello();
+  canAskClaude = claude;
+  showKey(stock);
   $("autoLocal").hidden = !canAskClaude;
   $("autoWeb").hidden = canAskClaude;
   greet();
@@ -1727,7 +2131,9 @@ async function startLocal() {
   $("autoWhy").textContent = "Connect your Claude account once. Claude can then edit the videos you add, and answer in the chat. If Claude Code is missing on this computer, it is installed first.";
   await lookForClaude();
   if (!id) {
-    openTab("auto");
+    startChats();
+    if (isOldChat) await task(openKept);
+    if (!isOldChat || opened) keepWith(() => (busy && !media.size ? null : everything())); // never over a chat that didn't open
     return;
   }
   $("talk").replaceChildren();
@@ -1743,10 +2149,12 @@ async function addFiles(files) {
   const videos = [...files].filter((f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));
   if (!videos.length) return;
   const fresh = !P.clips.length;
-  if (fresh && canAskClaude) openTab("auto");
+  if (fresh && canAskClaude) openPanel("chat", showFolder);
   await task(async () => {
     for (const f of videos) await addVideo(f);
-    return fresh && canAskClaude && ($("autoStart").checked || asked.length) ? claudeEdit() : "";
+    const how = waiting || {};
+    waiting = null;
+    return fresh && canAskClaude && ($("autoStart").checked || asked.length) ? claudeEdit("", how) : "";
   });
 }
 async function addVideo(file) {
@@ -1825,16 +2233,22 @@ async function record() {
 
 let resultUrls = [];
 async function exportVideo() {
-  if (!P.clips.length || busy || exporting) return;
+  const blob = await film("Making your video");
+  if (blob) showResult(blob);
+  else if ($("exportDialog").open) $("exportDialog").close();
+}
+/** Record what is on the timeline. Gives null if it was cancelled or went wrong. */
+async function film(title) {
+  if (!P.clips.length || busy || exporting) return null;
   stop();
   selected = null;
   const sound = connectSound(); // must start during the tap
   exporting = true;
   $("exportWork").hidden = false;
   $("exportDone").hidden = true;
-  $("exportTitle").textContent = "Making your video";
+  $("exportTitle").textContent = title;
   $("exportBar").value = 0;
-  $("exportDialog").showModal();
+  if (!$("exportDialog").open) $("exportDialog").showModal();
   let blob = null;
   try {
     await sound;
@@ -1848,8 +2262,7 @@ async function exportVideo() {
   exporting = false;
   refresh();
   show(0);
-  if (blob) showResult(blob);
-  else $("exportDialog").close();
+  return blob;
 }
 function cancelExport() {
   if (!exporting) return;
@@ -1857,18 +2270,23 @@ function cancelExport() {
   if (run) { run.video?.pause(); run = null; }
 }
 
-function showResult(blob) {
+/** A download for the export window. */
+function link(data, name, label, main) {
+  const a = el("a", main ? "btn primary" : "btn", label);
+  a.href = URL.createObjectURL(data);
+  a.download = name;
+  resultUrls.push(a.href);
+  return a;
+}
+const extOf = (blob) => (blob.type.includes("mp4") ? "mp4" : "webm");
+function newResult() {
   resultUrls.forEach((u) => URL.revokeObjectURL(u));
   resultUrls = [];
+}
+function showResult(blob) {
+  newResult();
   const base = media.get(P.clips[0].mediaId).name.replace(/\.[^.]+$/, "");
-  const ext = blob.type.includes("mp4") ? "mp4" : "webm";
-  const link = (data, name, label, main) => {
-    const a = el("a", main ? "btn primary" : "btn", label);
-    a.href = URL.createObjectURL(data);
-    a.download = name;
-    resultUrls.push(a.href);
-    return a;
-  };
+  const ext = extOf(blob);
   const links = [link(blob, `${base}_edited.${ext}`, `Download video (${(blob.size / 1e6).toFixed(1)} MB)`, true)];
   if (words.length) links.push(link(new Blob([buildSrt(words)], { type: "text/plain" }), `${base}_edited.srt`, "Captions file (.srt)"));
   for (const m of usedMedia()) {
@@ -1876,9 +2294,18 @@ function showResult(blob) {
     const data = { language: $("language").value || "auto", duration: m.duration, words: P.words[m.id] };
     links.push(link(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${m.name.replace(/\.[^.]+$/, "")}.transcript.json`, "Transcript (.json)"));
   }
+  showLinks(links, "Your video is ready", ext);
+}
+/** Several finished Shorts: [{ title, blob }]. */
+function showFilms(films) {
+  newResult();
+  const name = (t) => t.replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60) || "short";
+  showLinks(films.map(({ title, blob }, i) => link(blob, `${i + 1}-${name(title)}.${extOf(blob)}`, `Download ${i + 1}: ${title} (${(blob.size / 1e6).toFixed(1)} MB)`, true)), `${films.length} Short${films.length > 1 ? "s are" : " is"} ready`, extOf(films[0].blob));
+}
+function showLinks(links, title, ext) {
   $("downloads").replaceChildren(...links);
   $("result").src = resultUrls[0];
-  $("exportTitle").textContent = "Your video is ready";
+  $("exportTitle").textContent = title;
   $("resultNote").textContent = ext === "mp4" ? "" : "Your browser saved WebM. For MP4, use the latest Chrome or Safari.";
   $("exportWork").hidden = true;
   $("exportDone").hidden = false;
@@ -2055,7 +2482,7 @@ const colour = colourPanel($("colour"), {
   mask: personFor, person: () => { if (!personReady()) startPerson(); },
   /** One picture of a video, small and without a grade. */
   async frameAt(id, src, size) {
-    const { video, duration } = media.get(id), c = document.createElement("canvas"), k = size / Math.max(view.width, view.height), [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, view.width, view.height);
+    const { video, duration } = media.get(id), c = document.createElement("canvas"), k = size / Math.max(view.width, view.height), [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, view.width, view.height, P.focus);
     c.width = Math.round(view.width * k);
     c.height = Math.round(view.height * k);
     await seek(video, Math.max(0, Math.min(src, duration - 0.03)));
@@ -2082,7 +2509,7 @@ function openTab(tab) {
   if (tab !== "color") closeColour();
   document.body.dataset.tab = tab;
   for (const b of $("rail").children) b.classList.toggle("on", b.dataset.tab === tab);
-  if (tab === "color") colour.enter(); else openPanel(tab, showFolder);
+  if (tab === "color") colour.enter(); else openPanel(tab === "auto" && isLocal ? "chat" : tab, showFolder);
 }
 function renderControls() {
   const none = !P.clips.length;
@@ -2096,9 +2523,11 @@ function renderControls() {
   $("empty").hidden = !none && canAskClaude;
   $("ask").hidden = !canAskClaude;
   $("quick").hidden = none || canAskClaude;
-  $("autoBtn").textContent = none ? "Add a video and let Claude edit it" : made.size ? "Make this change" : "Let Claude edit it";
-  $("againBtn").hidden = !made.size;
-  $("orderHint").textContent = made.size ? "Claude changes only what you ask for and leaves the rest." : "Write it in your own words, in any language. Leave it empty and Claude decides by itself.";
+  $("autoBtn").hidden = none || !canAskClaude || busy || made.size > 0;
+  $("againBtn").hidden = !made.size || shorts.isOpen(); // that would put the whole video in place of the Short
+  $("jobs").hidden = !canAskClaude;
+  for (const b of $("jobs").children) { b.disabled = busy; b.hidden = shorts.isOpen() && b.id !== "shortsBtn"; } // a template is for the whole video
+  for (const b of $("shorts").children) b.disabled = busy;
   $("wish").placeholder = made.size && !none ? "Tell Claude what to change" : "Tell Claude what you want";
   $("facts").hidden = none;
   const facts = [[clock(total), "long"], [P.clips.length, P.clips.length === 1 ? "clip" : "clips"], [captions.length, captions.length === 1 ? "caption" : "captions"], [P.graphics.filter((g) => !g.sound).length, P.graphics.filter((g) => !g.sound).length === 1 ? "graphic" : "graphics"]];
@@ -2222,15 +2651,8 @@ $("minSilence").oninput = $("padding").oninput = sliders;
 $("file").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
 $("captionBtn").onclick = $("quickCaptions").onclick = () => task(makeCaptions);
 $("cutBtn").onclick = $("quickCut").onclick = () => task(cutPauses);
-$("autoBtn").onclick = () => {
-  const text = $("order").value.trim();
-  if (made.size && !text) return $("order").focus();
-  $("order").value = "";
-  const none = !P.clips.length;
-  order(text);
-  if (none) $("file").click();
-};
-$("againBtn").onclick = () => task(() => { made.clear(); return claudeEdit(); });
+$("autoBtn").onclick = () => task(() => claudeEdit());
+$("againBtn").onclick = () => task(() => claudeEdit("", { fresh: true }));
 $("composer").onsubmit = (e) => { e.preventDefault(); send(); };
 $("wish").oninput = sizeWish;
 $("wish").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
@@ -2314,6 +2736,7 @@ $("exportDialog").addEventListener("close", () => $("result").pause());
 addEventListener("keydown", (e) => {
   if (document.querySelector("dialog[open]") || e.target.matches("input:not([type=range],[type=checkbox],[type=color],[type=file]), textarea, select")) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (document.body.classList.contains("reviewing") && ![" ", "arrowleft", "arrowright"].includes(k)) return; // only looking
   const act = mod && k === "z" ? () => (e.shiftKey ? $("redoBtn") : $("undoBtn")).click()
     : mod && k === "y" ? () => $("redoBtn").click()
     : mod && k === "c" && selected && !String(getSelection()) ? copySelected
@@ -2338,7 +2761,7 @@ for (const type of ["dragover", "dragleave", "drop"]) addEventListener(type, (e)
   document.body.classList.toggle("dropping", type === "dragover");
   if (type === "drop") addFiles(e.dataTransfer.files);
 });
-addEventListener("beforeunload", (e) => { if (undoStack.length) e.preventDefault(); });
+addEventListener("beforeunload", (e) => { if (undoStack.length && !isLocal) e.preventDefault(); }); // the app keeps it with the chat
 
 sliders();
 renderMedia();

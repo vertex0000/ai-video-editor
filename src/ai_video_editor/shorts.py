@@ -93,7 +93,7 @@ def make_shorts(seen: dict, count: int, most: int, wish: str = "", on_status=lam
     bare = lambda k: shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0]  # noqa: E731
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
         prompt = "\n\n".join([
-            PICK % (count, most, TIMES, bare("look"), bare("fixes"), shape([k for k in keys if k != "look"]), details(["fixes", *keys], photos, stock)),
+            PICK % (count, most, TIMES, bare("look"), bare("fixes"), shape([k for k in keys if k != "look"]).strip("{}\n"), details(["fixes", *keys], photos, stock)),
             lay_out(seen, folder), seen["brief"], MATERIAL,
             f"The user says: {wish.strip()}" if wish.strip() else "", "Answer with the JSON only.",
         ])

@@ -18,12 +18,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import brain, stock
+from .chats import Chats
 from .live import Live, Stopped
 from .plan import WEB, check
 from .shorts import make_shorts
-from .speech_model import is_here
+from .speech_model import home, is_here
 from .team import ORDER, make_team_plan
-from .transcribe import HINDI_MODEL
+from .transcribe import HINDI_MODEL, transcribe
 from .watch import watch
 
 PORT = 8765
@@ -60,6 +61,7 @@ class Job:
 class Studio:
     def __init__(self, port: int = PORT):
         self.port = port
+        self.chats = Chats(home() / "chats")
         self.edits: dict[str, dict] = {}  # id -> { name, path, words, plan, and for changes: seen, raw }
         self.jobs: dict[str, Job] = {}
         self.photos: dict[str, tuple[str, bytes]] = {}  # id -> name and a small copy, for Claude to look at
@@ -124,18 +126,45 @@ class Studio:
 
         return self._job(work, live)
 
-    def change(self, edit: dict, wish: str) -> str:
+    def change(self, edit: dict, wish: str, ready: dict, talk: list[dict]) -> str:
+        """A request from the chat. The answer is an edit too; "same" says that only its reply or looks are new."""
         live, seen = Live(), edit["seen"]
-        live.heard(seen["words"], seen["length"], ["Claude"])
+        live.wait(seen["words"], seen["length"], ["Claude"])
 
         def work(say):
-            raw = brain.make_plan(seen, wish, edit["raw"], say, live)
-            key = self.add_edit(edit["path"], seen, raw, edit["name"], on_status=say)
-            self.edits[key] |= {k: edit[k] for k in ("short", "about") if k in edit}
-            live.final(self.edits[key]["plan"])
+            answer = brain.make_change(seen, wish, edit["raw"], ready, talk, say, live)
+            key = self.add_edit(edit["path"], seen, answer["plan"] or edit["raw"], edit["name"], on_status=say)
+            self.edits[key].update(reply=answer["reply"], looks=answer["looks"], same=not answer["plan"], **{k: edit[k] for k in ("short", "about") if k in edit})
+            if answer["plan"]:
+                live.final(self.edits[key]["plan"])
             return key
 
         return self._job(work, live)
+
+    def hear(self, sound: bytes, language: str | None) -> str:
+        """What the user said into the microphone, as text."""
+        def work(say):
+            path = self.folder / f"{uuid.uuid4().hex}.webm"
+            path.write_bytes(sound)
+            try:
+                return {"text": transcribe(str(path), model_size="small", language=language, save_json=False, on_status=say)["text"]}
+            finally:
+                path.unlink(missing_ok=True)
+
+        return self._job(work)
+
+    def open_chat(self, key: str) -> dict:
+        chat = self.chats.read(key)
+        self.edits.update(self.chats.read_edits(key))
+        return chat
+
+    def save_chat(self, key: str, chat: dict) -> None:
+        used = [str(e) for e in chat.get("edits", [])]
+        for e in used:
+            if e in self.edits:
+                self.chats.write_edit(key, e, self.edits[e])
+        self.chats.write(key, chat)
+        self.chats.drop_unused(key, [str(f) for f in chat.get("files", [])], used)
 
     def connect(self) -> str:
         return self._job(brain.connect)
@@ -194,6 +223,17 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._file(path, TYPES[path.suffix])
         elif parts[1:] == ["hello"]:
             return self._json({"claude": brain.signed_in(), "stock": bool(stock.key())})
+        elif parts[1:] == ["chats"]:
+            return self._json({"chats": self.studio.chats.list()})
+        elif parts[1] == "chats":
+            try:
+                if len(parts) == 3:
+                    return self._json(self.studio.open_chat(parts[2]))
+                if len(parts) == 5 and parts[3] == "files" and (path := self.studio.chats.file(parts[2], parts[4])).is_file():
+                    return self._file(path, "application/octet-stream")
+            except (OSError, ValueError, KeyError) as err:
+                print(f"Chat {parts[2]}: {type(err).__name__}: {err}", file=sys.stderr)
+            return self._json({"error": "This chat could not be opened."}, 404)
         elif len(parts) == 3 and parts[1] == "jobs" and (job := self.studio.jobs.get(parts[2])):
             since = parse_qs(urlsplit(self.path).query).get("since", ["0"])[0]
             done = {"edit": job.result, "error": job.error}  # looked up first, so that a finished job comes with all its events
@@ -203,10 +243,20 @@ class _Handler(BaseHTTPRequestHandler):
                 if not Path(edit["path"]).is_file():
                     return self._json({"error": "The video was moved or deleted."}, 404)
                 return self._file(Path(edit["path"]), mimetypes.guess_type(edit["path"])[0] or "video/mp4")
-            return self._json({k: edit[k] for k in ("name", "words", "plan", "team", "short", "about") if k in edit})
+            return self._json({k: edit[k] for k in ("name", "words", "plan", "team", "reply", "looks", "same", "short", "about") if k in edit})
         elif len(parts) == 3 and parts[1] == "stock" and (path := stock.path_of(parts[2])):
             return self._file(path, "video/mp4")
         self._json({"error": "This edit isn't here any more. Ask Claude to make it again."}, 404)
+
+    def _receive(self, path: Path, left: int) -> bool:
+        """Write what the page sends into a file. False if it broke off; then nothing stays."""
+        with path.open("wb") as f:
+            while left and (part := self.rfile.read(min(left, 1 << 20))):
+                f.write(part)
+                left -= len(part)
+        if left:
+            path.unlink()
+        return not left
 
     def do_POST(self):
         url = urlsplit(self.path)
@@ -216,8 +266,29 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json({"error": "Not allowed"}, 403)
         left = int(self.headers.get("Content-Length", 0))
         parts = url.path.strip("/").split("/")
-        if len(parts) == 4 and parts[3] == "change" and (edit := self.studio.edits.get(parts[2])) and left < 20_000:
-            return self._json({"job": self.studio.change(edit, self.rfile.read(left).decode("utf-8", "replace"))})
+        if len(parts) == 4 and parts[3] == "change" and (edit := self.studio.edits.get(parts[2])) and left < 200_000:
+            ask = json.loads(self.rfile.read(left))
+            return self._json({"job": self.studio.change(edit, str(ask["wish"]), ask.get("ready", {}), ask.get("talk", []))})
+        if len(parts) >= 3 and parts[1] == "chats" and self.studio.chats.known(parts[2]):
+            if len(parts) == 3 and 0 < left < 50_000_000:
+                self.studio.save_chat(parts[2], json.loads(self.rfile.read(left)))
+                return self._json({})
+            if parts[3:] == ["delete"] and not left:
+                self.studio.chats.delete(parts[2])
+                return self._json({})
+            if len(parts) == 5 and parts[3] == "files" and self.studio.chats.known(parts[4]):
+                path = self.studio.chats.file(parts[2], parts[4])
+                path.parent.mkdir(parents=True, exist_ok=True)
+                part = path.with_name(f"{path.name}-new")
+                if self._receive(part, left):
+                    part.replace(path)
+                    return self._json({})
+                return None
+        if url.path == "/api/voice" and 0 < left < 50_000_000:
+            return self._json({"job": self.studio.hear(self.rfile.read(left), parse_qs(url.query).get("language", [None])[0])})
+        if url.path == "/api/look" and 0 < left < 100_000:
+            prompt = self.rfile.read(left).decode("utf-8", "replace")
+            return self._json({"job": self.studio._job(lambda say: {"text": brain.make_look(prompt, say)})})
         if len(parts) == 4 and parts[1] == "jobs" and parts[3] == "stop" and not left and (job := self.studio.jobs.get(parts[2])):
             job.stopped = True
             job.live.stop()
@@ -250,12 +321,8 @@ class _Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         name = Path(q.get("name", "video.mp4").replace("\\", "/")).name
         path = self.studio.folder / f"{uuid.uuid4().hex}{Path(name).suffix}"
-        with path.open("wb") as f:
-            while left and (part := self.rfile.read(min(left, 1 << 20))):
-                f.write(part)
-                left -= len(part)
-        if left:
-            return path.unlink()
+        if not self._receive(path, left):
+            return None
         photos = dict(self.studio.photos[k] for k in q.get("photos", "").split(",") if k in self.studio.photos)
         words = [] if q.get("speech") == "0" else self.studio.words.pop(q.get("words", ""), None)
         # the page offers the small models for browsers; this computer can do better
