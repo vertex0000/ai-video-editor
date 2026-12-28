@@ -55,10 +55,12 @@ const side = (...ids) => ids.filter((id) => PANELS[id]);
 const project = () => split("col", [group(["library"], fr(1)), group(["chat"], fr(1))], left());
 const main = (...kids) => split("col", [split("row", kids, fr(1)), group(["timeline"], px(TIMELINE))], fr(1));
 const BUILT_IN = {
-  Default: () => split("col", [split("row", [
-    group(["library", "props"], left()), group(["stage"], fr(1)),
-    LOCAL ? split("col", [group(["chat"], fr(3)), stack(side("presets", "character", "align"), ["presets"], fr(2))], right()) : stack(side("presets", "character", "align", "info", "captions", "autocut", "pauses", "chat"), ["presets"], right()),
-  ], fr(1)), group(["timeline"], px(TIMELINE))], fr(1)),
+  Default: () => {
+    const top = [group(["library", "props"], left()), group(["stage"], fr(1))];
+    // where Claude edits, its chat needs the height, so the timeline ends beside it
+    if (LOCAL) return split("row", [main(...top), split("col", [group(["chat"], fr(2)), stack(side("presets", "character", "align", "agents"), ["presets"], fr(1))], right())]);
+    return main(...top, stack(side("presets", "character", "align", "info", "captions", "autocut", "pauses", "chat"), ["presets"], right()));
+  },
   Standard: () => main(project(), group(["stage"], fr(1)), split("col", [group(side("presets", "character", "align"), fr(1)), group(["props"], fr(1))], right())),
   Animation: () => main(group(["presets", "library"], right()), group(["stage"], fr(1)), group(["props"], right())),
   Minimal: () => main(group(["stage"], fr(1))),
@@ -612,6 +614,8 @@ const spaceItems = () => [
     ? [{ label: `Bring Back the Original “${name}”`, run: () => { delete saved[name]; reset(); } }]
     : [{ label: `Delete “${name}”`, run: () => { delete saved[name]; delete now[name]; use("Default"); } }]),
 ];
+/** Open, and not behind another panel of its group. */
+const inSight = (id) => { const g = groupOf(id); return !!g && (isStacked(g) ? g.open.includes(id) : g.on === id); };
 const windowItems = () => [
   { label: "Workspace" },
   ...names().map((n) => ({ label: n, on: n === name, run: () => use(n) })),
@@ -619,7 +623,7 @@ const windowItems = () => [
   ...spaceItems(),
   null,
   { label: "Panels" },
-  ...Object.keys(PANELS).sort((a, b) => PANELS[a].name.localeCompare(PANELS[b].name)).map((id) => ({ label: PANELS[id].name, on: !!groupOf(id), run: () => { document.documentElement.classList.remove("colour-page"); if (groupOf(id)) close(id); else open(id); } })),
+  ...Object.keys(PANELS).sort((a, b) => PANELS[a].name.localeCompare(PANELS[b].name)).map((id) => ({ label: PANELS[id].name, on: !!groupOf(id), run: () => { document.documentElement.classList.remove("colour-page"); if (inSight(id)) close(id); else open(id); } })),
 ];
 
 /** The workspace names at the right end of the tools. */

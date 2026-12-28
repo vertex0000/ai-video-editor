@@ -1,6 +1,10 @@
 /* The After Effects like screen on a computer: menu bar, tool row, colours, and the timeline with one row for each layer. Off on a phone. */
 #toolbox, .foot, .navigator, .desk-only, #frames, #compPlay { display: none; }
-@media (max-width: 760px) { #menus, #frameBtn { display: none; } }
+@media (max-width: 760px) {
+  #menus, #frameBtn, .heads .desk-only { display: none; }
+  .heads > .cols { display: flex; visibility: hidden; }
+  .heads > .v { height: 56px; }
+}
 .heads .rows, .content .rows { display: contents; }
 .marquee { position: absolute; z-index: 6; border: 1px solid #9cc7ff; background: rgb(75 160 255 / .16); pointer-events: none; }
 
@@ -34,7 +38,8 @@
   .ws .rail button.on { background: none; color: var(--accent); }
   .ws .rail span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .ws .rail svg { display: block; width: 17px; height: 17px; }
-  .ws .spaces { margin-top: -3px; }
+  .ws .spaces { margin-top: -3px; max-width: 45%; }
+  .ws.colour-page #compPlay { display: none; }
   .ws input[type=checkbox] { width: 14px; height: 14px; border-radius: 2px; background: var(--field); border: 1px solid #6a6a6a; }
   .ws input[type=checkbox]::after { left: 3.5px; top: 0; width: 4px; height: 8px; border-radius: 0; background: none; border: solid transparent; border-width: 0 1.6px 1.6px 0; transform: rotate(42deg); transition: none; }
   .ws input[type=checkbox]:checked { background: var(--fill); border-color: var(--fill); }
