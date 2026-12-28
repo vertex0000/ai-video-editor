@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,8 +18,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import brain
-from .live import Live
+from .live import Live, Stopped
 from .plan import WEB, check
+from .speech_model import is_here
 from .team import ORDER, make_team_plan
 from .transcribe import HINDI_MODEL
 from .watch import watch
@@ -32,19 +34,26 @@ class Job:
 
     def __init__(self, work, live: Live | None = None):
         self.live = live or Live()
-        self.status, self.result, self.error = "Starting", None, None
+        self.status, self.progress, self.result, self.error, self.stopped = "Starting", None, None, None, False
         self.thread = threading.Thread(target=self._run, args=(work,), daemon=True)
         self.thread.start()
 
     def _run(self, work):
         try:
             self.result = work(self._say)
+        except Stopped:
+            self.error = "Stopped"
         except Exception as err:  # noqa: BLE001 - shown to the user
             print(f"{type(err).__name__}: {err}", file=sys.stderr)
             self.error = str(err) or type(err).__name__
 
-    def _say(self, text: str):
-        self.status = text
+    def _say(self, text: str, value: float | None = None):
+        """value: how far it is, 0 to 1, where that is known."""
+        if self.stopped:
+            raise Stopped
+        if not value:  # for the log; not every percent
+            print(f"{time.strftime('%H:%M:%S')} {text}", file=sys.stderr)
+        self.status, self.progress = text, value
 
 
 class Studio:
@@ -53,6 +62,7 @@ class Studio:
         self.edits: dict[str, dict] = {}  # id -> { name, path, words, plan, and for changes: seen, raw }
         self.jobs: dict[str, Job] = {}
         self.photos: dict[str, tuple[str, bytes]] = {}  # id -> name and a small copy, for Claude to look at
+        self.words: dict[str, list[dict]] = {}  # id -> words that the page knows already
         self.server = None
         self.lock = threading.Lock()
 
@@ -82,17 +92,17 @@ class Studio:
         self.jobs[key] = Job(work, live)
         return key
 
-    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None) -> str:
+    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None) -> str:
         live = Live()
 
         def work(say):
-            seen = watch(str(path), model_size=model, language=language, on_status=say)
+            seen = watch(str(path), model_size=model, language=language, words=words, on_status=say)
             seen["brief"] = seen["brief"].replace(path.name, name, 1)
             seen["photos"] = photos or {}
             live.heard(seen["words"], seen["length"], ORDER if team else ["Claude"])
             raw, notes = make_team_plan(seen, wish, say, live) if team else (brain.make_plan(seen, wish, on_status=say, live=live), [])
             edit = self.add_edit(str(path), seen, raw, name, notes)
-            live.final(raw)
+            live.final(self.edits[edit]["plan"])
             return edit
 
         return self._job(work, live)
@@ -104,7 +114,7 @@ class Studio:
         def work(say):
             raw = brain.make_plan(seen, wish, edit["raw"], say, live)
             key = self.add_edit(edit["path"], seen, raw, edit["name"])
-            live.final(raw)
+            live.final(self.edits[key]["plan"])
             return key
 
         return self._job(work, live)
@@ -169,7 +179,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif len(parts) == 3 and parts[1] == "jobs" and (job := self.studio.jobs.get(parts[2])):
             since = parse_qs(urlsplit(self.path).query).get("since", ["0"])[0]
             done = {"edit": job.result, "error": job.error}  # looked up first, so that a finished job comes with all its events
-            return self._json({"status": job.status, **done, "events": job.live.since(int(since) if since.isdigit() else 0)})
+            return self._json({"status": job.status, "progress": job.progress, **done, "events": job.live.since(int(since) if since.isdigit() else 0)})
         elif len(parts) >= 3 and parts[1] == "edits" and (edit := self.studio.edits.get(parts[2])):
             if parts[3:] == ["video"]:
                 if not Path(edit["path"]).is_file():
@@ -188,6 +198,18 @@ class _Handler(BaseHTTPRequestHandler):
         parts = url.path.strip("/").split("/")
         if len(parts) == 4 and parts[3] == "change" and (edit := self.studio.edits.get(parts[2])) and left < 20_000:
             return self._json({"job": self.studio.change(edit, self.rfile.read(left).decode("utf-8", "replace"))})
+        if len(parts) == 4 and parts[1] == "jobs" and parts[3] == "stop" and not left and (job := self.studio.jobs.get(parts[2])):
+            job.stopped = True
+            job.live.stop()
+            return self._json({})
+        if url.path == "/api/words" and 0 < left < 8_000_000:
+            try:
+                words = [{"word": str(w["word"]), "start": float(w["start"]), "end": float(w["end"])} for w in json.loads(self.rfile.read(left))]
+            except (ValueError, TypeError, KeyError):
+                return self._json({"error": "These words could not be read."}, 400)
+            key = uuid.uuid4().hex
+            self.studio.words[key] = sorted(words, key=lambda w: w["start"])
+            return self._json({"words": key})
         if url.path == "/api/connect" and not left:
             return self._json({"job": self.studio.connect()})
         if url.path == "/api/photos" and 0 < left < 4_000_000:
@@ -209,9 +231,12 @@ class _Handler(BaseHTTPRequestHandler):
         if left:
             return path.unlink()
         photos = dict(self.studio.photos[k] for k in q.get("photos", "").split(",") if k in self.studio.photos)
+        words = [] if q.get("speech") == "0" else self.studio.words.pop(q.get("words", ""), None)
         # the page offers the small models for browsers; this computer can do better
-        model = {"tiny": "base", "base": "small", "small": "medium", "large": HINDI_MODEL}.get(q.get("model", ""), "auto")
-        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos)})
+        model = {"tiny": "base", "base": "small", "small": "medium", "large": HINDI_MODEL}.get(q.get("model", ""))
+        if not model:  # the large one for Hindi is 1.6 GB: used by itself only once it is here, so that a first edit doesn't wait for it
+            model = "auto" if is_here(HINDI_MODEL) else "small"
+        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words)})
 
 
 studio = Studio()

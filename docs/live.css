@@ -1,0 +1,51 @@
+/* the live screen of Claude's agents, see live.js */
+.live { position: fixed; inset: 0; z-index: 900; background: var(--bg); padding: 10px 12px 12px; overflow: hidden; display: grid; gap: 8px;
+  grid-template: "top top top" auto "team team team" auto "log code view" minmax(0, 1fr) "time time time" auto / minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 1fr); }
+.live header { grid-area: top; display: flex; align-items: center; gap: 12px; }
+.live h2 { margin: 0; white-space: nowrap; }
+.live-status { flex: 1; margin: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-team { grid-area: team; display: flex; flex-wrap: wrap; gap: 6px; }
+.live-chip { display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); font-weight: 600; font-size: 13px; }
+.live-chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); opacity: .35; }
+.live-chip small { color: var(--muted); font-weight: 400; }
+.live-chip:is([data-doing=think], [data-doing=write], [data-doing=read], [data-doing=fix], [data-doing=start]) { border-color: var(--c); }
+.live-chip:is([data-doing=think], [data-doing=write], [data-doing=read], [data-doing=fix], [data-doing=start])::before { opacity: 1; animation: live-beat 1.2s infinite; }
+.live-chip[data-doing=done]::before { opacity: 1; }
+.live-chip[data-doing=failed]::before { background: var(--bad); opacity: 1; }
+@keyframes live-beat { 50% { opacity: .3; } }
+.live section { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.live h3 { margin: 0; padding: 6px 10px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.live-log { grid-area: log; } .live-code { grid-area: code; } .live-view { grid-area: view; } .live-time { grid-area: time; }
+.live-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
+.live-log p { margin: 0 0 4px; font-size: 13px; overflow-wrap: anywhere; }
+.live-log p.bad { color: var(--bad); }
+.live-log time { color: var(--muted); margin-right: 8px; font-variant-numeric: tabular-nums; }
+.live-code p { margin: 0 0 5px; padding-left: 8px; border-left: 2px solid var(--c); font: 12px/1.45 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.live-view .live-body { display: flex; flex-direction: column; align-items: center; gap: 6px; overflow: hidden; }
+.live-view canvas { flex: 1; min-height: 0; max-width: 100%; object-fit: contain; }
+.live-where { margin: 0; font-size: 13px; color: var(--muted); }
+.live-time .live-body { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 4px 8px; overflow: visible; }
+.live-ruler { position: relative; height: 16px; font-size: 11px; color: var(--muted); }
+.live-ruler span { position: absolute; }
+.live-name { font-size: 13px; line-height: 26px; }
+.live-lane { position: relative; height: 26px; background: var(--field); border-radius: 3px; overflow: hidden; }
+.live-lane i { position: absolute; bottom: 0; height: 4px; background: #ffffff2e; }
+.live-mark { position: absolute; top: 2px; bottom: 2px; min-width: 4px; padding: 0 4px; border-radius: 3px; overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 22px; color: #111; background: var(--c); border-right: 1px solid var(--field); }
+.live-mark.cuts { background: repeating-linear-gradient(45deg, var(--c) 0 3px, transparent 3px 6px); }
+.live-mark.shots { background: #ffd35c33; color: var(--ink); border-left: 1px solid var(--c); }
+.live-mark:is(.key, .transitions, .sounds, .icons) { padding: 0 3px; }
+.live-mark.sounds, .live-mark.icons { min-width: 34px; }
+.live-mark.key { top: 5px; bottom: 5px; }
+.live-mark.new { animation: live-in .35s ease-out; }
+@keyframes live-in { from { transform: scale(.4, 1.6); filter: brightness(2.2); } }
+.live-cursor { position: absolute; left: 0; top: 0; z-index: 2; display: flex; align-items: flex-start; pointer-events: none; transition: transform .38s cubic-bezier(.3, .8, .3, 1), opacity .3s; opacity: .45; }
+.live-cursor:is([data-doing=think], [data-doing=write], [data-doing=read], [data-doing=fix], [data-doing=start]) { opacity: 1; }
+.live-cursor:is([data-doing=done], [data-doing=failed], [data-doing=skip]) { opacity: 0; }
+.live-cursor svg { width: 18px; height: 18px; fill: var(--c); stroke: #000; stroke-width: 1; }
+.live-cursor b { margin: 12px 0 0 -4px; padding: 1px 7px; border-radius: 3px; background: var(--c); color: #111; font-size: 12px; white-space: nowrap; }
+.live-show { position: fixed; z-index: 900; right: 16px; bottom: 16px; }
+@media (max-width: 760px) {
+  .live { grid-template: "top" auto "team" auto "view" minmax(0, 1fr) "log" minmax(0, .7fr) "time" auto / minmax(0, 1fr); }
+  .live-code { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) { .live-cursor { transition: none; } .live-chip::before, .live-mark.new { animation: none !important; } }

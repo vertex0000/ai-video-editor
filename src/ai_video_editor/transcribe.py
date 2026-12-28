@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 from functools import lru_cache
 from pathlib import Path
 
 from .hinglish import hinglish_words, to_hinglish
+from .speech_model import model_folder
 
 HEARD_AS_HINDI = {"ur", "sa", "ne", "sd"}  # what Whisper often takes spoken Hindi for
 
@@ -14,10 +16,18 @@ HINDI_MODEL = "large-v3-turbo"  # the smaller ones get a lot of Hindi wrong
 
 
 @lru_cache(maxsize=2)
-def _load_model(model_size: str, device: str, compute_type: str):
+def _load_model(folder: str, device: str, compute_type: str):
     from faster_whisper import WhisperModel  # imported lazily: it is slow to import
 
-    return WhisperModel(model_size, device=device, compute_type=compute_type)
+    return WhisperModel(folder, device=device, compute_type=compute_type, cpu_threads=max(4, min(12, (os.cpu_count() or 8) // 2)))
+
+
+def _best_device() -> str:
+    """The graphics card only where NVIDIA's libraries are there too. Many computers have the card alone, and then it fails."""
+    if os.name != "nt":
+        return "auto"
+    there = any(Path(p, "cublas64_12.dll").is_file() for p in os.environ.get("PATH", "").split(os.pathsep) if p)
+    return "auto" if there else "cpu"
 
 
 def transcribe(
@@ -26,6 +36,7 @@ def transcribe(
     language: str | None = None,
     device: str = "auto",
     save_json: bool = True,
+    on_status=lambda text, value=None: None,
 ) -> dict:
     """Transcribe a video/audio file.
 
@@ -34,23 +45,28 @@ def transcribe(
         auto: small, and large-v3-turbo for Hindi.
     language: e.g. "en", "hi". None = auto-detect. Hindi is written in Hinglish.
     """
+    device = _best_device() if device == "auto" else device
     compute_type = "int8" if device in ("auto", "cpu") else "float16"
     size = {"auto": HINDI_MODEL if language == "hi" else "small"}.get(model_size, model_size)
-    listen = lambda lang: _load_model(size, device, compute_type).transcribe(  # noqa: E731 - the words are only worked out when they are read below
+    listen = lambda lang: _load_model(model_folder(size, on_status), device, compute_type).transcribe(  # noqa: E731 - the words are only worked out when they are read below
         str(video_path),
         language=lang,
         word_timestamps=True,
         vad_filter=False,  # keep real timings; we cut silences ourselves
         condition_on_previous_text=lang != "hi",  # one wrong Hindi sentence would spoil the next ones
     )
+    on_status("Listening to what is said")
     segments, info = listen(language or None)
     if not language and (info.language in HEARD_AS_HINDI or (info.language == "hi" and model_size == "auto")):
         size = HINDI_MODEL if model_size == "auto" else size
         segments, info = listen("hi")
+    on_status("Listening to what is said: 0%", 0)
     words = []
     text_parts = []
     for seg in segments:
         text_parts.append(seg.text.strip())
+        done = min(1, seg.end / info.duration) if info.duration else 1
+        on_status(f"Listening to what is said: {done:.0%}", done)
         for w in seg.words or []:
             token = w.word.strip()
             if not token:

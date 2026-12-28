@@ -12,7 +12,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from .live import Agent, Live
+from .live import Agent, Live, Stopped
 from .plan import PlanError, check, guide
 
 
@@ -82,6 +82,10 @@ def _ask(claude: str, prompt: str, folder: str, model: str = "", agent: Agent | 
         timer.start()
         writer = threading.Thread(target=give, daemon=True)
         writer.start()
+        if agent:
+            agent.live.running.add(run)
+            if agent.live.stopped:
+                run.kill()
         try:
             for line in run.stdout:
                 try:
@@ -101,9 +105,13 @@ def _ask(claude: str, prompt: str, folder: str, model: str = "", agent: Agent | 
             raise
         finally:
             timer.cancel()
+            if agent:
+                agent.live.running.discard(run)
         writer.join(5)
         errors.seek(0)
         said = errors.read().decode("utf-8", "replace")
+    if agent and agent.live.stopped:
+        raise Stopped
     if late.is_set():
         raise subprocess.TimeoutExpired("claude", 900)
     if run.returncode or answer.get("is_error") or "result" not in answer:

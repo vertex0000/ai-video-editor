@@ -10,6 +10,7 @@ import av
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from .beats import find_beats
 from .transcribe import load_transcript, transcribe
 
 RATE = 16000
@@ -109,6 +110,17 @@ def _phrases(words: list[dict]) -> list[tuple[int, int]]:
     return out
 
 
+def _music(sound: np.ndarray) -> list[str]:
+    bpm, beats = find_beats(sound)
+    if not beats:
+        return []
+    times = beats if len(beats) <= 240 else beats[::2] if len(beats) <= 480 else beats[::4]
+    return [
+        f"MUSIC: a steady beat, about {bpm} a minute. Beats at: {' '.join(f'{t:g}' for t in times)}",
+        "When the user wants the edit to follow the song, or hardly anybody speaks, put transitions, scenes, big words, icons and sounds exactly on these beats, the strongest effects where the music changes. Where somebody speaks, the words come first. Cutting something out also cuts the song, so take out whole groups of 4 beats or nothing.",
+    ]
+
+
 def _brief(name: str, words: list[dict], sound: np.ndarray, shots: list[float], length: float, size: tuple[int, int], language: str) -> str:
     def level(a: float, b: float) -> float:
         part = sound[int(a * RATE):int(b * RATE)]
@@ -120,6 +132,7 @@ def _brief(name: str, words: list[dict], sound: np.ndarray, shots: list[float], 
     lines = [
         f"VIDEO: {name}, {length:.2f} s, {'upright' if size[1] > size[0] else 'wide'} ({size[0]}x{size[1]} pictures), language heard: {language}",
         f"NEW SHOTS START AT: {', '.join(f'{t}' for t in shots) or 'none, it is one shot'}",
+        *_music(sound),
         "",
         "WORDS (position.word; the speech AI can mishear, above all names, numbers and Hindi; Hindi is written in Hinglish, so keep every fix in Roman letters):" if words else "WORDS: none heard",
     ]
@@ -136,19 +149,20 @@ def _brief(name: str, words: list[dict], sound: np.ndarray, shots: list[float], 
     return "\n".join(lines)
 
 
-def watch(path: str, model_size: str = "auto", language: str | None = None, transcript_json: str | None = None, on_status=lambda text: None) -> dict:
-    """Returns { words, length, brief (text for Claude), sheets (JPEG bytes) }."""
+def watch(path: str, model_size: str = "auto", language: str | None = None, transcript_json: str | None = None, words: list[dict] | None = None, on_status=lambda text, value=None: None) -> dict:
+    """words: what is said, if that is known already; an empty list to leave the speech out. Returns { words, length, brief (text for Claude), sheets (JPEG bytes) }."""
     on_status("Looking at the picture")
     pictures, shots, length = _pictures(path)
     if not pictures:
         raise ValueError("This file has no picture in it.")
     sound = _sound(path)
     heard = {"words": [], "language": "no speech"}
-    if transcript_json:
+    if words is not None:
+        heard = {"words": words, "language": language or "unknown" if words else "not listened to"}
+    elif transcript_json:
         heard = load_transcript(transcript_json)
     elif len(sound):
-        on_status("Listening to what is said. The first time, the speech AI downloads (about 500 MB)")
-        heard = transcribe(path, model_size=model_size, language=language, save_json=False)
+        heard = transcribe(path, model_size=model_size, language=language, save_json=False, on_status=on_status)
     words = [{"word": w["word"], "start": w["start"], "end": min(w["end"], length)} for w in heard["words"] if w["start"] < length]
     brief = _brief(Path(path).name, words, sound, shots, length, pictures[0][1].size, heard.get("language", "unknown"))
     return {"words": words, "length": length, "brief": brief, "sheets": _sheets(pictures)}

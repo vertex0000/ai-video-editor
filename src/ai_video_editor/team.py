@@ -15,7 +15,7 @@ from threading import Lock
 
 from .brain import MATERIAL, ask_json, lay_out, need_claude
 from .live import Agent, Live
-from .plan import TIMES, PlanError, check, details, shape
+from .plan import SHAPE, TIMES, PlanError, check, details, shape
 
 LIGHT = "sonnet"  # Claude Code's name for the current smaller model
 AGENTS = {  # name: (its parts of the plan, the model or "" for the user's own, its job)
@@ -39,6 +39,12 @@ Answer with this JSON:
 }
 
 "shots" cover the whole video in order, a new one for every new thought or change of picture, usually 2 to 6 seconds. "seen" is always there. Leave a note out where that agent has nothing to do; most shots need only one or two. Say what the moment needs, in a few words, and leave the how to them. A shot gets a full-screen scene from motion or from broll, never from both, and scenes together stay under 40%% of the video. When the user asks for a style, bring it into the look and the notes."""
+
+
+SMALL = """When the user asks only for one or two small things, such as just captions or just cutting the pauses, the team is not needed: make those parts yourself. Answer with "about" and "look" as above, no "shots", and only the parts of the plan that were asked for:
+%s
+
+%s"""
 
 
 def _notes(plan: dict) -> None:
@@ -70,16 +76,29 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
         on_status("Director: watching the video and planning the shots")
 
+        parts_of = [k for k in SHAPE if k not in ("about", "look")]
+
+        def alone(plan: dict) -> bool:
+            """Did the director do a small request without the team?"""
+            return bool(said) and "shots" not in plan
+
         def test_director(plan: dict) -> None:
+            if alone(plan):
+                return test(plan)
             test({"about": plan.get("about"), "look": plan.get("look")})
             _notes(plan)
 
         head = DIRECTOR % tuple(shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0] for k in ("about", "look"))
         lead = ask_json(claude, "\n\n".join([
-            head, details(["look"]),
+            head, SMALL % (shape(parts_of), details(["look", *parts_of], photos)) if said else details(["look"]),
             f"The scenes motion can make: 3D titles, day tiles, tickets, moving text, numbers, charts, lists, chats and more. Themes: teal and pink (bright Miami pair, go with the pill captions), green, purple, blue, light. {'The user gave photos for broll: ' + ', '.join(photos) + '. Describe in the notes what each shows and in which shot it belongs.' if photos else 'There are no photos, so broll can only add icons.'}",
             lay_out(seen, folder), seen["brief"], MATERIAL, said, "Answer with the JSON only.",
         ]), folder, test_director, agent=agents["Director"])
+        if alone(lead):
+            finish("Director", "did it alone, the team wasn't needed")
+            for who in ORDER[1:]:
+                agents[who].state("skip")
+            return {k: lead[k] for k in SHAPE if k in lead}, team
         base = {"about": lead["about"], "look": lead["look"]}
         finish("Director", f"{len(lead['shots'])} shots planned")
         plan_of_shots = json.dumps({"look": lead["look"], "shots": lead["shots"]}, ensure_ascii=False)

@@ -10,6 +10,10 @@ from threading import Lock
 NAMES = {"scenes": "scene", "big_words": "big word", "icons": "icon", "sounds": "sound", "cuts": "cut", "transitions": "transition", "fixes": "correction", "key": "key word", "shots": "shot"}
 
 
+class Stopped(Exception):
+    """The user pressed Stop."""
+
+
 class Pieces:
     """Reads a JSON answer while it arrives. Gives back each entry of its top-level lists as soon as that entry is complete."""
 
@@ -94,6 +98,13 @@ class Live:
         self.lock, self.began = Lock(), time.monotonic()
         self.words: list[dict] = []
         self.length = 0.0
+        self.stopped, self.running = False, set()  # the programs that work for this job
+
+    def stop(self) -> None:
+        """End the job now, also in the middle of an answer."""
+        self.stopped = True
+        for run in list(self.running):
+            run.kill()
 
     def add(self, kind: str, who: str = "", **more) -> None:
         with self.lock:
@@ -119,7 +130,7 @@ class Agent:
         self.live, self.who, self.pieces, self.doing = live or Live(), who, Pieces(), ""
 
     def state(self, doing: str) -> None:
-        """start, think, read, write, fix, done or failed"""
+        """start, think, read, write, fix, done, failed or skip (not needed)"""
         if doing != self.doing:
             self.doing = doing
             self.live.add("state", self.who, doing=doing)

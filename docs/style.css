@@ -163,7 +163,10 @@ input[type=checkbox]:disabled { opacity: .4; }
 .bubble:last-child { border-bottom-left-radius: 4px; }
 .bubble.mine { align-self: flex-end; background: var(--fill); color: #fff; margin: 8px 0; border-radius: 4px; }
 .status { margin-bottom: 10px; padding: 11px 14px; border-radius: 4px; background: var(--raised); border: 1px solid var(--line); }
+#order { width: 100%; resize: vertical; margin: 4px 0 8px; padding: 9px 11px; border-radius: 4px; border: 1px solid var(--line); background: var(--field); line-height: 1.4; }
+#againBtn { margin-top: 8px; }
 .status p { margin: 0 0 6px; }
+.status .btn { margin-top: 8px; }
 .status:has(progress[hidden]) p { margin: 0; }
 .status.bad { background: #3a2220; border-color: #6e3a35; }
 .status.bad p { color: var(--bad); }

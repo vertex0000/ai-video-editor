@@ -1,21 +1,22 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=24";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=24";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=24";
-import { ICONS } from "./icons.js?v=24";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=24";
-import { place as scenery } from "./place.js?v=24";
-import { preparePhoto, previewOf } from "./photo.js?v=24";
-import { drawTry } from "./tryout.js?v=24";
-import { MOVES, drawMove } from "./moves.js?v=24";
-import { buildEdit } from "./auto.js?v=24";
-import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=24";
-import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=24";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude } from "./claude.js?v=24";
-import { hinglishWords } from "./hinglish.js?v=24";
-import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=24";
+} from "./core.js?v=25";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=25";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=25";
+import { ICONS } from "./icons.js?v=25";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=25";
+import { place as scenery } from "./place.js?v=25";
+import { preparePhoto, previewOf } from "./photo.js?v=25";
+import { drawTry } from "./tryout.js?v=25";
+import { MOVES, drawMove } from "./moves.js?v=25";
+import { buildEdit } from "./auto.js?v=25";
+import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=25";
+import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=25";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude, stopClaude } from "./claude.js?v=25";
+import { hinglishWords } from "./hinglish.js?v=25";
+import { liveScreen } from "./live.js?v=25";
+import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=25";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -27,11 +28,11 @@ const photoFiles = new Map(); // id of a title's photo -> its file, to prepare i
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=24";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=24";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=24";
-import { startPanels, openPanel, placePanels } from "./panels.js?v=24";
-import { startLook, showFolder } from "./aelook.js?v=24";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=25";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=25";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=25";
+import { startPanels, openPanel, placePanels } from "./panels.js?v=25";
+import { startLook, showFolder } from "./aelook.js?v=25";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -1264,7 +1265,8 @@ function jump(dir) {
 
 // ---------- long tasks ----------
 let sayTimer = 0;
-function say(text, { value, bad } = {}) {
+function say(text, { value, bad, canStop } = {}) {
+  $("stopBtn").hidden = !canStop;
   const box = $("status");
   clearTimeout(sayTimer);
   if (text && value === undefined && !bad) sayTimer = setTimeout(() => say(""), 9000); // on phones it covers the preview
@@ -1281,17 +1283,19 @@ async function task(fn) {
   stop();
   busy = true;
   renderControls();
-  let message = "", bad = false;
+  let message = "", bad = false, failed = false;
   try {
     message = (await fn()) || "";
   } catch (err) {
     console.error(err);
     message = err.message || String(err);
-    bad = true;
+    bad = err.name !== "Stopped";
+    failed = true;
   }
   busy = false;
   say(message, { bad });
   renderControls();
+  goOn(failed);
 }
 const usedMedia = () => [...new Set(P.clips.map((c) => c.mediaId))].map((id) => media.get(id));
 
@@ -1546,7 +1550,7 @@ function greet() {
   if (canAskClaude) {
     addMessage("Hi! Give me a video and I'll edit all of it.");
     addMessage("I listen to what is said and look at the picture, then I add:\n1. Captions in a style that fits\n2. Cuts and transitions\n3. Motion scenes, and icons for what is said");
-    addMessage("Tell me what you'd like, or just add the video. I get still pictures from it and the words said in it; the file stays on this computer.");
+    addMessage("Write what you'd like here or in the Claude edit panel, and add the video. My agents do the rest. I get still pictures from it and the words said in it; the file stays on this computer.");
   } else if (isLocal) {
     addMessage("Hi! To let me edit your videos, connect your Claude account once. You need a Claude plan (Pro or higher).");
     const b = el("button", "btn primary", "Connect Claude");
@@ -1643,27 +1647,55 @@ async function claudeEdit(wish = "") {
   if (!canAskClaude) { openTab("auto"); return; }
   for (const p of photos) photoIds.set(p.name, p.id);
   const list = usedMedia(), again = wish && list.every((m) => made.has(m.id));
-  const status = (text) => say(text, { value: null }), edits = [];
+  if (!again && wish && !asked.includes(wish)) asked.push(wish);
+  stopClaude(false);
+  const status = (text, value = null) => say(text, { value, canStop: true }), edits = [];
   for (const m of list) {
-    const id = again ? await changeEdit(made.get(m.id).id, wish, status)
-      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: wish || asked.join("\n"), team: $("autoTeam").checked, photos }, status);
+    const live = liveScreen({ file: m.file, photoOf: (name) => pictures.get(photoIds.get(name)), onStop: stopClaude });
+    const both = (text, value) => { status(text, value); live.status(text); };
+    let id;
+    try {
+      id = again ? await changeEdit(made.get(m.id).id, wish, both, live.events)
+      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), team: $("autoTeam").checked, photos, speech: $("autoSpeech").checked,
+        words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })) }, both, live.events);
+      await live.finish();
+    } finally { live.close(); }
     edits.push({ m, id, ...(await getEdit(id)) });
   }
   if (!again) made.clear();
   await applyEdits(edits);
 }
 
+$("stopBtn").onclick = () => { stopClaude(); $("stopBtn").hidden = true; };
+
 let canAskClaude = false;
 const asked = []; // what was typed before there was a video
 function send() {
   const text = $("wish").value.trim();
-  if (!text || busy) return;
+  if (!text) return;
   $("wish").value = "";
   sizeWish();
-  addMessage(text, true);
+  order(text);
+}
+const next = []; // what was asked while something else was running
+/** Something to do for Claude, from the chat or the Claude panel. Without a video it waits for one. */
+function order(text) {
+  if (text) addMessage(text, true);
+  if (busy) {
+    next.push(text);
+    return addMessage("Got it. I'll do that right after this.");
+  }
   if (P.clips.length) return task(() => claudeEdit(text));
   asked.push(text);
   addMessage("Got it. Now add the video.");
+}
+/** After a task: go on with what was asked meanwhile, or put it back in the box when the task was stopped or failed. */
+function goOn(failed) {
+  const text = next.splice(0).filter(Boolean).join("\n");
+  if (!text) return;
+  if (!failed && P.clips.length) return task(() => claudeEdit(text));
+  $("wish").value = text;
+  sizeWish();
 }
 function sizeWish() {
   $("wish").style.height = "auto";
@@ -1678,7 +1710,8 @@ async function lookForClaude() {
   renderControls();
 }
 const connect = () => task(async () => {
-  await connectClaude((text) => say(text, { value: null }));
+  stopClaude(false);
+  await connectClaude((text) => say(text, { value: null, canStop: true }));
   await lookForClaude();
   return "Claude is connected.";
 });
@@ -1687,11 +1720,16 @@ async function startLocal() {
   const id = new URLSearchParams(location.search).get("edit");
   $("promo").hidden = true;
   $("autoSetup").hidden = true;
+  const sizes = { auto: "Automatic (480 MB download, once)", tiny: "Fast (150 MB)", base: "Better (480 MB)", small: "Good, slow (1.5 GB)", large: "Best for Hindi, slow (1.6 GB)" };
+  for (const o of $("model").options) o.textContent = sizes[o.value]; // Claude's edit listens with larger ones than the browser
   $("connectBtn").hidden = false;
   $("connectBtn").onclick = connect;
   $("autoWhy").textContent = "Connect your Claude account once. Claude can then edit the videos you add, and answer in the chat. If Claude Code is missing on this computer, it is installed first.";
   await lookForClaude();
-  if (!id) return;
+  if (!id) {
+    openTab("auto");
+    return;
+  }
   $("talk").replaceChildren();
   await task(async () => {
     say("Opening Claude's edit", { value: null });
@@ -1705,9 +1743,10 @@ async function addFiles(files) {
   const videos = [...files].filter((f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));
   if (!videos.length) return;
   const fresh = !P.clips.length;
+  if (fresh && canAskClaude) openTab("auto");
   await task(async () => {
     for (const f of videos) await addVideo(f);
-    return fresh && canAskClaude && $("autoStart").checked ? claudeEdit() : "";
+    return fresh && canAskClaude && ($("autoStart").checked || asked.length) ? claudeEdit() : "";
   });
 }
 async function addVideo(file) {
@@ -2057,7 +2096,9 @@ function renderControls() {
   $("empty").hidden = !none && canAskClaude;
   $("ask").hidden = !canAskClaude;
   $("quick").hidden = none || canAskClaude;
-  $("sendBtn").disabled = busy;
+  $("autoBtn").textContent = none ? "Add a video and let Claude edit it" : made.size ? "Make this change" : "Let Claude edit it";
+  $("againBtn").hidden = !made.size;
+  $("orderHint").textContent = made.size ? "Claude changes only what you ask for and leaves the rest." : "Write it in your own words, in any language. Leave it empty and Claude decides by itself.";
   $("wish").placeholder = made.size && !none ? "Tell Claude what to change" : "Tell Claude what you want";
   $("facts").hidden = none;
   const facts = [[clock(total), "long"], [P.clips.length, P.clips.length === 1 ? "clip" : "clips"], [captions.length, captions.length === 1 ? "caption" : "captions"], [P.graphics.filter((g) => !g.sound).length, P.graphics.filter((g) => !g.sound).length === 1 ? "graphic" : "graphics"]];
@@ -2181,7 +2222,15 @@ $("minSilence").oninput = $("padding").oninput = sliders;
 $("file").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
 $("captionBtn").onclick = $("quickCaptions").onclick = () => task(makeCaptions);
 $("cutBtn").onclick = $("quickCut").onclick = () => task(cutPauses);
-$("autoBtn").onclick = () => task(() => { made.clear(); return claudeEdit(); });
+$("autoBtn").onclick = () => {
+  const text = $("order").value.trim();
+  if (made.size && !text) return $("order").focus();
+  $("order").value = "";
+  const none = !P.clips.length;
+  order(text);
+  if (none) $("file").click();
+};
+$("againBtn").onclick = () => task(() => { made.clear(); return claudeEdit(); });
 $("composer").onsubmit = (e) => { e.preventDefault(); send(); };
 $("wish").oninput = sizeWish;
 $("wish").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
