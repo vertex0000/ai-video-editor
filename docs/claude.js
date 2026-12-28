@@ -13,6 +13,9 @@ async function ask(path, options) {
 /** { claude: can this computer ask Claude by itself, so it is installed and signed in; gemini: is there a Gemini key } */
 export const hello = async () => (await ask("/api/hello")).json();
 
+/** Keep the key for free clips from Pexels, after a try. An empty one takes it away. Says whether there is one now. */
+export const saveStockKey = async (key) => (await (await ask("/api/stock-key", { method: "POST", headers: { "X-Editor": "1" }, body: key })).json()).stock;
+
 /** Install Claude Code if needed and sign in. */
 export const connectClaude = async (onStatus) => finish(await post("/api/connect"), onStatus);
 
@@ -30,7 +33,7 @@ let stopping = false;
 /** Stop the job that is running, or with false: forget an earlier stop. */
 export const stopClaude = (yes = true) => { stopping = yes; };
 
-/** Wait for the desktop tool to finish a job. Returns the id of the new edit. */
+/** Wait for the desktop tool to finish a job. Returns the id of the new edit, or a list of ids. */
 async function finish(job, onStatus, onEvents = null) {
   let seen = 0;
   let since = Date.now(), last = "";
@@ -60,15 +63,15 @@ export async function sendWords(words, ready = {}) {
   return (await (await ask("/api/words", { method: "POST", headers: { "X-Editor": "1" }, body })).json()).words;
 }
 
-/** Hand a video to the desktop tool, which lets Claude look at it, or the ai that is chosen. words: what is said, if known. ready: the looks it may choose by name. speech: false to leave it out. onStatus(text, value) says how far it is. */
-export async function editWithClaude(file, { model, language, wish, ai, team, photos, words, ready, speech }, onStatus, onEvents) {
+/** Hand a video to the desktop tool, which lets Claude look at it, or the ai that is chosen. words: what is said, if known. ready: the looks Claude may choose by name. speech: false to leave it out. clips: free stock clips may be used. shape: the aspect of the edit. shorts, most: make this many Shorts of at most so many seconds. onStatus(text, value) says how far it is. */
+export async function editWithClaude(file, { model, language, wish, ai, team, photos, words, ready, speech, clips, shape, shorts, most }, onStatus, onEvents) {
   onStatus("Passing the video to the desktop tool");
   const sent = [];
   for (const { name, preview } of photos) {
     sent.push((await (await ask(`/api/photos?${new URLSearchParams({ name })}`, { method: "POST", headers: { "X-Editor": "1" }, body: preview })).json()).photo);
   }
   const known = await sendWords(words, ready);
-  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, ai, team: team ? "1" : "", photos: sent.join(","), words: known, speech: speech ? "1" : "0" })}`, file), onStatus, onEvents);
+  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, ai, team: team ? "1" : "", photos: sent.join(","), words: known, speech: speech ? "1" : "0", clips: clips ? "1" : "", shape: shape || "", shorts: shorts || "", most: most || "" })}`, file), onStatus, onEvents);
 }
 
 /** Ask Claude to change an edit it made. */

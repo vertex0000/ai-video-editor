@@ -48,12 +48,27 @@ def say(page: Page, text: str, seconds: int = 90) -> str:
     before = answers(page)
     page.fill("#wish", text)
     page.click("#sendBtn")
-    page.wait_for_function("(n) => document.querySelectorAll('#talk .bubble:not(.mine)').length > n", arg=before, timeout=seconds * 1000)
+    page.wait_for_function("(n) => document.querySelector('#reviewKeep') || document.querySelectorAll('#talk .bubble:not(.mine)').length > n", arg=before, timeout=seconds * 1000)
+    keep(page)
     idle(page, seconds)
     page.wait_for_timeout(1500)  # the chat is kept a moment later
     answer = page.locator("#talk .bubble:not(.mine)").last.inner_text()
     print(f"{text!r} -> {answer!r}")
     return answer
+
+
+def keep(page: Page) -> None:
+    """A big edit is shown first; keep it."""
+    if page.locator("#reviewKeep").count():
+        page.wait_for_function("!document.querySelector('#reviewKeep').disabled")
+        page.click("#reviewKeep")
+        page.locator("#reviewKeep").wait_for(state="detached")
+
+
+def new_chat(page: Page) -> None:
+    page.click("#chatsBtn")
+    page.click("#newChat")
+    page.wait_for_timeout(2500)
 
 
 def add(page: Page, clip: str, team: bool, speech: bool) -> None:
@@ -73,7 +88,12 @@ def use(page: Page, data: Path) -> None:
     page.click("#sendBtn")
     page.locator("dialog.live, .live").first.wait_for(timeout=900_000)  # the speech AI downloads first
     picture("2-agents")
-    page.get_by_text("On the timeline now").first.wait_for(timeout=120_000)
+    page.locator("#reviewKeep").wait_for(timeout=120_000)
+    page.click("#reviewBefore")
+    page.click("#reviewAfter")
+    picture("2-preview")
+    keep(page)
+    page.get_by_text("On the timeline now").first.wait_for(timeout=60_000)
     idle(page)
     page.wait_for_timeout(2000)
     print(page.locator("#talk").inner_text())
@@ -105,9 +125,7 @@ def use(page: Page, data: Path) -> None:
     assert "video" in said.lower(), "the voice was not understood"
 
     step("A clip with only music, in a new chat")
-    page.click("#chatsBtn")
-    page.click("#newChat")
-    page.wait_for_timeout(2500)
+    new_chat(page)
     assert "NAMASTE" not in page.locator("#talk").inner_text() and not answers_mine(page), "the new chat must be empty"
     add(page, "music.mp4", team=False, speech=False)
     say(page, "gaane par edit karo")
@@ -116,10 +134,33 @@ def use(page: Page, data: Path) -> None:
     print(beat)
     assert beat and "120" in beat[0] and "WORDS: none heard" in asked, "Claude was not told the beat"
 
+    step("A template, free clips without a key, and Shorts")
+    new_chat(page)
+    add(page, "talk.mp4", team=False, speech=True)
+    assert "Without a key" in page.locator("#clipKeyState").text_content() and page.locator("#autoClips").is_checked()
+    page.click("[data-job=reel]")
+    page.locator("#reviewKeep").wait_for(timeout=300_000)
+    keep(page)
+    page.get_by_text("On the timeline now").first.wait_for(timeout=60_000)
+    idle(page)
+    print(page.locator("#facts").inner_text().replace("\n", " "))
+    page.click("#shortsBtn")
+    page.click("#shortsMake")
+    page.locator("[data-short='1']").wait_for(timeout=60_000)
+    idle(page)
+    page.click("[data-short='1']")
+    idle(page)
+    picture("3-shorts")
+    page.click("#shortsAll")
+    page.locator("#exportDone").wait_for(timeout=180_000)
+    files = page.locator("#downloads a").evaluate_all("(all) => all.map((a) => a.download + ' ' + a.textContent)")
+    print(files)
+    assert sum(".mp4" in f for f in files) == 2, "both Shorts must be there as MP4"
+    page.click("#exportDialog button:visible")
+    page.wait_for_timeout(1500)
+
     step("Google Gemini, in a chat of its own")
-    page.click("#chatsBtn")
-    page.click("#newChat")
-    page.wait_for_timeout(2500)
+    new_chat(page)
     page.click("#chatSettings")
     page.select_option("#aiList", "gemini")
     page.fill("#geminiKey", "not-a-real-key")

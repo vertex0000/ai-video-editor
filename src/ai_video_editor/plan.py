@@ -59,7 +59,7 @@ def icons() -> list[str]:
 
 SHAPE = {  # what a plan consists of
     "about": '"2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video\'s."',
-    "look": '{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition}',
+    "look": '{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition}',
     "fixes": '[{"words": [3, 5], "text": "what was really said"}]',
     "key": "[positions of the words that carry the meaning, about one per caption]",
     "cuts": '[{"start": 4.1, "end": 5.0, "why": "pause"}]',
@@ -67,6 +67,7 @@ SHAPE = {  # what a plan consists of
     "scenes": '[{"tpl": one of TEMPLATES, "words": [20, 27], "theme": one of THEMES (optional), "color" and "bg": "#rrggbb" (optional), ...its texts}]',
     "big_words": '[{"text": "FREEDOM", "words": [30, 33], "behind": true}]',
     "icons": '[{"word": 14, "icon": "banknote", "text": "Money", "x": 0.2, "y": 0.25}]',
+    "broll": '[{"search": "counting cash close up", "words": [20, 27]}, {"clip": "clip-1", "words": [31, 36]}]',
     "sounds": '[{"word": 14, "sound": one of SOUNDS, "vol": 0.1-0.8}, {"at": 12.4, "sound": "boom"}]',
 }
 
@@ -91,6 +92,7 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     ({"icons"}, '"icons": when a word names something that can be pictured (money, time, phone, a place, a feeling), show it as that word is said. Choose by meaning in the sentence, not by the word alone. Leave at least a second between them, and none during a scene.'),
     ({"scenes"}, '"scenes" cover the picture, so use them where the speech explains, counts, lists or asks, and not where the picture itself matters. Usually 1 to 5 seconds, together under 40% of the video, never overlapping. "behind": true keeps the speaker in front of a kinetic or title3d scene.'),
     ({"big_words"}, '"big_words" sit behind a person facing the camera, for the few strongest moments. Give them a "color" that stands out from the background there, and a word the caption is not already showing large.'),
+    ({"broll"}, '"broll" shows another video over the whole picture while the speech goes on, 1.5 to 4 seconds each, where the words name something that can be filmed and the picture shows only the speaker. "search" finds a free stock clip: 2 to 4 English words for a common thing that can be seen (hands counting cash, busy city street), never a name, a brand, a certain person or an idea. Not in the first 2 seconds, never during a scene, at most one every 6 seconds, together under 30% of the video. No icon or big word at the same time.'),
     ({"sounds"}, '"sounds" make a moment land: when an icon, scene or big word appears, or when a word or something in the picture calls for one (money: cash, a photo: shutter, a wrong answer: wrong). Choose by meaning. Usually one every 3 to 6 seconds at most, "vol" 0.2-0.4 under speech, never two at once, and none in sad or serious moments. You cannot hear the video, only its words and how loud it is, so do not claim to have listened to it.'),
     (set(), 'Everything on screen must come from this video. Never make up a number, price, result, quote or chat. Every number has to be among the spoken words; if it was said in words, add "said": "fifty percent" with the exact words.'),
     (set(), "Match the energy: calm speech gets few, soft effects; fast speech can take more."),
@@ -102,31 +104,41 @@ def shape(keys) -> str:
     return "{\n" + ",\n".join(f'  "{k}": {SHAPE[k]}' for k in keys) + "\n}"
 
 
-def details(keys, photos=()) -> str:
+def parts(photos=(), stock: bool = False) -> list[str]:
+    """What a plan can have for this user: B-roll only with a key for free clips, or with clips of their own."""
+    return [k for k in SHAPE if k != "broll" or stock or any(p.startswith("clip-") for p in photos)]
+
+
+def details(keys, photos=(), stock: bool = False) -> str:
     """The names and rules that belong to these parts of a plan."""
     keys = set(keys)
+    clips, photos = [p for p in photos if p.startswith("clip-")], [p for p in photos if not p.startswith("clip-")]
     text = "\n".join(t for about, t in _lists() if about & keys)
     text += "\n\nWhat makes it good:\n" + "\n".join(f"- {t}" for about, t in RULES if not about or about & keys)
     if photos and "scenes" in keys:
         text += (f"\n- The user gave photos for this video: {', '.join(photos)}. A title3d scene can have one: \"photo\": \"{photos[0]}\". It stands on the lower edge, "
                  "in front of the title. Use each where the speech is about what it shows, and do not say it shows something it does not.")
+    if "broll" in keys and clips:
+        text += f"\n- The user gave clips of their own: {', '.join(clips)}. You were shown one picture of each. Use one in \"broll\" with \"clip\" where the speech is about what it shows; that goes before a stock clip."
+    if "broll" in keys and not stock:
+        text += "\n- There are no stock clips this time, so use \"clip\" only, never \"search\"."
     return text
 
 
 TIMES = 'Times are seconds in the original video. Anything with a length can say "words": [first, last] (positions in the transcript) or "start" and "end".'
 
 
-def guide(photos=()) -> str:
+def guide(photos=(), stock: bool = False) -> str:
     """How to write a plan. Goes to Claude together with the video's words and pictures."""
     return f"""You are the editor of this video. First understand it: who is in it, what they say and mean, what happens in the picture, what the mood is, where it gets interesting. Then make the whole edit as one JSON plan.
 
 {TIMES}
 
-{shape(SHAPE)}
+{shape(parts(photos, stock))}
 
 Only "about" and "look" with a "style" are required, but a good edit uses what the video calls for.
 
-{details(SHAPE, photos)}"""
+{details(parts(photos, stock), photos, stock)}"""
 
 
 class PlanError(ValueError):
@@ -214,7 +226,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
         look |= color(given, k, "look")
     if given.get("font") is not None and one_of(given["font"], FONTS, "look.font"):
         look["font"] = given["font"]
-    for k, lo, hi in (("capX", 0.1, 0.9), ("capY", 0.1, 0.92), ("capSize", 0.6, 1.5), ("zoom", 1, 1.2), ("trLen", 0.15, 1), ("maxWords", 1, 6)):
+    for k, lo, hi in (("capX", 0.1, 0.9), ("capY", 0.1, 0.92), ("capSize", 0.6, 1.5), ("zoom", 1, 1.2), ("focus", 0, 1), ("trLen", 0.15, 1), ("maxWords", 1, 6)):
         if given.get(k) is not None and (v := num(given, k, lo, hi, "look")) is not None:
             look[k] = round(v) if k == "maxWords" else v
     if given.get("trSound") is not None and one_of(given["trSound"], ["", *SOUNDS], "look.trSound"):
@@ -281,7 +293,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
                 wrong.append(f"{where}: only {', '.join(PHOTO_TEMPLATES)} can have a photo")
             elif not photos:
                 wrong.append(f"{where}: the user gave no photos, take \"photo\" out")
-            elif one_of(o["photo"], list(photos), f"{where}.photo"):
+            elif one_of(o["photo"], [p for p in photos if not p.startswith("clip-")], f"{where}.photo"):
                 scene["photo"] = o["photo"]
         for k in [*need, *can]:
             v = o.get(k)
@@ -319,6 +331,25 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
             wrong.append(f"scenes: the ones at {a['start']:.2f} and {b['start']:.2f} overlap")
         a["end"] = min(a["end"], b["start"])
 
+    broll = []
+    for where, o in items("broll"):
+        s = span(o, where)
+        one: dict = {}
+        if o.get("clip") is not None:
+            if one_of(o["clip"], [p for p in photos if p.startswith("clip-")], f"{where}.clip"):
+                one = {"clip": o["clip"]}
+        elif isinstance(o.get("search"), str) and o["search"].strip():
+            one = {"search": " ".join(o["search"].split())[:80]}
+        else:
+            wrong.append(f"{where}: needs search or clip")
+        if s and one:
+            broll.append({**one, "start": s[0], "end": min(length, s[0] + 6, max(s[1], s[0] + 1.2))})
+    broll.sort(key=lambda o: o["start"])
+    for a, b in zip(broll, broll[1:]):
+        a["end"] = min(a["end"], b["start"])
+    # a scene has the screen to itself, and so has a clip against icons
+    broll = [b for b in broll if b["end"] - b["start"] > 0.5 and not any(b["start"] < s["end"] and b["end"] > s["start"] for s in scenes)]
+
     big = []
     for where, o in items("big_words"):
         s = span(o, where)
@@ -345,7 +376,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
     for a, b in zip(cards, cards[1:]):
         a["end"] = min(a["end"], max(a["start"] + 0.5, b["start"]))
     # a scene has the screen to itself
-    cards = [c for c in cards if not any(c["start"] < s["end"] and c["end"] > s["start"] + 0.2 for s in scenes)]
+    cards = [c for c in cards if not any(c["start"] < s["end"] and c["end"] > s["start"] + 0.2 for s in [*scenes, *broll])]
 
     sounds = []
     for where, o in items("sounds"):
@@ -362,4 +393,4 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
     if wrong:
         raise PlanError("The plan needs these corrections:\n- " + "\n- ".join(dict.fromkeys(wrong)))
     return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions,
-            "scenes": scenes, "big_words": big, "icons": cards, "sounds": sounds}
+            "scenes": scenes, "big_words": big, "broll": broll, "icons": cards, "sounds": sounds}

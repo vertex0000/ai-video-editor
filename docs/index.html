@@ -8,9 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=25">
-<link rel="stylesheet" href="panels.css?v=25">
-<link rel="stylesheet" href="live.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="panels.css?v=26">
+<link rel="stylesheet" href="live.css?v=26">
+<link rel="stylesheet" href="extras.css?v=26">
 </head>
 <body data-tab="library">
 
@@ -107,8 +108,19 @@
       <label class="f inline">Somebody speaks in the video <input type="checkbox" id="autoSpeech" checked></label>
       <p class="hint">Switch it off for a video with only music: the edit starts at once and works from the pictures and the beat.</p>
         <label class="f inline" id="teamRow">Work as a team of agents <input type="checkbox" id="autoTeam" checked></label>
-        <p class="hint" id="teamHint">A director plans every shot, then separate agents do the cuts, captions, motion, pictures and sounds, and one checks it all. It uses more of your Claude plan. Switch it off for one Claude doing everything. Later changes in the chat are always made by one.</p>
+        <p class="hint" id="teamHint">A director plans every shot, then separate agents do the cuts, captions, motion, pictures and sounds, and one checks it all. That is 4 to 7 requests to Claude for each video. Switch it off for one Claude doing everything in 1 request, to spare your plan. Later changes in the chat are always made by one.</p>
+        <label class="f inline">Show me a preview before a big edit is kept <input type="checkbox" id="autoReview" checked></label>
         <label class="f inline">Start as soon as I add a video, without asking me <input type="checkbox" id="autoStart"></label>
+        <h3>Clips over the speech (B-roll)</h3>
+        <label class="f inline">Add free clips that match what is said <input type="checkbox" id="autoClips" checked></label>
+        <p class="hint">They come from Pexels, which gives everybody a free key. <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">Get your key</a>, then paste it here once. Only the search words go to Pexels. <span id="clipKeyState"></span></p>
+        <label class="sr" for="clipKey">Pexels key</label>
+        <input type="password" id="clipKey" placeholder="Pexels key" autocomplete="off" spellcheck="false">
+        <button class="btn block" id="clipKeySave">Save the key</button>
+        <label class="btn block">Your own clips
+          <input type="file" id="rollFile" accept="video/*" multiple class="sr">
+        </label>
+        <p class="hint">Claude sees one picture of each clip and uses it where it fits.</p>
         <label class="btn block">Extra photos, if you want some
           <input type="file" id="photoFile" accept="image/*" multiple class="sr">
         </label>
@@ -270,6 +282,14 @@
       <button class="btn" id="quickCut" data-task>Cut the pauses</button>
       <button class="btn" id="quickWord" data-task>Big words behind you</button>
     </div>
+    <div class="shorts" id="shorts" hidden></div>
+    <form class="shorts-form" id="shortsForm" hidden>
+      <label>How many <select id="shortsCount"><option>3</option><option selected>5</option><option>8</option><option>10</option></select></label>
+      <label>Up to <select id="shortsMost"><option value="30">30 s</option><option value="60" selected>60 s</option><option value="90">90 s</option></select></label>
+      <button class="btn primary" id="shortsMake">Make Shorts</button>
+      <p class="hint">Claude picks the best moments and edits them all in one request. It needs a video where somebody speaks. Write below first if you want something special.</p>
+    </form>
+    <div class="jobs" id="jobs" aria-label="Templates" hidden><button type="button" class="btn" id="shortsBtn" title="Several Shorts from one long video">Many Shorts</button></div>
     <button class="btn block" id="autoBtn" data-task hidden>Edit it the way you think is best</button>
     <form class="composer" id="composer">
       <label class="drop" id="empty" for="file"><svg><use href="#i-plus"/></svg><span><b>Add a video</b><small>Tap to choose one, or drop it anywhere on this page</small></span></label>
@@ -398,6 +418,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=25"></script>
+<script type="module" src="app.js?v=26"></script>
 </body>
 </html>

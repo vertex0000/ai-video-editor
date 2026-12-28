@@ -22,6 +22,8 @@ wish = prompt.rsplit("The user says:", 1)[-1][:300] if "The user says:" in promp
 plan = {"about": "A short test", "look": {"style": "clean"}, "cuts": [{"start": 0.5, "end": 1, "why": "pause"}], "sounds": [{"at": 2, "sound": "boom"}]}
 if "There is no picture this time" in prompt:
     answer = {"kind": "text", "name": "Blue jump", "by": "letters", "ease": "back", "dur": 0.5, "each": 0.05, "from": {"y": 1, "opacity": 0}}
+elif "You cut Shorts out of a long video" in prompt:
+    answer = {"about": "Two good moments", "look": {"style": "bold"}, "shorts": [{"title": "The first half", "why": "It opens strong", "words": [0, 19]}, {"title": "The second half", "why": "It ends well", "words": [20, 39]}]}
 elif "You are the director" in prompt:
     answer = {"about": "A team test", "look": {"style": "clean"}, "shots": [{"start": 0, "end": 5, "seen": "a test picture", "cuts": "take the pause out"}]}
 elif "You are one of a team of agents" in prompt:
