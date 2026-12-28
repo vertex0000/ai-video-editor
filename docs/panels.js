@@ -20,6 +20,7 @@ const phone = matchMedia("(max-width: 760px)");
 const BAR = 28, GAP = 3, TOP = 18, MIN = { row: 120, col: 72 }, KEY = "ai-video-editor-workspace";
 
 // ---------- the panels ----------
+const LOCAL = location.hostname === "127.0.0.1"; // here Claude can edit, so its panel comes first
 const LOOKS = ["motion", "text", "sounds"]; // all of it is in Effects & Presets
 const PANELS = {}; // id -> { name, node, tool, side }
 function findPanels() {
@@ -52,7 +53,7 @@ const stack = (tabs, open, size) => ({ ...group(tabs.filter((id) => PANELS[id]),
 const project = () => split("col", [group(["library"], fr(1)), group(["chat"], fr(1))], left());
 const main = (...kids) => split("col", [split("row", kids, fr(1)), group(["timeline"], px(TIMELINE))], fr(1));
 const BUILT_IN = {
-  Default: () => split("row", [main(project(), group(["stage"], fr(1))), stack(["props", "presets", "captions", "word", "pauses"], ["props", "presets"], right())]),
+  Default: () => split("row", [main(project(), group(["stage"], fr(1))), stack([...(LOCAL ? ["auto"] : []), "props", "presets", "captions", "word", "pauses"], [LOCAL ? "auto" : "presets", "props"], right())]),
   Standard: () => main(project(), group(["stage"], fr(1)), split("col", [group(["presets", "captions", "word", "pauses"], fr(1)), group(["props"], fr(1))], right())),
   Animation: () => main(group(["presets", "library"], right()), group(["stage"], fr(1)), group(["props"], right())),
   Minimal: () => main(group(["stage"], fr(1))),
@@ -73,7 +74,7 @@ const names = () => [...new Set([...Object.keys(BUILT_IN), ...Object.keys(saved)
 const original = (n) => (saved[n] ? copy(saved[n]) : { tree: BUILT_IN[n](), floats: [] });
 function keep() {
   now[name] = layout;
-  try { localStorage.setItem(KEY, JSON.stringify({ name, now, saved, was })); } catch { /* private window: it lasts until the page is closed */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ name, now, saved, was, claudeFirst: LOCAL })); } catch { /* private window: it lasts until the page is closed */ }
 }
 /** Drops what this version of the editor doesn't know, so an old or broken layout can't break the page. */
 function clean(l) {
@@ -101,6 +102,15 @@ function load() {
     for (const [n, l] of Object.entries(from || {})) if (to === saved || Object.hasOwn(BUILT_IN, n) || Object.hasOwn(saved, n)) to[n] = clean(l);
   }
   was = data.was || {};
+  if (LOCAL && !data.claudeFirst && now.Default) { // arranged before Claude's panel came first
+    const all = [now.Default, ...now.Default.floats].flatMap((r) => leaves(r.tree)), g = all.find((n) => n.stack);
+    if (g) {
+      for (const o of all) o.tabs = o.tabs.filter((id) => id !== "auto");
+      g.tabs.unshift("auto");
+      g.open = ["auto", "props"];
+      now.Default = clean(now.Default); // drops groups that are empty now
+    }
+  }
   if (names().includes(data.name)) name = data.name;
   layout = now[name] || original(name);
 }

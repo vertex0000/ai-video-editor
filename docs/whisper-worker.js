@@ -1,6 +1,6 @@
 // Runs Whisper speech-to-text in the browser (Transformers.js), off the main thread.
 import { pipeline, env, Tensor } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1";
-import { spokenLanguage } from "./whisper-language.js?v=24";
+import { spokenLanguage } from "./whisper-language.js?v=25";
 
 env.allowLocalModels = false;
 

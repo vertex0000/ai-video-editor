@@ -26,26 +26,40 @@ export async function openEdit(id) {
   return { edit, file: new File([video], edit.name, { type: video.type }) };
 }
 
+let stopping = false;
+/** Stop the job that is running, or with false: forget an earlier stop. */
+export const stopClaude = (yes = true) => { stopping = yes; };
+
 /** Wait for the desktop tool to finish a job. Returns the id of the new edit. */
 async function finish(job, onStatus) {
+  let since = Date.now(), last = "";
   for (;;) {
+    if (stopping) {
+      stopping = false;
+      await post(`/api/jobs/${job}/stop`);
+      throw Object.assign(new Error("Stopped. Ask again whenever you like; a download goes on from where it was."), { name: "Stopped" });
+    }
     const state = await (await ask(`/api/jobs/${job}`)).json();
     if (state.error) throw new Error(state.error);
     if (state.edit) return state.edit;
-    onStatus(state.status);
+    if (state.status !== last) [since, last] = [Date.now(), state.status];
+    const s = Math.floor((Date.now() - since) / 1000);
+    // without a percentage, a running clock shows that it isn't stuck
+    onStatus(state.progress == null && s >= 5 ? `${state.status} (${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")})` : state.status, state.progress);
     await wait(1000);
   }
 }
 const post = async (path, body) => (await (await ask(path, { method: "POST", headers: { "X-Editor": "1" }, body })).json()).job;
 
-/** Hand a video to the desktop tool, which lets Claude look at it. onStatus(text) says how far it is. */
-export async function editWithClaude(file, { model, language, wish, team, photos }, onStatus) {
+/** Hand a video to the desktop tool, which lets Claude look at it. words: what is said, if known. speech: false to leave it out. onStatus(text, value) says how far it is. */
+export async function editWithClaude(file, { model, language, wish, team, photos, words, speech }, onStatus) {
   onStatus("Passing the video to the desktop tool");
   const sent = [];
   for (const { name, preview } of photos) {
     sent.push((await (await ask(`/api/photos?${new URLSearchParams({ name })}`, { method: "POST", headers: { "X-Editor": "1" }, body: preview })).json()).photo);
   }
-  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, team: team ? "1" : "", photos: sent.join(",") })}`, file), onStatus);
+  const known = words?.length ? (await (await ask("/api/words", { method: "POST", headers: { "X-Editor": "1" }, body: JSON.stringify(words) })).json()).words : "";
+  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, team: team ? "1" : "", photos: sent.join(","), words: known, speech: speech ? "1" : "0" })}`, file), onStatus);
 }
 
 /** Ask Claude to change an edit it made. */
