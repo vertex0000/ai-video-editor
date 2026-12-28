@@ -20,9 +20,9 @@ export const saveStockKey = async (key) => (await (await ask("/api/stock-key", {
 export const connectClaude = async (onStatus) => finish(await post("/api/connect"), onStatus);
 
 /** Let the desktop tool study a video that the user likes. from: a file or a link. Returns its id. */
-export async function studyLiked(from, onStatus) {
+export async function studyLiked(from, onStatus, chat = "") {
   const link = typeof from === "string";
-  return finish(await post(`/api/liked?${new URLSearchParams(link ? { link: from } : { name: from.name })}`, link ? undefined : from), onStatus);
+  return finish(await post(`/api/liked?${new URLSearchParams(link ? { link: from } : { name: from.name, chat })}`, link ? undefined : from), onStatus);
 }
 /** What was found: { name, short }. */
 export const likedInfo = async (id) => (await ask(`/api/liked/${id}`)).json();
@@ -74,20 +74,20 @@ export async function sendWords(words, ready = {}) {
 }
 
 /** Hand a video to the desktop tool, which lets Claude look at it, or the ai that is chosen. words: what is said, if known. ready: the looks Claude may choose by name. speech: false to leave it out. clips: free stock clips may be used. liked: a studied video to edit it like. shape: the aspect of the edit. shorts, most: make this many Shorts of at most so many seconds. onStatus(text, value) says how far it is. */
-export async function editWithClaude(file, { model, language, wish, ai, team, photos, words, ready, speech, clips, shape, shorts, most, liked }, onStatus, onEvents) {
+export async function editWithClaude(file, { model, language, wish, ai, team, photos, words, ready, speech, clips, shape, shorts, most, liked, skill, chat }, onStatus, onEvents) {
   onStatus("Passing the video to the desktop tool");
   const sent = [];
   for (const { name, preview } of photos) {
     sent.push((await (await ask(`/api/photos?${new URLSearchParams({ name })}`, { method: "POST", headers: { "X-Editor": "1" }, body: preview })).json()).photo);
   }
   const known = await sendWords(words, ready);
-  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, ai, team: team ? "1" : "", photos: sent.join(","), words: known, speech: speech ? "1" : "0", clips: clips ? "1" : "", shape: shape || "", shorts: shorts || "", most: most || "", liked: liked || "" })}`, file), onStatus, onEvents);
+  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, ai, team: team ? "1" : "", photos: sent.join(","), words: known, speech: speech ? "1" : "0", clips: clips ? "1" : "", shape: shape || "", shorts: shorts || "", most: most || "", liked: liked || "", skill: skill || "", chat: chat || "" })}`, file), onStatus, onEvents);
 }
 
 /** Ask Claude to change an edit it made. */
-export async function changeEdit(id, { wish, ai, ready, talk }, onStatus, onEvents) {
+export async function changeEdit(id, { wish, ai, ready, talk, skill }, onStatus, onEvents) {
   onStatus("Asking for the change");
-  return finish(await post(`/api/edits/${id}/change`, JSON.stringify({ wish, ai, ready, talk })), onStatus, onEvents);
+  return finish(await post(`/api/edits/${id}/change`, JSON.stringify({ wish, ai, ready, talk, skill })), onStatus, onEvents);
 }
 
 /** The answer of the chosen AI to a prompt about a new look (see recipe.js). */

@@ -3,6 +3,7 @@ const el = (tag, cls, text) => Object.assign(document.createElement(tag), { clas
 const post = async (path, body) => {
   const res = await fetch(`/api/chats/${path}`, { method: "POST", headers: { "X-Editor": "1" }, body });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "The chat could not be saved.");
+  return res;
 };
 const get = async (path) => {
   const res = await fetch(`/api/chats${path}`);
@@ -44,6 +45,21 @@ export function saveNow() {
   return running;
 }
 
+// ---------- the project folder of this chat (see projects.py) ----------
+/** What was put into its B-Roll or Ref folder and isn't in the editor yet: [{ part, name, size, video }]. */
+export const newFiles = async () => (await (await get(`/${chatId}/new`)).json()).files;
+export const newFile = async (o) => new File([await (await get(`/${chatId}/new/${encodeURIComponent(o.part)}/${encodeURIComponent(o.name)}`)).blob()], o.name, { type: o.video ? "video/mp4" : "" });
+/** Open it on the screen. Gives its path. */
+export async function showProject() {
+  await saveNow(); // the folder gets its name from the video
+  return (await (await post(`${chatId}/folder`)).json()).path;
+}
+/** Keep a finished video in its Export folder. Gives the path. */
+export async function keepExport(blob, name) {
+  await saveNow();
+  return (await (await post(`${chatId}/export?${new URLSearchParams({ name })}`, blob)).json()).path;
+}
+
 /** Leave this chat for another one, or for a new one. */
 export async function goTo(id) {
   await saveNow();
@@ -57,7 +73,7 @@ export async function listChats(box) {
   await saveNow();
   const { chats } = await (await get("")).json();
   box.replaceChildren(...(chats.length ? chats : []).map((c) => {
-    const row = el("div", c.id === chatId ? "on" : ""), open = el("button", "", c.title), more = el("button", "del", "Delete");
+    const row = el("div", c.id === chatId ? "on" : ""), open = el("button", "", c.title), more = Object.assign(el("button", "del", "Delete"), { title: "The project folder with its videos stays" });
     open.append(el("small", "", when(c.at)));
     open.onclick = () => (c.id === chatId ? box.parentElement.hidden = true : goTo(c.id));
     more.onclick = async () => {

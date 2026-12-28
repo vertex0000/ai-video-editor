@@ -1,6 +1,6 @@
 // Hindi letters to Hinglish: Hindi the way people type it ("aaj hum baat karenge"), one word in, one word out.
 // The same rules are in src/ai_video_editor/hinglish.py; change both together. The word list is shared.
-import list from "./hinglish-words.js?v=27";
+import list from "./hinglish-words.js?v=28";
 
 const HINDI = /[\u0900-\u097f]/;
 const zip = (keys, values) => new Map([...keys].map((k, i) => [k, values.split(" ")[i]]));

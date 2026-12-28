@@ -12,7 +12,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from . import gemini, reference
+from . import gemini, reference, skills
 from .live import Agent, Live, Stopped
 from .plan import PlanError, check, guide
 
@@ -297,7 +297,7 @@ def make_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dic
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
         prompt = "\n\n".join([
             guide(photos, bool(seen.get("stock"))), lay_out(seen, folder).replace("First read these picture sheets from the video, all of them", "If you need to see the video for this request, read these picture sheets; otherwise don't, to save time"),
-            seen["brief"], reference.brief(liked, folder, seen["length"], again=True) if liked else "", MATERIAL,
+            seen["brief"], reference.brief(liked, folder, seen["length"], again=True) if liked else "", MATERIAL, skills.brief(seen, folder, True, ai, before.get("skill", "")),
             f"This is the edit as it is now:\n{json.dumps(before, ensure_ascii=False)}\n\nChange only what the user asks for and copy everything else exactly.",
             _chat(ready, talk), f"The user says: {wish.strip()}", "Answer with one JSON object only.",
         ])
@@ -305,6 +305,8 @@ def make_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dic
         answer = ask_json("", prompt, folder, test, on_retry=lambda: on_status(f"{name} is correcting its answer"), agent=agent, ask=ask)
         agent.done("Answer ready")
     looks, reply = answer.pop("looks", None) or [], answer.pop("reply").strip()
+    if "look" in answer and before.get("skill"):
+        answer.setdefault("skill", before["skill"])
     if liked and "look" in answer:
         answer.setdefault("like", before["like"])
     return {"reply": reply, "looks": looks, "plan": {"about": before.get("about") or reply, **answer} if "look" in answer else None}
@@ -314,7 +316,7 @@ def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=
     """seen: what watch() returned, and "ready" with the looks the page has; then the plan may hold "looks" too. "reference" in it is what
     reference.study() returned, when the edit should be like another video. before: an earlier plan that the wish is about. ai: "claude" or "gemini". Gives back the plan as the AI wrote it."""
     name, photos, liked = name_of(ai), list(seen.get("photos") or {}), seen.get("reference")
-    ready = seen.get("ready") if wish.strip() or liked else None
+    ready = seen.get("ready") if wish.strip() or liked or seen.get("skill") else None
     agent = Agent(live, name)
     ask = asker(ai, agent)
 
@@ -332,6 +334,8 @@ def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=
             seen["brief"],
             reference.brief(liked, folder, seen["length"], again=bool(before)) if liked else "",
             MATERIAL,
+            skills.brief(seen, folder, bool(before), ai, (before or {}).get("skill", "")),
+            'Say in "about" also what you took from the skill, if you follow one, and what of it this editor can\'t do.' if (seen.get("skill") or seen.get("skills")) and not before else "",
             f"This is the plan you made before:\n{json.dumps(before, ensure_ascii=False)}\n\nChange only what the user asks for and copy everything else exactly. This time \"about\" is your short answer to the user: what you changed." if before else "",
             more_looks(ready) if ready else "",
             f"The user says: {wish.strip()}" if wish.strip() else "",

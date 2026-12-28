@@ -1,30 +1,31 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt, skipIds,
-} from "./core.js?v=27";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=27";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=27";
-import { ICONS } from "./icons.js?v=27";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=27";
-import { place as scenery } from "./place.js?v=27";
-import { preparePhoto, previewOf } from "./photo.js?v=27";
-import { drawTry } from "./tryout.js?v=27";
-import { MOVES, drawMove } from "./moves.js?v=27";
-import { buildEdit } from "./auto.js?v=27";
-import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=27";
-import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=27";
-import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=27";
-import { chatId, goTo, hasFile, isOldChat, keepWith, listChats, openChat, openFile, saveSoon } from "./chats.js?v=27";
-import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=27";
-import { isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=27";
-import { hinglishWords } from "./hinglish.js?v=27";
-import { liveScreen } from "./live.js?v=27";
-import { JOBS } from "./templates.js?v=27";
-import { addRoll, addStock, hasRoll, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=27";
-import { review } from "./review.js?v=27";
-import { shortsPanel } from "./shorts.js?v=27";
-import { likedBox, likedGrade, linkIn } from "./reference.js?v=27";
-import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=27";
+} from "./core.js?v=28";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=28";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=28";
+import { ICONS } from "./icons.js?v=28";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=28";
+import { place as scenery } from "./place.js?v=28";
+import { preparePhoto, previewOf } from "./photo.js?v=28";
+import { drawTry } from "./tryout.js?v=28";
+import { MOVES, drawMove } from "./moves.js?v=28";
+import { buildEdit } from "./auto.js?v=28";
+import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=28";
+import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=28";
+import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=28";
+import { chatId, goTo, hasFile, isOldChat, keepExport, keepWith, listChats, newFile, newFiles, openChat, openFile, saveSoon, showProject } from "./chats.js?v=28";
+import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=28";
+import { isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=28";
+import { hinglishWords } from "./hinglish.js?v=28";
+import { liveScreen } from "./live.js?v=28";
+import { JOBS } from "./templates.js?v=28";
+import { addRoll, addStock, hasRoll, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=28";
+import { review } from "./review.js?v=28";
+import { shortsPanel } from "./shorts.js?v=28";
+import { skillsBox } from "./skills.js?v=28";
+import { likedBox, likedGrade, linkIn } from "./reference.js?v=28";
+import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=28";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -37,11 +38,11 @@ const photoFiles = new Map(); // id of a title's photo -> its file, to prepare i
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move && !g.roll;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=27";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=27";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=27";
-import { startPanels, openPanel, placePanels } from "./panels.js?v=27";
-import { startLook, showFolder } from "./aelook.js?v=27";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=28";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=28";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=28";
+import { startPanels, openPanel, placePanels } from "./panels.js?v=28";
+import { startLook, showFolder } from "./aelook.js?v=28";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -1479,17 +1480,21 @@ async function addPhoto(file, whole = false) {
 $("rollFile").onchange = () => {
   const files = [...$("rollFile").files].slice(0, 12 - photos.length);
   $("rollFile").value = "";
-  if (files.length) task(async () => {
-    for (const f of files) {
-      say(`Opening ${f.name}`, { value: null });
-      const id = uid();
-      await addRoll(id, f);
-      const preview = await rollPicture(id);
-      photos.push({ name: `clip-${++photoCount}`, id, preview, url: URL.createObjectURL(preview) });
-      showPhotos();
-    }
-  });
+  if (files.length) task(async () => { for (const f of files) await offerClip(f); });
 };
+async function offerClip(f) {
+  say(`Opening ${f.name}`, { value: null });
+  const id = uid();
+  await addRoll(id, f);
+  const preview = await rollPicture(id);
+  photos.push({ name: `clip-${++photoCount}`, id, preview, url: URL.createObjectURL(preview) });
+  showPhotos();
+}
+async function offerPhoto(f) {
+  const id = await addPhoto(f), preview = await previewOf(pictures.get(id));
+  photos.push({ name: `photo-${++photoCount}`, id, preview, url: URL.createObjectURL(preview) });
+  showPhotos();
+}
 let photoCount = 0;
 function showPhotos() {
   $("photos").replaceChildren(...photos.map((p) => {
@@ -1507,14 +1512,67 @@ function showPhotos() {
 $("photoFile").onchange = () => {
   const files = [...$("photoFile").files].slice(0, 12 - photos.length);
   $("photoFile").value = "";
-  if (files.length) task(async () => {
-    for (const f of files) {
-      const id = await addPhoto(f), preview = await previewOf(pictures.get(id));
-      photos.push({ name: `photo-${++photoCount}`, id, preview, url: URL.createObjectURL(preview) });
-      showPhotos();
-    }
-  });
+  if (files.length) task(async () => { for (const f of files) await offerPhoto(f); });
 };
+
+// ---------- the project folder (see projects.py) ----------
+let hasProject = false; // only in the desktop version, and only for a chat
+const taken = new Set(); // files from it that were opened or can't be
+/** Bring in what was put into its B-Roll folder, and with ref also a video from its Ref folder. Runs inside a task. */
+async function fromProject(ref = false) {
+  if (!hasProject || !media.size) return;
+  let files = [];
+  try { files = await newFiles(); } catch (err) { console.error(err); return; }
+  const keyOf = (o) => `${o.part}/${o.name}/${o.size}`, fresh = files.filter((o) => !taken.has(keyOf(o)));
+  const liking = ref && !liked.id() && fresh.filter((o) => o.part === "Ref").pop(); // the newest one
+  let count = 0;
+  const failed = [];
+  for (const o of [...fresh.filter((o) => o.part === "B-Roll").slice(0, Math.max(0, 12 - photos.length)), ...(liking ? [liking] : [])]) {
+    try {
+      const f = await newFile(o);
+      if (o.part === "Ref") await liked.use(f);
+      else await (o.video ? offerClip(f) : offerPhoto(f));
+      count++;
+    } catch (err) {
+      if (err.name === "Stopped") throw err;
+      console.error(err);
+      failed.push(o.name);
+    }
+    taken.add(keyOf(o));
+  }
+  if (count) addMessage(`From your project folder: ${[count - (liking && !failed.includes(liking.name) ? 1 : 0) && "new B-Roll", liking && !failed.includes(liking.name) && `the style of ${liking.name}`].filter(Boolean).join(" and ")}.`);
+  if (failed.length) addMessage(`I couldn't open ${failed.join(", ")} from your project folder. MP4 videos and PNG or JPG pictures work.`);
+}
+let looking = false;
+window.addEventListener("focus", async () => {
+  if (!hasProject || !media.size || busy || looking) return;
+  looking = true;
+  try {
+    const files = await newFiles();
+    if (!busy && photos.length < 12 && files.some((o) => o.part === "B-Roll" && !taken.has(`${o.part}/${o.name}/${o.size}`))) await task(() => fromProject());
+  } catch (err) { console.error(err); } finally { looking = false; }
+});
+const openProject = async (e) => {
+  e.target.disabled = true;
+  try { await showProject(); } catch (err) { say(err.message, { bad: true }); $("resultNote").textContent = err.message; }
+  e.target.disabled = false;
+};
+$("projectBtn").onclick = $("exportFolder").onclick = openProject;
+/** Finished videos go into its Export folder by themselves. films: [{ blob, name }]. */
+async function toProject(films) {
+  $("exportFolder").hidden = !hasProject;
+  if (!hasProject) return;
+  const note = $("resultNote");
+  note.textContent = "Saving to your project folder";
+  try {
+    let path = "";
+    for (const { blob, name } of films) path = await keepExport(blob, name);
+    note.textContent = `Saved: ${films.length > 1 ? path.replace(/[\\/][^\\/]*$/, "") : path}`;
+  } catch (err) {
+    console.error(err);
+    note.textContent = `${err.message} Use the download button instead.`;
+  }
+}
 function addScene(tpl) {
   if (!P.clips.length || busy) return;
   const start = Math.min(T, Math.max(0, total - 1)), g = makeScene({ tpl, start, end: Math.min(total, start + 3) });
@@ -1839,7 +1897,7 @@ async function fetchRolls(edits) {
 
 /** What Claude gets to know about a video for a new edit. */
 const forClaude = (m, more = {}) => ({
-  model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), ai: chosenAi(), team: $("autoTeam").checked && chosenAi() === "claude", photos, speech: $("autoSpeech").checked, liked: liked.id(), clips: $("autoClips").checked, shape: P.aspect, ready: readyLooks(),
+  model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), ai: chosenAi(), team: $("autoTeam").checked && chosenAi() === "claude", photos, speech: $("autoSpeech").checked, liked: liked.id(), skill: skills.id(), chat: hasProject ? chatId : "", clips: $("autoClips").checked, shape: P.aspect, ready: readyLooks(),
   words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })), ...more,
 });
 /** Run one request with the live screen. ask(status, events) gives the id of the edit, or several. */
@@ -1856,15 +1914,16 @@ const sayStop = (text, value = null) => say(text, { value, canStop: true });
 /** Let Claude edit every video on the timeline, or change the edits it made. fresh: make them anew. aspect: the shape they get. */
 async function claudeEdit(wish = "", { fresh = false, aspect } = {}) {
   if (!canAskClaude) { openTab("auto"); return; }
-  $("likedBox").open = false; // the room is for the chat
-  for (const p of photos) photoIds.set(p.name, p.id);
+  $("likedBox").open = $("skillsBox").open = false; // the room is for the chat
   const list = usedMedia(), again = !fresh && wish && list.every((m) => made.has(m.id));
+  await fromProject(!again);
+  for (const p of photos) photoIds.set(p.name, p.id);
   if (!again && wish && !asked.includes(wish)) asked.push(wish);
   stopClaude(false);
   const status = sayStop, edits = [];
   for (const m of list) {
     const id = await watchClaude(m, status, (both, events) => (again
-      ? changeEdit(made.get(m.id).id, { wish, ai: chosenAi(), ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, events)
+      ? changeEdit(made.get(m.id).id, { wish, ai: chosenAi(), skill: skills.id(), ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, events)
       : editWithClaude(m.file, forClaude(m, aspect && { shape: aspect }), both, events)));
     edits.push({ m, id, ...(await getEdit(id)) });
   }
@@ -1873,8 +1932,12 @@ async function claudeEdit(wish = "", { fresh = false, aspect } = {}) {
   for (const e of edits) {
     for (const o of e.looks || []) await useLook(o, e.m, status);
     if (e.reply) addMessage(e.reply);
+    if (e.skill && e.skill !== lastSkill && skills.id() === "auto") addMessage(`I followed the skill "${e.skill}". To use another one, name it here or choose it under Skills.`);
+    lastSkill = e.skill;
+    skills.used(e.skill);
   }
 }
+let lastSkill = ""; // so that the chat names it only when it is a new one
 
 /** A template: a new edit from a request that is ready. What stands in the message box goes with it. */
 function useJob(name) {
@@ -1998,7 +2061,7 @@ function everything() {
     title: title.slice(0, 80), messages, project: P, asked, edits: [...[...made.values()].map((e) => e.id), ...shorts.ids()], shorts: kept, rolls: [...new Set(rolls)].map((id) => ({ id, name: rollFile(id).name, type: rollFile(id).type })), made: [...made],
     media: [...media.values()].map((m) => ({ id: m.id, name: m.name, type: m.file.type, words: m.words })),
     pictures: [...photoFiles].filter(([id]) => files.has(id)).map(([id, f]) => ({ id, name: f.name, type: f.type, how: photoWays.get(id) || "cut" })),
-    photos: photos.map(({ name, id }) => ({ name, id })), photoIds: [...photoIds], liked: liked.id(), sounds: sounds.map(([id, f]) => ({ id, name: f.name, type: f.type })),
+    photos: photos.map(({ name, id }) => ({ name, id })), photoIds: [...photoIds], liked: liked.id(), skill: skills.id(), sounds: sounds.map(([id, f]) => ({ id, name: f.name, type: f.type })),
   } };
 }
 const lostFiles = []; // of this chat; they stay on the computer, in case they open next time
@@ -2039,6 +2102,7 @@ async function openKept() {
   for (const [k, v] of c.made) made.set(k, v);
   asked.push(...c.asked);
   if (c.liked) await liked.restore(c.liked);
+  if (c.skill !== undefined) skills.choose(c.skill);
   shorts.bring(c.shorts);
   Object.assign(P, c.project);
   for (const k of ["clips"]) P[k] = P[k].filter((o) => media.has(o.mediaId)); // a video that didn't arrive
@@ -2052,6 +2116,8 @@ async function openKept() {
   return lost.length ? `Could not be opened: ${lost.join(", ")}` : "";
 }
 function startChats() {
+  hasProject = true;
+  renderMedia();
   $("chatBar").hidden = false;
   $("newChat").onclick = () => { if (!busy) goTo(""); };
   $("chatsBtn").onclick = () => {
@@ -2089,7 +2155,8 @@ const editLike = () => {
   if (P.clips.length) return claudeEdit("", { fresh: true });
   addMessage("I know how that video is edited now. Now add your own video.");
 };
-const liked = likedBox($("likedBox"), { task, say, begin: () => stopClaude(false), edit: editLike, ready: () => P.clips.length > 0 });
+const skills = skillsBox($("skillsBox"), { changed: saveSoon });
+const liked = likedBox($("likedBox"), { chat: chatId, task, say, begin: () => stopClaude(false), edit: editLike, ready: () => P.clips.length > 0 });
 /** Do what was written. A link to a video in it means: edit mine like that one. */
 async function todo(text) {
   const [link, rest] = linkIn(text);
@@ -2205,6 +2272,7 @@ async function startLocal() {
   serveOthers({ give: giveVideo, take: takeEdit });
   if (!id) {
     startChats();
+    await skills.load().catch(console.error);
     if (isOldChat) await task(openKept);
     if (!isOldChat || opened) keepWith(() => (busy && !media.size ? null : everything())); // never over a chat that didn't open
     return;
@@ -2254,7 +2322,10 @@ function renderMedia() {
     b.onclick = () => { if (!busy) change(() => setClips([...P.clips, { id: uid(), mediaId: m.id, s: 0, e: m.duration }])); };
     return b;
   }));
-  $("libraryHint").textContent = media.size
+  $("projectBtn").hidden = !hasProject || !media.size;
+  $("libraryHint").textContent = media.size && hasProject
+    ? "Tap a video to add it to the end of the timeline again. The project folder has Raw, Ref, B-Roll and Export: clips and photos you put into B-Roll come in here by themselves, and a video or pictures in Ref show Claude the style for a new edit."
+    : media.size
     ? "Tap a video to add it to the end of the timeline again."
     : "Videos you add show up here. They stay on this device.";
 }
@@ -2368,12 +2439,14 @@ function showResult(blob) {
     links.push(link(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${m.name.replace(/\.[^.]+$/, "")}.transcript.json`, "Transcript (.json)"));
   }
   showLinks(links, "Your video is ready", ext);
+  toProject([{ blob, name: `${base}_edited.${ext}` }]);
 }
 /** Several finished Shorts: [{ title, blob }]. */
 function showFilms(films) {
   newResult();
-  const name = (t) => t.replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60) || "short";
-  showLinks(films.map(({ title, blob }, i) => link(blob, `${i + 1}-${name(title)}.${extOf(blob)}`, `Download ${i + 1}: ${title} (${(blob.size / 1e6).toFixed(1)} MB)`, true)), `${films.length} Short${films.length > 1 ? "s are" : " is"} ready`, extOf(films[0].blob));
+  const name = (t) => t.replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60) || "short", files = films.map(({ title, blob }, i) => ({ blob, name: `${i + 1}-${name(title)}.${extOf(blob)}` }));
+  showLinks(films.map(({ title, blob }, i) => link(blob, files[i].name, `Download ${i + 1}: ${title} (${(blob.size / 1e6).toFixed(1)} MB)`, true)), `${films.length} Short${films.length > 1 ? "s are" : " is"} ready`, extOf(films[0].blob));
+  toProject(files);
 }
 function showLinks(links, title, ext) {
   $("downloads").replaceChildren(...links);
@@ -2597,6 +2670,7 @@ function renderControls() {
   $("empty").hidden = !none && canAskClaude;
   $("ask").hidden = !canAskClaude;
   $("quick").hidden = none || canAskClaude;
+  $("skillsBox").hidden = !canAskClaude;
   $("likedBox").hidden = !canAskClaude || shorts.isOpen();
   $("autoBtn").hidden = none || !!liked.id() || !canAskClaude || busy || made.size > 0;
   $("againBtn").hidden = !made.size || shorts.isOpen(); // that would put the whole video in place of the Short

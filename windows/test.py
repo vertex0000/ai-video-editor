@@ -4,6 +4,7 @@ test.py <folder with the clips> [first]  everything, on a computer that never ha
 test.py <folder with the clips> again    after installing over an older version: starts, and everything is still there
 """
 
+import base64
 import json
 import os
 import shutil
@@ -22,6 +23,8 @@ OUT = Path(sys.argv[1]).resolve()
 APP = Path(os.environ.get("LOCALAPPDATA", ""), "Programs", "AI Video Editor")
 DATA = Path(os.environ.get("LOCALAPPDATA", ""), "AI Video Editor data")
 FAKE = OUT / "claude"
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==")
+PROJECTS = Path.home() / "Videos" / "AI Video Editor" / "Claude Edit"
 ENV = {**os.environ, "PATH": f"{FAKE}{os.pathsep}{os.environ['PATH']}"}
 
 
@@ -126,8 +129,30 @@ def use(page: Page, data: Path) -> None:
     print("heard:", said)
     assert "video" in said.lower(), "the voice was not understood"
 
-    step("A clip with only music, in a new chat")
+    step("The project folder")
+    project = PROJECTS / "hindi"
+    assert (project / "Raw" / "hindi.mp4").stat().st_size == (OUT / "hindi.mp4").stat().st_size, "the video is not in Raw"
+    assert all((project / part).is_dir() for part in ("Ref", "B-Roll", "Export"))
+    shutil.copy(OUT / "music.mp4", project / "B-Roll" / "my clip.mp4")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.get_by_text("From your project folder: new B-Roll").wait_for(timeout=30_000)
+    idle(page)
+    page.wait_for_timeout(3000)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.wait_for_timeout(1500)
+    assert page.get_by_text("From your project folder").count() == 1 and len(list((project / "B-Roll").iterdir())) == 1, "a clip came in twice"
+    picture("3-project")
+
+    step("A clip with only music, in a new chat, with a skill of the user's own")
     new_chat(page)
+    page.locator("#skillsBox").evaluate("(box) => { box.open = true; }")
+    assert page.get_by_role("button", name="Shot ideas").count() == 1, "the ready skill is missing"
+    page.set_input_files("#skillFile", {"name": "SKILL.md", "mimeType": "text/markdown", "buffer": "---\nname: Mera reel style\ndescription: tez\n---\nHar beat par cut. PEELE captions.".encode()})
+    page.set_input_files("#skillPictures", {"name": "look.png", "mimeType": "image/png", "buffer": PNG})
+    picture("3-skill")
+    page.locator(".skill-form button", has_text="Save").click()
+    page.get_by_text("Saved. Claude takes it when it fits").wait_for()
+    page.locator("#skillsBox summary", has_text="automatic").wait_for()
     assert "NAMASTE" not in page.locator("#talk").inner_text() and not answers_mine(page), "the new chat must be empty"
     add(page, "music.mp4", team=False, speech=False)
     say(page, "gaane par edit karo")
@@ -135,6 +160,15 @@ def use(page: Page, data: Path) -> None:
     beat = [line for line in asked.splitlines() if line.startswith("MUSIC")]
     print(beat)
     assert beat and "120" in beat[0] and "WORDS: none heard" in asked, "Claude was not told the beat"
+    assert "Mera reel style. tez (file s" in asked and "ready-shot-ideas.md" in asked, "Claude was not offered the skills"
+    assert "PEELE" not in asked, "a skill that isn't chosen must not cost anything"
+    page.get_by_text('I followed the skill "Shot ideas"').wait_for()
+    page.locator("#skillsBox").evaluate("(box) => { box.open = true; }")
+    page.locator(".skills .pick", has_text="Mera reel style").click()
+    page.get_by_text("Skill: Mera reel style").wait_for()
+    say(page, "captions bold karo")
+    asked = max((FAKE / "prompts").glob("*.txt")).read_text(encoding="utf-8")
+    assert "PEELE captions" in asked and "skill-1.jpg" in asked and "description:" not in asked, "Claude was not given the chosen skill"
 
     step("A template, free clips without a key, and Shorts")
     new_chat(page)
@@ -158,7 +192,9 @@ def use(page: Page, data: Path) -> None:
     files = page.locator("#downloads a").evaluate_all("(all) => all.map((a) => a.download + ' ' + a.textContent)")
     print(files)
     assert sum(".mp4" in f for f in files) == 2, "both Shorts must be there as MP4"
-    page.click("#exportDialog button:visible")
+    page.locator("#resultNote", has_text="Saved: ").wait_for(timeout=30_000)
+    assert len(list((PROJECTS / "talk" / "Export").glob("*.mp4"))) == 2, "the Shorts are not in the project folder"
+    page.click("#exportClose")
     page.wait_for_timeout(1500)
 
     step("Google Gemini, in a chat of its own")
@@ -179,9 +215,11 @@ def use(page: Page, data: Path) -> None:
     new_chat(page)
     add(page, "music.mp4", team=False, speech=False)
     assert "Instagram doesn't let apps" in say(page, "aisa banao https://www.instagram.com/reel/abc/"), "a link that can't be read must say so"
-    page.locator("#likedBox").evaluate("(box) => { box.open = true; }")
-    page.set_input_files("#likedFile", OUT / "hindi.mp4")
-    page.get_by_role("button", name="Edit mine like this").click(timeout=60_000)
+    idle(page)
+    page.wait_for_timeout(2500)
+    newest = max(PROJECTS.glob("music*"), key=lambda p: p.stat().st_ctime)
+    shutil.copy(OUT / "hindi.mp4", newest / "Ref" / "reel.mp4")
+    page.click("#autoBtn")
     page.locator("#reviewKeep").wait_for(timeout=60_000)
     keep(page)
     page.get_by_text("Like the video you chose").wait_for(timeout=60_000)
@@ -249,6 +287,10 @@ def export(page: Page) -> None:
     print(kind, page.locator("#downloads a").first.inner_text())
     picture("4-exported")
     assert kind == "hindi_edited.mp4", "the app must make an MP4"
+    page.locator("#resultNote", has_text="Saved: ").wait_for(timeout=30_000)
+    print(page.locator("#resultNote").inner_text())
+    made = list((PROJECTS / "hindi" / "Export").glob("hindi_edited*.mp4"))
+    assert made and made[0].stat().st_size > 50_000, "the video is not in the project folder"
 
 
 def save(page: Page) -> None:

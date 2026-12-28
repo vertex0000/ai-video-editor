@@ -13,6 +13,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 
+from . import skills
 from .brain import MATERIAL, ask_json, check_looks, lay_out, more_looks, need_claude
 from .live import Agent, Live
 from .plan import TIMES, PlanError, check, details, parts, shape
@@ -104,15 +105,17 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
         lead = ask_json(claude, "\n\n".join([
             head, SMALL % (shape(parts_of), details(["look", *parts_of], photos, stock)) if said else details(["look"]),
             f"The scenes motion can make: 3D titles, day tiles, tickets, moving text, numbers, charts, lists, chats and more. Themes: teal and pink (bright Miami pair, go with the pill captions), green, purple, blue, light. {' '.join(pictures)}",
-            lay_out(seen, folder), seen["brief"], more_looks(ready) if ready else "", MATERIAL, said, "Answer with the JSON only.",
+            lay_out(seen, folder), seen["brief"], more_looks(ready) if ready else "", MATERIAL, skills.brief(seen, folder), said, "Answer with the JSON only.",
         ]), folder, test_director, agent=agents["Director"])
         looks = {"looks": lead["looks"]} if ready and lead.get("looks") else {}
         if alone(lead):
             finish("Director", "did it alone, the team wasn't needed")
             for who in ORDER[1:]:
                 agents[who].state("skip")
-            return {k: lead[k] for k in can if k in lead} | looks, team
+            return {k: lead[k] for k in [*can, "skill"] if k in lead} | looks, team
         base = {"about": lead["about"], "look": lead["look"]}
+        if skill := skills.picked(seen, lead):  # the others follow the one that the director took
+            base["skill"], seen = skill["id"], {**seen, "skill": skill}
         finish("Director", f"{len(lead['shots'])} shots planned")
         plan_of_shots = json.dumps({"look": lead["look"], "shots": lead["shots"]}, ensure_ascii=False)
 
@@ -133,7 +136,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             prompt = "\n\n".join([
                 f"You are one of a team of agents editing a video. {task} The others do the rest, so answer only with your own part.", TIMES, wanted, details(keys, photos, stock),
                 seen["brief"], f"What the director planned (\"seen\" tells you what is in the picture, your notes are under \"{NOTES[who]}\"):\n{plan_of_shots}",
-                f"The video is about: {lead['about']}", more, MATERIAL, said, "You were not given the pictures. An empty list is a good answer where nothing is needed. Answer with the JSON only.",
+                f"The video is about: {lead['about']}", more, MATERIAL, skills.brief(seen), said, "You were not given the pictures. An empty list is a good answer where nothing is needed. Answer with the JSON only.",
             ])
 
             def own(answer: dict) -> dict:
@@ -172,11 +175,11 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
         except PlanError as err:
             problems = f"\n\nThese mistakes have to go:\n{err}"
         on_status("Reviewer: checking the whole edit")
-        keys = [k for k in plan if k not in ("about", "look")]
+        keys = [k for k in plan if k not in ("about", "look", "skill")]
         review = "\n\n".join([
             "You review the edit that a team of agents made for a video. Look at it as a whole: does it tell the same story as the speech, do things crowd or repeat each other (a scene, an icon and a big word saying the same), does something important fall into a cut, do the scenes keep to one family of colours, does the pace fit? Change only what is wrong.",
             TIMES, shape(keys), details(keys, photos, stock), seen["brief"], f"The shots the director planned:\n{plan_of_shots}",
-            f"The edit:\n{json.dumps(plan, ensure_ascii=False)}{problems}", MATERIAL, said,
+            f"The edit:\n{json.dumps(plan, ensure_ascii=False)}{problems}", MATERIAL, skills.brief(seen), said,
             'Answer with JSON only: {"note": "one short sentence for the user: what you changed, or that it was fine, in the language of \\"about\\""} and, for every part that you change, that whole part as it should be, for example "icons": [...]. Leave out the parts that stay as they are.',
         ])
 

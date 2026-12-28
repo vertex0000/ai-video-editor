@@ -42,6 +42,8 @@ else:
     answer = plan
 if '"like": {' in prompt and "look" in answer:  # the edit follows a video that the user likes
     answer = {**answer, "like": {"same": "The quick cuts", "different": "The font", "caps": True, "glow": 0, "colour": 0.7}}
+if "gaane" in wish and "ready-shot-ideas" in prompt:  # it takes the one that fits
+    answer = {**answer, "skill": "ready-shot-ideas"}
 if "ruko" in wish:
     time.sleep(60)  # long enough to press Stop
 

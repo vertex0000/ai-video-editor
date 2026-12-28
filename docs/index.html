@@ -8,10 +8,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=27">
-<link rel="stylesheet" href="panels.css?v=27">
-<link rel="stylesheet" href="live.css?v=27">
-<link rel="stylesheet" href="extras.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="panels.css?v=28">
+<link rel="stylesheet" href="live.css?v=28">
+<link rel="stylesheet" href="extras.css?v=28">
 </head>
 <body data-tab="library">
 
@@ -92,6 +92,7 @@
     <div class="media-cols" aria-hidden="true"><span>Name</span><span>Type</span><span>Size</span><span>Length</span></div>
     <div class="media" id="media"></div>
     <p class="hint" id="libraryHint"></p>
+    <button class="btn block" id="projectBtn" hidden>Open project folder</button>
     <a class="promo" id="promo" href="https://github.com/vertex0000/ai-video-editor#1-set-it-up-once" target="_blank" rel="noopener">Let Claude edit for you<small>Runs on your computer with your Claude plan</small></a>
   </section>
 
@@ -282,6 +283,7 @@
       <button class="btn" id="quickCut" data-task>Cut the pauses</button>
       <button class="btn" id="quickWord" data-task>Big words behind you</button>
     </div>
+    <details class="more" id="skillsBox" hidden></details>
     <details class="more" id="likedBox" hidden></details>
     <div class="shorts" id="shorts" hidden></div>
     <form class="shorts-form" id="shortsForm" hidden>
@@ -361,6 +363,7 @@
     <video id="result" controls playsinline></video>
     <div class="downloads" id="downloads"></div>
     <p class="hint" id="resultNote"></p>
+    <button class="btn block" id="exportFolder" hidden>Open project folder</button>
     <button class="btn block" id="exportClose">Back to editing</button>
   </div>
 </dialog>
@@ -419,6 +422,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=27"></script>
+<script type="module" src="app.js?v=28"></script>
 </body>
 </html>

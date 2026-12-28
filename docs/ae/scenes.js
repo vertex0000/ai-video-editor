@@ -3,9 +3,9 @@
 //
 // A layer: { k: kind, name, p, s, r, o, ... }. A value that moves is a list of keys: [[seconds, value, ease], ...], where ease is
 // how it arrives at that key: "out" (fast, then soft; the usual), "io" (soft on both sides), "in", "lin", "hold".
-import { FONTS } from "../draw.js?v=27";
-import { ICONS } from "../icons.js?v=27";
-import { svgPath } from "./record.js?v=27";
+import { FONTS } from "../draw.js?v=28";
+import { ICONS } from "../icons.js?v=28";
+import { svgPath } from "./record.js?v=28";
 
 // ---------- the looks. The same names are in src/ai_video_editor/ae.py ----------
 export const LOOKS = {
