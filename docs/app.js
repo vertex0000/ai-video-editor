@@ -1,30 +1,30 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt, skipIds,
-} from "./core.js?v=26";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=26";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=26";
-import { ICONS } from "./icons.js?v=26";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=26";
-import { place as scenery } from "./place.js?v=26";
-import { preparePhoto, previewOf } from "./photo.js?v=26";
-import { drawTry } from "./tryout.js?v=26";
-import { MOVES, drawMove } from "./moves.js?v=26";
-import { buildEdit } from "./auto.js?v=26";
-import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=26";
-import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=26";
-import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=26";
-import { chatId, goTo, hasFile, isOldChat, keepWith, listChats, openChat, openFile, saveSoon } from "./chats.js?v=26";
-import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=26";
-import { isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=26";
-import { hinglishWords } from "./hinglish.js?v=26";
-import { liveScreen } from "./live.js?v=26";
-import { JOBS } from "./templates.js?v=26";
-import { addRoll, addStock, hasRoll, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=26";
-import { review } from "./review.js?v=26";
-import { shortsPanel } from "./shorts.js?v=26";
-import { likedBox, likedGrade, linkIn } from "./reference.js?v=26";
-import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=26";
+} from "./core.js?v=27";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=27";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=27";
+import { ICONS } from "./icons.js?v=27";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=27";
+import { place as scenery } from "./place.js?v=27";
+import { preparePhoto, previewOf } from "./photo.js?v=27";
+import { drawTry } from "./tryout.js?v=27";
+import { MOVES, drawMove } from "./moves.js?v=27";
+import { buildEdit } from "./auto.js?v=27";
+import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=27";
+import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=27";
+import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=27";
+import { chatId, goTo, hasFile, isOldChat, keepWith, listChats, openChat, openFile, saveSoon } from "./chats.js?v=27";
+import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=27";
+import { isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=27";
+import { hinglishWords } from "./hinglish.js?v=27";
+import { liveScreen } from "./live.js?v=27";
+import { JOBS } from "./templates.js?v=27";
+import { addRoll, addStock, hasRoll, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=27";
+import { review } from "./review.js?v=27";
+import { shortsPanel } from "./shorts.js?v=27";
+import { likedBox, likedGrade, linkIn } from "./reference.js?v=27";
+import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=27";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -37,11 +37,11 @@ const photoFiles = new Map(); // id of a title's photo -> its file, to prepare i
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move && !g.roll;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=26";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=26";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=26";
-import { startPanels, openPanel, placePanels } from "./panels.js?v=26";
-import { startLook, showFolder } from "./aelook.js?v=26";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=27";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=27";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=27";
+import { startPanels, openPanel, placePanels } from "./panels.js?v=27";
+import { startLook, showFolder } from "./aelook.js?v=27";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */

@@ -1,6 +1,6 @@
 // Loading videos: sound samples, thumbnails, and speech-to-text.
-import { chunksToWords, uid } from "./core.js?v=26";
-import { hinglishWords } from "./hinglish.js?v=26";
+import { chunksToWords, uid } from "./core.js?v=27";
+import { hinglishWords } from "./hinglish.js?v=27";
 
 export const once = (el, ev) => new Promise((r) => el.addEventListener(ev, r, { once: true }));
 
@@ -106,7 +106,7 @@ export let hindiTip = "";
 const noLoops = (words) => words.filter((w, i) => i < 3 || [1, 2, 3].some((k) => words[i - k].word !== w.word));
 /** Speech to words. onStatus(text, 0..1 or null). */
 export function transcribe(m, model, language, onStatus) {
-  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=26" : "./whisper-worker.js?v=26", import.meta.url), { type: "module" });
+  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=27" : "./whisper-worker.js?v=27", import.meta.url), { type: "module" });
   const files = {};
   return new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => {

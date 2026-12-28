@@ -1,19 +1,20 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=26";
-import { drawCaption, isLight, loadFonts } from "../draw.js?v=26";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=26";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=26";
-import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=26";
-import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=26";
-import { ICONS } from "../icons.js?v=26";
-import { hinglishWords } from "../hinglish.js?v=26";
-import { transcribe, hindiTip } from "../media.js?v=26";
-import { place } from "../place.js?v=26";
-import { MOVES, drawMove } from "../moves.js?v=26";
-import { drawTry } from "../tryout.js?v=26";
-import { findBeats } from "./beats.js?v=26";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=26";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=27";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=27";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=27";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=27";
+import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=27";
+import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=27";
+import { ICONS } from "../icons.js?v=27";
+import { hinglishWords } from "../hinglish.js?v=27";
+import { transcribe, hindiTip } from "../media.js?v=27";
+import { place } from "../place.js?v=27";
+import { MOVES, drawMove } from "../moves.js?v=27";
+import { drawTry } from "../tryout.js?v=27";
+import { findBeats } from "./beats.js?v=27";
+import { agentSheet } from "./agent.js?v=27";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=27";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -54,7 +55,7 @@ let busy = false;
 async function job(start, fn) {
   if (busy) return;
   busy = true;
-  document.body.querySelectorAll("#sheet .btn").forEach((b) => { b.disabled = true; });
+  document.body.querySelectorAll("#sheet .btn").forEach((b) => { b.disabled = !b.classList.contains("stop"); });
   say(start);
   await new Promise((r) => setTimeout(r, 30)); // lets the text appear before the work starts
   try { const done = await fn(); if (done) say(done); } catch (err) { console.error(err); say(err.message, true); }
@@ -163,7 +164,7 @@ function renderGrid() {
     .filter(([,, text]) => find.every((w) => text.includes(w)));
   const starred = ([k, id]) => stars.has(`${k}:${id}`);
   const list = [...all.filter(starred), ...all.filter((o) => !starred(o))];
-  const only = !TYPES[type] && !find.length; // Beats and Script have no looks to choose from
+  const only = !TYPES[type] && !find.length; // Claude, Beats and Script have no looks to choose from
   document.body.classList.toggle("whole", only);
   $("grid").replaceChildren(...(only ? [] : list.length ? list.map(([k, id]) => card(k, id)) : [el("p", "", "Nothing found. Try another name, or a type like captions.")]));
   [...$("tabs").children].forEach((b) => b.classList.toggle("on", !find.length && b.dataset.type === type));
@@ -375,6 +376,14 @@ function showLogin(recipe) {
   openSheet(el("h2", "", "Sign in to your library"), el("p", "hint", "Only the owner can add looks. Everyone else can use them."), form, button("Back", showScript));
   mail.focus();
 }
+function showAgent() {
+  type = "agent";
+  $("search").value = "";
+  renderGrid();
+  if (!busy) say("");
+  const ui = { el, field, input, choice, row, button, ask, job, say, old: OLD_PLUGIN, sheet(all) { if (type === "agent") openSheet(...all); return $("sheet"); } };
+  openSheet(...agentSheet(ui));
+}
 function showScript() {
   type = "script";
   $("search").value = "";
@@ -436,17 +445,17 @@ for (const [k, o] of Object.entries(TYPES)) {
   b.onclick = () => { type = k; $("search").value = ""; if (!chosen) $("sheet").hidden = true; renderGrid(); };
   $("tabs").append(b);
 }
-for (const [k, name, open] of [["beats", "Beats", showBeats], ["script", "Script", showScript]]) {
+for (const [k, name, open] of [["agent", "Claude", showAgent], ["beats", "Beats", showBeats], ["script", "Script", showScript]]) {
   const b = el("button", "", name);
   b.dataset.type = k;
   b.onclick = open;
-  $("tabs").append(b);
+  if (k === "agent") $("tabs").prepend(b); else $("tabs").append(b);
 }
 $("search").oninput = renderGrid;
 renderGrid();
 if (parent !== window) {
   parent.postMessage({ ask: "ready" }, "*");
-  ask("info").then((c) => { if (!(c.plugin >= 2) && $("status").hidden) say(OLD_PLUGIN.replace("This needs the new plugin.", "A new version of the plugin is ready.")); }, () => {});
+  ask("info").then((c) => { if (!(c.plugin >= 3) && $("status").hidden) say(OLD_PLUGIN.replace("This needs the new plugin.", "A new version of the plugin is ready.")); }, () => {});
 }
 loadFonts().then(renderGrid);
 loadLibrary().then(async () => { await loadFonts("Aa", [...shared.values()].flatMap(recipeFonts)); renderGrid(); }, (err) => console.warn(err.message));

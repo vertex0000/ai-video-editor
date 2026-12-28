@@ -75,6 +75,48 @@
     ask("aiVideoEditor.sound()", function (info) { if (info.file && info.size < 6e8) load(info, render); else render(); });
   }
 
+  // ---------- the Windows app, which asks Claude. Only these requests can be made, and only to this computer ----------
+  var place = null; // where the app is: { port, key }
+  function app(what, body, answer, again) {
+    function go() {
+      var x = new XMLHttpRequest();
+      x.open("POST", "http://127.0.0.1:" + place.port + "/api/panel/" + what + "?key=" + place.key);
+      x.setRequestHeader("Content-Type", "text/plain");
+      x.timeout = 30000;
+      x.onload = function () {
+        var got = null;
+        try { got = JSON.parse(x.responseText); } catch (err) { got = null; }
+        if (x.status === 200 && got) return answer("OK|" + x.responseText);
+        if (x.status === 403 && !again) { place = null; return app(what, body, answer, true); } // the app was started again
+        if (x.status === 404 || x.status === 403) return answer("ERROR|The Windows app is too old. Install the new one, then try again.");
+        answer("ERROR|" + ((got && got.error) || "The Windows app gave no answer."));
+      };
+      x.onerror = x.ontimeout = function () { if (!again) { place = null; app(what, body, answer, true); } else answer("ERROR|APP_CLOSED"); };
+      x.send(literal(body || {}));
+    }
+    if (place) return go();
+    run("aiVideoEditor.windowsApp()", function (t) {
+      t = String(t);
+      if (t.indexOf("OK|") === 0) try { place = JSON.parse(t.slice(3)); } catch (err) { place = null; }
+      if (place) go(); else answer("ERROR|APP_CLOSED");
+    });
+  }
+  /** Puts the sounds of an edit into the user's documents. files: { name: WAV file in base64 } */
+  function keepSounds(files, answer) {
+    run("aiVideoEditor.soundFolder()", function (t) {
+      t = String(t);
+      if (t.indexOf("OK|") !== 0) return answer(t);
+      var folder = JSON.parse(t.slice(3)).replace(/\\/g, "/"), out = {}, name, path;
+      for (name in files) {
+        if (!/^[a-z]{2,20}$/.test(name)) continue;
+        path = folder + "/" + name + ".wav";
+        if (window.cep.fs.stat(path).err && window.cep.fs.writeFile(path, files[name], window.cep.encoding.Base64).err) return answer("ERROR|The sounds could not be saved.");
+        out[name] = path;
+      }
+      answer("OK|" + JSON.stringify(out));
+    });
+  }
+
   window.addEventListener("message", function (e) {
     if (!frame || e.source !== frame.contentWindow || (live && e.origin !== "https://vertex0000.github.io")) return;
     var m = e.data;
@@ -87,6 +129,13 @@
     if (m.ask === "ready") { ready = true; note.remove(); frame.className = "on"; }
     else if (m.ask === "info") run("aiVideoEditor.info()", answer);
     else if (m.ask === "listen") listen(m.id);
+    else if (m.ask === "look") run("aiVideoEditor.look()", answer);
+    else if (m.ask === "app" && /^(hello|make|study|forget|job|stop)$/.test(m.what)) app(m.what, m.body, answer);
+    else if (m.ask === "sounds") keepSounds(m.files || {}, answer);
+    else if (m.ask === "pick") {
+      var got = window.cep.fs.showOpenDialogEx(false, false, "Choose a reel", "", ["mp4", "mov", "m4v", "webm", "mkv"], "Videos");
+      answer("OK|" + JSON.stringify((got.data && got.data[0]) || null));
+    }
     else if (m.ask === "build") {
       run("aiVideoEditor.place()", function (path) { // a plan is too long for one call, so it goes through a temporary file
         path = String(path);
