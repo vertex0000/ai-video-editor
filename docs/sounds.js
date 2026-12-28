@@ -81,9 +81,10 @@ export function loadSound(name) {
 export const loadSounds = () => Promise.all(Object.keys(SOUNDS).map(loadSound));
 
 /** Add a sound file of the person. It stays until the page is closed, like their videos. */
-export async function addSoundFile(file) {
+export const soundFiles = new Map(); // name -> its file, to keep it with a chat
+export async function addSoundFile(file, name = `file-${uid()}`) {
   const buf = await audio().decodeAudioData(await file.arrayBuffer());
-  const name = `file-${uid()}`;
+  soundFiles.set(name, file);
   SOUNDS[name] = { label: file.name.replace(/\.[^.]+$/, "").slice(0, 60), len: buf.duration };
   ready.set(name, buf);
   return name;

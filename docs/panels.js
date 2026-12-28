@@ -32,7 +32,7 @@ function findPanels() {
     PANELS[id] = { name: rail?.dataset.name || s.querySelector("h2")?.textContent || id, node: s, tool: true, side: "right" };
   }
   Object.assign(PANELS.library, { tool: false, side: "left" });
-  PANELS.auto.name = "Claude edit"; // the chat is called Claude too
+  PANELS.auto.name = "Claude settings"; // the chat is called Claude too
   PANELS.chat = { name: "Claude", node: $("chat"), side: "left" };
   PANELS.stage = { name: "Composition", node: $("stage"), side: "top" };
   PANELS.props = { name: "Effect Controls", node: $("props"), side: "right" };
@@ -53,7 +53,7 @@ const stack = (tabs, open, size) => ({ ...group(tabs.filter((id) => PANELS[id]),
 const project = () => split("col", [group(["library"], fr(1)), group(["chat"], fr(1))], left());
 const main = (...kids) => split("col", [split("row", kids, fr(1)), group(["timeline"], px(TIMELINE))], fr(1));
 const BUILT_IN = {
-  Default: () => split("row", [main(project(), group(["stage"], fr(1))), stack([...(LOCAL ? ["auto"] : []), "props", "presets", "captions", "word", "pauses"], [LOCAL ? "auto" : "presets", "props"], right())]),
+  Default: () => LOCAL ? split("row", [split("col", [split("row", [group(["library"], left()), group(["stage"], fr(1))], fr(1)), group(["timeline"], px(TIMELINE))], fr(1)), stack(["chat", "auto", "props", "presets", "captions", "word", "pauses"], ["chat", "props"], px(narrow() ? 280 : 360))]) : split("row", [main(project(), group(["stage"], fr(1))), stack(["props", "presets", "captions", "word", "pauses"], ["props", "presets"], right())]),
   Standard: () => main(project(), group(["stage"], fr(1)), split("col", [group(["presets", "captions", "word", "pauses"], fr(1)), group(["props"], fr(1))], right())),
   Animation: () => main(group(["presets", "library"], right()), group(["stage"], fr(1)), group(["props"], right())),
   Minimal: () => main(group(["stage"], fr(1))),
@@ -102,15 +102,7 @@ function load() {
     for (const [n, l] of Object.entries(from || {})) if (to === saved || Object.hasOwn(BUILT_IN, n) || Object.hasOwn(saved, n)) to[n] = clean(l);
   }
   was = data.was || {};
-  if (LOCAL && !data.claudeFirst && now.Default) { // arranged before Claude's panel came first
-    const all = [now.Default, ...now.Default.floats].flatMap((r) => leaves(r.tree)), g = all.find((n) => n.stack);
-    if (g) {
-      for (const o of all) o.tabs = o.tabs.filter((id) => id !== "auto");
-      g.tabs.unshift("auto");
-      g.open = ["auto", "props"];
-      now.Default = clean(now.Default); // drops groups that are empty now
-    }
-  }
+  if (LOCAL && !data.claudeFirst) delete now.Default; // arranged before the chat had its place there
   if (names().includes(data.name)) name = data.name;
   layout = now[name] || original(name);
 }

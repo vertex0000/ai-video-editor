@@ -28,6 +28,7 @@
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.500" y="8.500" width="11.500" height="11.500" rx="2"/><path d="M15.500 8.500V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.500a2 2 0 0 0 2 2h2.500"/></symbol>
   <symbol id="i-paste" viewBox="0 0 24 24"><path d="M8.500 5.500H6.500a1.500 1.500 0 0 0-1.500 1.500v12a1.500 1.500 0 0 0 1.500 1.500h11a1.500 1.500 0 0 0 1.500-1.500V7a1.500 1.500 0 0 0-1.500-1.500h-2M8.500 3.500h7v4h-7zM12 11v6M9 14l3 3 3-3"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-3"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5.500 5.500 0 0 0 0 11h3"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path class="solid" d="M7 4.500v15l12.500-7.500z"/></symbol>
@@ -101,24 +102,17 @@
   <section data-panel="auto">
     <h2>Claude</h2>
     <div id="autoLocal" hidden>
-      <label class="f" for="order">What should Claude make?</label>
-      <textarea id="order" rows="4" placeholder="For example: cut the pauses, captions in Hinglish, a zoom on the important words, and a money icon when I say the price"></textarea>
-      <button class="btn primary block" id="autoBtn">Let Claude edit it</button>
-      <button class="btn block" id="againBtn" data-task hidden>Start the edit again from zero</button>
-      <p class="hint" id="orderHint"></p>
       <label class="f inline">Somebody speaks in the video <input type="checkbox" id="autoSpeech" checked></label>
       <p class="hint">Switch it off for a video with only music: Claude starts at once and works from the pictures and the beat.</p>
-      <details class="more">
-        <summary>More options</summary>
         <label class="f inline">Work as a team of agents <input type="checkbox" id="autoTeam" checked></label>
-        <p class="hint">A director plans every shot, then separate agents do the cuts, captions, motion, pictures and sounds, and one checks it all. It uses more of your Claude plan. Switch it off for one Claude doing everything.</p>
+        <p class="hint">A director plans every shot, then separate agents do the cuts, captions, motion, pictures and sounds, and one checks it all. It uses more of your Claude plan. Switch it off for one Claude doing everything. Later changes in the chat are always made by one.</p>
         <label class="f inline">Start as soon as I add a video, without asking me <input type="checkbox" id="autoStart"></label>
         <label class="btn block">Extra photos, if you want some
           <input type="file" id="photoFile" accept="image/*" multiple class="sr">
         </label>
         <div class="photos" id="photos"></div>
         <p class="hint">You don't need photos: Claude edits the video itself. If you add some, it can put them under 3D titles. People are cut out by themselves; for things and animals use a PNG with a see-through background.</p>
-      </details>
+      <button class="btn block" id="againBtn" data-task hidden>Make the whole edit again from zero</button>
       <p class="hint">Still pictures from the video and the words said in it go to Claude, through your own Claude account, and count towards your plan. The video file stays on this computer. The language and quality of the speech AI are set in Captions.</p>
     </div>
     <div id="autoWeb">
@@ -261,6 +255,12 @@
   <section id="props"></section>
   <section class="chat" id="chat" aria-label="Chat">
     <h2 class="tab">Claude</h2>
+    <div class="chatbar" id="chatBar" hidden>
+      <button class="btn" id="chatsBtn">Chats</button>
+      <button class="btn" id="newChat">New chat</button>
+      <button class="link" id="chatSettings">Settings</button>
+    </div>
+    <div class="chats" id="chats" hidden><div></div></div>
     <div class="talk" id="talk" role="log"></div>
     <div class="status" id="status" role="status" hidden><p></p><progress max="1"></progress><button class="btn" id="stopBtn" hidden>Stop</button></div>
     <div class="quick" id="quick" hidden>
@@ -268,11 +268,13 @@
       <button class="btn" id="quickCut" data-task>Cut the pauses</button>
       <button class="btn" id="quickWord" data-task>Big words behind you</button>
     </div>
+    <button class="btn block" id="autoBtn" data-task hidden>Edit it the way you think is best</button>
     <form class="composer" id="composer">
       <label class="drop" id="empty" for="file"><svg><use href="#i-plus"/></svg><span><b>Add a video</b><small>Tap to choose one, or drop it anywhere on this page</small></span></label>
       <div class="ask" id="ask" hidden>
         <label class="sr" for="wish">Message to Claude</label>
         <textarea id="wish" rows="1" placeholder="Tell Claude what you want"></textarea>
+        <button type="button" class="round" id="micBtn" title="Speak" aria-label="Speak"><svg><use href="#i-mic"/></svg></button>
         <button class="round dark" id="sendBtn" aria-label="Send"><svg><use href="#i-send"/></svg></button>
       </div>
     </form>
