@@ -1,6 +1,6 @@
 // B-roll: another video that covers the picture while the speech goes on. The clips are muted and follow the playhead.
-import { cropRect } from "./core.js?v=26";
-import { once, seek } from "./media.js?v=26";
+import { cropRect } from "./core.js?v=27";
+import { once, seek } from "./media.js?v=27";
 
 const pool = new Map(); // id -> { video, duration, file }
 export const hasRoll = (id) => pool.has(id);

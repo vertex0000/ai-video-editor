@@ -20,7 +20,9 @@ asked.mkdir(exist_ok=True)
 
 wish = prompt.rsplit("The user says:", 1)[-1][:300] if "The user says:" in prompt else ""
 plan = {"about": "A short test", "look": {"style": "clean"}, "cuts": [{"start": 0.5, "end": 1, "why": "pause"}], "sounds": [{"at": 2, "sound": "boom"}]}
-if "There is no picture this time" in prompt:
+if "You are the motion designer" in prompt:
+    answer = {"reply": "Ek chhota title banaya.", "idea": "A test", "look": {"style": "pop"}, "scenes": [{"tpl": "title", "text": "Namaste", "start": 0, "end": 2}, {"tpl": "cta", "text": "Follow karo", "button": "Follow", "start": 2, "end": 5}]}
+elif "There is no picture this time" in prompt:
     answer = {"kind": "text", "name": "Blue jump", "by": "letters", "ease": "back", "dur": 0.5, "each": 0.05, "from": {"y": 1, "opacity": 0}}
 elif "You cut Shorts out of a long video" in prompt:
     answer = {"about": "Two good moments", "look": {"style": "bold"}, "shorts": [{"title": "The first half", "why": "It opens strong", "words": [0, 19]}, {"title": "The second half", "why": "It ends well", "words": [20, 39]}]}

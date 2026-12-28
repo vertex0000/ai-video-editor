@@ -6,6 +6,7 @@ import atexit
 import json
 import mimetypes
 import re
+import secrets
 import shutil
 import sys
 import tempfile
@@ -17,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import brain, gemini, outside, reference, stock
+from . import ae, brain, gemini, outside, reference, stock
 from .chats import Chats
 from .live import Live, Stopped
 from .plan import WEB, check
@@ -67,6 +68,7 @@ class Studio:
         self.photos: dict[str, tuple[str, bytes]] = {}  # id -> name and a small copy, for Claude to look at
         self.known: dict[str, tuple[list[dict] | None, dict]] = {}  # id -> the words, if the page has them, and its looks
         self.outside = outside.Outside(self)
+        self.panel, self.panel_key = ae.Panel(self), secrets.token_hex(24)
         self.liked: dict[str, dict] = {}  # id -> what reference.study() found in a video that the user likes
         self.found: dict[str, dict] = {}  # stock clips by what was searched for
         self.server = None
@@ -131,6 +133,11 @@ class Studio:
             return edit
 
         return self._job(work, live)
+
+    @staticmethod
+    def hearing() -> str:
+        """Which speech AI. The large one for Hindi is 1.6 GB: used by itself only once it is here, so that a first edit doesn't wait for it."""
+        return "auto" if is_here(HINDI_MODEL) else "small"
 
     @staticmethod
     def look(path: Path, name: str, model: str, language: str | None, words: list[dict] | None, say) -> dict:
@@ -226,8 +233,10 @@ class _Handler(BaseHTTPRequestHandler):
     def _json(self, data: dict, code: int = 200):
         self._bytes(json.dumps(data, ensure_ascii=False).encode(), "application/json", code)
 
-    def _bytes(self, body: bytes, kind: str, code: int = 200):
+    def _bytes(self, body: bytes, kind: str, code: int = 200, more: dict | None = None):
         self.send_response(code)
+        for name, value in (more or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -294,8 +303,23 @@ class _Handler(BaseHTTPRequestHandler):
             path.unlink()
         return not left
 
+    def _panel(self, what: str, key: str):
+        """The After Effects panel. It is not a page of ours, so it shows the key that the app wrote into the user's folder."""
+        left = int(self.headers.get("Content-Length", 0))
+        if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}" or not secrets.compare_digest(key.encode(), self.studio.panel_key.encode()) or left > 200_000:
+            self.close_connection = True
+            return self._json({"error": "Not allowed"}, 403)
+        try:
+            out, code = self.studio.panel.answer(what, json.loads(self.rfile.read(left) or b"{}")), 200
+        except (RuntimeError, ValueError, KeyError, TypeError, OSError) as err:
+            print(f"Panel, {what}: {type(err).__name__}: {err}", file=sys.stderr)
+            out, code = {"error": str(err)}, 400
+        self._bytes(json.dumps(out, ensure_ascii=False).encode(), "application/json", code, {"Access-Control-Allow-Origin": "*"})
+
     def do_POST(self):
         url = urlsplit(self.path)
+        if url.path.startswith("/api/panel/"):
+            return self._panel(url.path.removeprefix("/api/panel/"), parse_qs(url.query).get("key", [""])[0])
         # a page from elsewhere can't send this header without asking first, and we never say yes
         if not self._own() or self.headers.get("X-Editor") != "1":
             self.close_connection = True
@@ -374,8 +398,8 @@ class _Handler(BaseHTTPRequestHandler):
             words = []
         # the page offers the small models for browsers; this computer can do better
         model = {"tiny": "base", "base": "small", "small": "medium", "large": HINDI_MODEL}.get(q.get("model", ""))
-        if not model:  # the large one for Hindi is 1.6 GB: used by itself only once it is here, so that a first edit doesn't wait for it
-            model = "auto" if is_here(HINDI_MODEL) else "small"
+        if not model:
+            model = self.studio.hearing()
         if url.path == "/api/outside/video":
             self.studio.outside.look(Job(lambda say: self.studio.look(path, name, model, q.get("language"), words, say)))
             return self._json({})

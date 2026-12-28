@@ -32,11 +32,15 @@ def _already_open() -> bool:
 def _open_window() -> None:
     import webview
 
+    from .ae import write_key
     from .studio import Studio
 
+    studio = Studio(PORT)
+    address = studio.start()
+    write_key(studio.server.server_port, studio.panel_key)
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.create_window(
-        NAME, Studio(PORT).start(), width=1440, height=900, min_size=(900, 600), maximized=True,
+        NAME, address, width=1440, height=900, min_size=(900, 600), maximized=True,
         background_color="#141414", text_select=True,
     )
     webview.start(

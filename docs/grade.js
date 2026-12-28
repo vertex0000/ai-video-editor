@@ -2,8 +2,8 @@
 // everywhere or only in a part of it (a range of colours, windows, the person). It is only numbers, so it can be saved and pasted like the other looks.
 // What a node does to a colour is worked out here once for a cube of colours; the graphics card then looks every pixel up in that cube.
 
-import { MODES, KEYS, SOURCE, WINDOWS, base, inputs, order, wire } from "./nodes.js?v=26";
-import { EFFECTS, argsOf, argOf, codeOf } from "./gradefx.js?v=26";
+import { MODES, KEYS, SOURCE, WINDOWS, base, inputs, order, wire } from "./nodes.js?v=27";
+import { EFFECTS, argsOf, argOf, codeOf } from "./gradefx.js?v=27";
 
 // ---------- ready looks ----------
 const n = (...nodes) => nodes;

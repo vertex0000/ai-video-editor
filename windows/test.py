@@ -11,6 +11,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -194,6 +196,39 @@ def use(page: Page, data: Path) -> None:
     say(page, "captions bold karo")
 
 
+def after_effects() -> None:
+    """What the panel in After Effects asks the app for. After Effects itself is not here."""
+    step("The After Effects panel")
+    where = json.loads((DATA / "panel.json").read_text(encoding="utf-8"))
+
+    def ask(what: str, body: dict, key: str = where["key"]) -> dict:
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{where['port']}/api/panel/{what}?key={key}", json.dumps(body).encode(), {"Content-Type": "text/plain"}), timeout=60) as got:
+            return json.load(got)
+
+    def finish(job: dict) -> dict:
+        for _ in range(300):
+            now = ask("job", job)
+            assert not now["error"], now["error"]
+            if now["result"]:
+                return now["result"]
+            time.sleep(1)
+        raise SystemExit("The panel got no answer")
+
+    try:
+        ask("hello", {}, "wrong")
+        raise SystemExit("The app answered without the key")
+    except urllib.error.HTTPError as err:
+        assert err.code == 403
+    assert ask("hello", {})["claude"]
+    reel = finish(ask("study", {"file": str(OUT / "music.mp4")}))
+    clip = OUT / "talk.mp4"
+    made = finish(ask("make", {"wish": "ek title", "W": 1080, "H": 1920, "video": {"file": str(clip), "from": 0, "to": 12}, "pictures": [], "reference": reel["id"]}))
+    print(made["plan"]["reply"], len(made["words"]), "words,", len(made["plan"]["cuts"]), "pauses")
+    assert len(made["words"]) > 20 and made["plan"]["scenes"][0]["text"] == "Namaste"
+    asked = max((FAKE / "prompts").glob("*.txt")).read_text(encoding="utf-8")
+    assert "THE REFERENCE" in asked and "liked-1.jpg" in asked, "Claude was not shown the reel"
+
+
 def answers_mine(page: Page) -> int:
     return page.locator("#talk .bubble.mine").count()
 
@@ -342,6 +377,7 @@ def first() -> None:
             page.locator("#wish").wait_for()
             page.wait_for_function("!document.querySelector('#connectBtn').offsetParent", timeout=60_000)
             use(page, DATA)
+            after_effects()
             export(page)
             save(page)
 
