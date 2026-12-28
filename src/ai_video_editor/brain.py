@@ -17,9 +17,37 @@ from .live import Agent, Live, Stopped
 from .plan import PlanError, check, guide
 
 
+def _whole_exe(path: Path) -> bool:
+    """Is this a complete Windows program? npm leaves a small text file named claude.exe when its download didn't run,
+    and a broken download leaves half a program. Starting one of those makes Windows show an error box."""
+    try:
+        with path.open("rb") as f:
+            head = f.read(4096)
+        at = int.from_bytes(head[60:64], "little")
+        if head[:2] != b"MZ" or head[at:at + 4] != b"PE\0\0":
+            return False
+        count, extra = (int.from_bytes(head[at + k:at + k + 2], "little") for k in (6, 20))
+        sections = [head[i + 16:i + 24] for i in range(at + 24 + extra, at + 24 + extra + 40 * count, 40)]
+        return path.stat().st_size >= max(int.from_bytes(s[:4], "little") + int.from_bytes(s[4:], "little") for s in sections)
+    except (OSError, ValueError):
+        return False
+
+
+def _starts(path: str) -> bool:
+    """False for a Claude Code that is there but can't run."""
+    if os.name != "nt":
+        return True
+    file = Path(path)
+    if file.suffix.lower() == ".exe":
+        return _whole_exe(file)
+    inside = file.parent / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"  # what npm's claude.cmd starts
+    return not inside.is_file() or _whole_exe(inside)
+
+
 def find_claude() -> str | None:
     home = Path.home() / ".local" / "bin" / ("claude.exe" if os.name == "nt" else "claude")
-    return shutil.which("claude") or (str(home) if home.is_file() else None)
+    places = [shutil.which("claude"), str(home) if home.is_file() else None]
+    return next((p for p in places if p and _starts(p)), None)
 
 
 def _run(cmd: list[str], **more) -> subprocess.CompletedProcess:
@@ -40,10 +68,13 @@ def connect(on_status=lambda text: None) -> bool:
     if not find_claude():
         if os.name != "nt":
             raise RuntimeError("Claude Code isn't installed on this computer. See the README, step 1.")
-        on_status("Installing Claude Code. This takes a few minutes")
+        on_status("Downloading Claude Code, only this once: about 330 MB. Keep this window open")
         # a PowerShell 7 that started us would leave its own module path, which Windows' PowerShell can't use
         env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
-        done = _run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex"], timeout=1200, env=env)
+        try:
+            done = _run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex"], timeout=3 * 3600, env=env)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Claude Code could not be downloaded in 3 hours. Try again with a faster connection.") from None
         if not find_claude():
             raise RuntimeError(f"Claude Code could not be installed: {(done.stderr or done.stdout).strip()[-400:] or 'no reason given'}")
     if not signed_in():

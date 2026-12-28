@@ -355,8 +355,14 @@ def close(app: subprocess.Popen) -> None:
 
 def first() -> None:
     step("The real installer of Claude Code, as on a computer that doesn't have it")
-    real = "from ai_video_editor import brain; brain.signed_in = lambda: True; assert not brain.find_claude(); brain.connect(print); print(brain.find_claude())"
-    subprocess.run([APP / "python.exe", "-c", real], cwd=APP, check=True)
+    # and with what npm leaves behind when its download didn't run: a text file named claude.exe
+    npm = OUT / "npm"
+    stub = npm / "node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+    stub.parent.mkdir(parents=True, exist_ok=True)
+    stub.write_text('echo "Error: claude native binary not installed." >&2\n')
+    (npm / "claude.cmd").write_text('@"%~dp0node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe" %*\n')
+    real = "import shutil; from ai_video_editor import brain; assert shutil.which('claude'); assert not brain.signed_in(); brain.signed_in = lambda: True; assert not brain.find_claude(); brain.connect(print); print(brain.find_claude()); assert '.local' in brain.find_claude()"
+    subprocess.run([APP / "python.exe", "-c", real], cwd=APP, check=True, env={**os.environ, "PATH": f"{npm}{os.pathsep}{os.environ['PATH']}"})
     subprocess.run([Path.home() / ".local/bin/claude.exe", "--version"], check=True)
 
     step("Our MCP server, for other AI programs")
