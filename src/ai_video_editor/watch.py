@@ -9,6 +9,7 @@ import av
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from . import polish
 from .beats import find_beats
 from .transcribe import load_transcript, transcribe
 
@@ -150,7 +151,7 @@ def _brief(name: str, words: list[dict], sound: np.ndarray, shots: list[float], 
 
 
 def watch(path: str, model_size: str = "auto", language: str | None = None, transcript_json: str | None = None, words: list[dict] | None = None, on_status=lambda text, value=None: None) -> dict:
-    """words: what is said, if that is known already; an empty list to leave the speech out. Returns { words, length, brief (text for Claude), sheets (JPEG bytes), upright }."""
+    """words: what is said, if that is known already; an empty list to leave the speech out. Returns { words, length, brief (text for Claude), sheets (JPEG bytes), upright, shots (where a new one starts), levels (see polish.py) }."""
     on_status("Looking at the picture")
     pictures, shots, length = _pictures(path)
     if not pictures:
@@ -165,4 +166,4 @@ def watch(path: str, model_size: str = "auto", language: str | None = None, tran
         heard = transcribe(path, model_size=model_size, language=language, save_json=False, on_status=on_status)
     words = [{"word": w["word"], "start": w["start"], "end": min(w["end"], length)} for w in heard["words"] if w["start"] < length]
     brief = _brief(Path(path).name, words, sound, shots, length, pictures[0][1].size, heard.get("language", "unknown"))
-    return {"words": words, "length": length, "brief": brief, "sheets": _sheets(pictures), "upright": pictures[0][1].height > pictures[0][1].width}
+    return {"words": words, "length": length, "brief": brief, "sheets": _sheets(pictures), "upright": pictures[0][1].height > pictures[0][1].width, "shots": shots, "levels": polish.levels(sound, words)}
