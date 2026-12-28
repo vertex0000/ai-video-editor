@@ -1,14 +1,14 @@
 // Looks that a person adds by pasting code: caption styles, motion scenes and transitions.
 // The code is a list of settings (JSON). It is read and checked here and never run as a program.
-import { STYLES } from "./core.js?v=22";
-import { FONTS } from "./draw.js?v=22";
-import { ICONS } from "./icons.js?v=22";
-import { TRANSITIONS } from "./transitions.js?v=22";
-import { TEMPLATES, BACKS } from "./scenes.js?v=22";
-import { MOVES } from "./moves.js?v=22";
-import { GRADES, LOGS, SLICES, SLIDERS, FINISH, ZONES } from "./grade.js?v=22";
-import { KEYS, MODES, MOST, TYPES, WINDOWS } from "./nodes.js?v=22";
-import { EFFECTS, FX_MOST } from "./gradefx.js?v=22";
+import { STYLES } from "./core.js?v=23";
+import { FONTS } from "./draw.js?v=23";
+import { ICONS } from "./icons.js?v=23";
+import { TRANSITIONS } from "./transitions.js?v=23";
+import { TEMPLATES, BACKS } from "./scenes.js?v=23";
+import { MOVES } from "./moves.js?v=23";
+import { GRADES, LOGS, SLICES, SLIDERS, FINISH, ZONES } from "./grade.js?v=23";
+import { KEYS, MODES, MOST, TYPES, WINDOWS } from "./nodes.js?v=23";
+import { EFFECTS, FX_MOST } from "./gradefx.js?v=23";
 
 // ---------- what may be in a recipe ----------
 // Each rule takes (value, path, problems) and gives back a safe value. A wrong value is reported and left out.

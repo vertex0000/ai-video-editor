@@ -1,6 +1,6 @@
 // Gets a person's photo ready for a scene. A picture with a see-through background is used as it is; in others the
 // person is cut out. Where there is neither, the whole picture is used, fading into the backdrop at its top.
-import { loadPerson, cutOutPerson } from "./draw.js?v=22";
+import { loadPerson, cutOutPerson } from "./draw.js?v=23";
 
 const canvasOf = (w, h) => Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
 
