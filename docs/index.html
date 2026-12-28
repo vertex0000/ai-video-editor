@@ -328,10 +328,9 @@
       <label>How many <select id="shortsCount"><option>3</option><option selected>5</option><option>8</option><option>10</option></select></label>
       <label>Up to <select id="shortsMost"><option value="30">30 s</option><option value="60" selected>60 s</option><option value="90">90 s</option></select></label>
       <button class="btn primary" id="shortsMake">Make Shorts</button>
+      <button type="button" class="btn" id="shortsCancel">Cancel</button>
       <p class="hint">Claude picks the best moments and edits them all in one request. It needs a video where somebody speaks. Write below first if you want something special.</p>
     </form>
-    <div class="jobs" id="jobs" aria-label="Templates" hidden><button type="button" class="btn" id="shortsBtn" title="Several Shorts from one long video">Many Shorts</button></div>
-    <button class="btn block" id="autoBtn" data-task hidden>Edit it the way you think is best</button>
     <form class="composer" id="composer">
       <label class="drop" id="empty" for="file"><svg><use href="#i-plus"/></svg><span><b>Add a video</b><small>Tap to choose one, or drop it anywhere on this page</small></span></label>
       <div class="ask" id="ask" hidden>

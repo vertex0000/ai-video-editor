@@ -47,6 +47,16 @@ export function layerHead({ n, name, icon: sign, kind, hot, inner, eye, sound, l
   row.append(el("span", "a-in", timecode(from)), el("span", "a-len", timecode(to - from)));
   return row;
 }
+/** The line over the numbers of a layer. key: what folds it. */
+export function groupHead(name, id, key, open) {
+  const row = el("div", "number group"), b = el("button", "fold"), reset = el("button", "reset", "Reset");
+  Object.assign(b.dataset, { do: "fold", key });
+  b.setAttribute("aria-expanded", open);
+  b.setAttribute("aria-label", name);
+  Object.assign(reset.dataset, { do: "reset", id });
+  row.append(b, el("span", "what", name), reset);
+  return row;
+}
 /** list: the numbers, as [{ id, k, by, min, max, unit, text }]. by: how many of what is shown make 1. */
 export function propHead(name, list) {
   const row = el("div", "number"), box = el("span", "vals");

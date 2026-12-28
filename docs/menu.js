@@ -6,7 +6,7 @@ const el = (tag, cls = "", text = "") => Object.assign(document.createElement(ta
 
 // ---------- what is kept in this browser ----------
 const KEY = "ai-video-editor-prefs";
-export const prefs = { snapping: true, brightness: "dark", agentsOff: [] };
+export const prefs = { snapping: true, brightness: "dark", thumbnails: false, agentsOff: [] };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY))); } catch { /* nothing kept, or not readable */ }
 function setPref(k, v) {
   prefs[k] = v;
@@ -15,6 +15,7 @@ function setPref(k, v) {
 }
 function usePrefs() {
   document.documentElement.dataset.brightness = prefs.brightness;
+  document.documentElement.classList.toggle("thumbs", prefs.thumbnails);
   $("snapping").checked = prefs.snapping;
 }
 
@@ -80,7 +81,7 @@ function preferences(can) {
   look.onchange = () => setPref("brightness", look.value);
   const pages = [
     ["General", line("Snapping: layers stick to the playhead, cuts and each other", tick(prefs.snapping, (v) => setPref("snapping", v)))],
-    ["Appearance", line("Brightness", look)],
+    ["Appearance", line("Brightness", look), line("Pictures and sound wave in the Video row", tick(prefs.thumbnails, (v) => { setPref("thumbnails", v); can.redraw(); }))],
     ["Video", line("Shape", mirror("aspect")), line("Zoom on every other caption", mirror("zoomAmount"))],
     ["Captions", line("Font", mirror("font")), line("Text colour", mirror("textColor")), line("Key word colour", mirror("highlight")), line("Size", mirror("capSize")), line("Glow", mirror("glow")), line("All capitals", mirror("caps")), line("Words per caption", mirror("maxWords"))],
     ["Cuts and Transitions", line("Cut pauses longer than (0.2 to 1.5 s)", mirror("minSilence")), line("Breathing room around speech", mirror("padding")), line("Length of transitions", mirror("trLen")), line("Flash and circle colour", mirror("trColor")), line("Sound with every transition", mirror("trSound"))],
@@ -157,6 +158,7 @@ export function startMenus(can) {
       ];
     },
     Composition: () => [
+      ...can.jobItems(),
       { label: "Shape of the video" },
       ...[...$("aspect").options].map((o) => ({ label: o.textContent, on: can.shape() === o.value, off: video(), run: () => can.shape(o.value) })),
       null,

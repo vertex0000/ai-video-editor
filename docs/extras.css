@@ -1,9 +1,7 @@
 /* templates, Shorts and the preview of a big edit */
-#chat .jobs, #chat .shorts-form { flex: none; }
+#chat .shorts-form { flex: none; }
 .shorts #shortsAll { position: sticky; bottom: 0; }
-.jobs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.jobs[hidden], .shorts[hidden], .shorts-form[hidden] { display: none; }
-.jobs .btn { min-height: 28px; padding: 0 10px; font-size: 13px; }
+.shorts[hidden], .shorts-form[hidden] { display: none; }
 .shorts { display: grid; gap: 4px; margin: 8px 0; flex: 0 1 210px; min-height: 116px; max-height: 210px; overflow-y: auto; }
 .shorts > button:not(.btn) { padding: 7px 10px; border-radius: 4px; background: var(--field); border: 1px solid transparent; text-align: left; font-size: 13px; }
 .shorts > button:not(.btn):hover:not(:disabled) { background: var(--hover); }

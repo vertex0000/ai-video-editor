@@ -168,7 +168,7 @@ input[type=checkbox]:disabled { opacity: .4; }
 .chatbar .btn { padding: 4px 10px; }
 .chats { flex: 1; overflow-y: auto; padding: 8px 0; }
 .chats ~ .talk { min-height: 0; }
-.chats:not([hidden]) ~ :is(.talk, .quick, #autoBtn) { display: none; }
+.chats:not([hidden]) ~ :is(.talk, .quick) { display: none; }
 .chats > div > div { display: flex; align-items: center; gap: 6px; border-radius: 4px; }
 .chats > div > div:hover, .chats .on { background: var(--raised); }
 .chats button { flex: 1; text-align: left; padding: 8px 10px; overflow: hidden; text-overflow: ellipsis; }
@@ -177,7 +177,6 @@ input[type=checkbox]:disabled { opacity: .4; }
 .chats .del.sure { color: var(--bad); }
 .agents small { margin: 0 auto 0 8px; color: var(--muted); }
 .agents b { color: var(--ink); font-weight: 600; }
-#autoBtn { margin-bottom: 8px; }
 #micBtn.on { background: #c0392b; color: #fff; }
 #againBtn { margin-top: 8px; }
 .status p { margin: 0 0 6px; }
@@ -530,5 +529,5 @@ html:not(.ws) .cp-bar .f { width: 100%; }
 #props > :not(.effect):has(+ .effect) { margin-bottom: 14px; }
 @media (max-width: 760px) { .effect-head { min-height: 42px; } .effect-fx, .effect-x { width: 38px; height: 40px; } .effect-reset { padding: 10px 8px; } }
 #projectBtn { width: calc(100% - 16px); margin: 12px 8px; }
-#skillsBox[open] ~ :is(#likedBox, #jobs, #autoBtn) { display: none; }
+#skillsBox[open] ~ #likedBox { display: none; }
 #skillName { padding: 9px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: inherit; font: inherit; }
