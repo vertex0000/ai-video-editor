@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20">
-<link rel="stylesheet" href="panels.css?v=20">
+<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="panels.css?v=22">
 </head>
 <body data-tab="library">
 
@@ -113,7 +113,8 @@
     </div>
     <div id="autoWeb">
       <p class="hint" id="autoWhy">Claude listens to a video, looks at it, and makes the whole edit. That works in the desktop version, because this web page can't reach your Claude.</p>
-      <a class="btn block" href="https://github.com/vertex0000/ai-video-editor#1-set-it-up-once" target="_blank" rel="noopener">How to set it up</a>
+      <a class="btn block" id="autoSetup" href="https://github.com/vertex0000/ai-video-editor#1-set-it-up-once" target="_blank" rel="noopener">How to set it up</a>
+      <button class="btn primary block" id="connectBtn" hidden>Connect Claude</button>
     </div>
   </section>
 
@@ -153,8 +154,8 @@
       <label class="f">Language
         <select id="language">
           <option value="">Auto detect</option>
-          <option value="en">English (also Roman Hinglish)</option>
-          <option value="hi">Hindi (Devanagari)</option>
+          <option value="en">English</option>
+          <option value="hi">Hindi, written in Hinglish</option>
         </select>
       </label>
       <label class="f">Quality
@@ -164,7 +165,7 @@
           <option value="small">Best, slow (250 MB)</option>
         </select>
       </label>
-      <p class="hint">The speech AI downloads once, then it is saved in your browser.</p>
+      <p class="hint">The speech AI downloads once, then it is saved in your browser. For Hindi, Best hears a lot better.</p>
       <button class="link" id="wordsBtn" data-task>Save the words for After Effects (.json)</button>
       <label class="link">Use a saved transcript (.json)
         <input type="file" id="transcriptFile" accept=".json,application/json" class="sr">
@@ -379,6 +380,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=20"></script>
+<script type="module" src="app.js?v=22"></script>
 </body>
 </html>

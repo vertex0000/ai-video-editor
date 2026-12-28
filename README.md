@@ -18,11 +18,12 @@ There are two ways to use it:
 
 ### Windows
 
-1. On this page click **Code → Download ZIP**, then unzip it.
-2. Double-click **setup-windows.bat**. If Windows warns you, choose *More info → Run anyway*.
-3. Sign in to Claude when the browser asks.
+1. Download **AI-Video-Editor-Setup.exe** from [Releases](https://github.com/vertex0000/ai-video-editor/releases) and open it. Windows may say "Windows protected your PC", because the file has no paid signature: choose *More info → Run anyway*.
+2. **AI Video Editor** opens, and is on your desktop from now on. Press **Connect Claude** and sign in when the browser asks. If Claude Code is missing, it is installed first.
 
-It installs Python and Claude Code if they are missing, connects the Claude app, and puts **AI Video Editor** on your desktop.
+Nothing else is needed: no Python, no terminal. The app is made from `windows/`, on GitHub (`.github/workflows/windows-app.yml`). If something goes wrong, the log is `%LOCALAPPDATA%\AI Video Editor data\log.txt`.
+
+The Claude app (second way below) needs the older setup: **Code → Download ZIP**, unzip, double-click **setup-windows.bat**.
 
 ### Mac
 
@@ -56,8 +57,14 @@ How it works: the tool writes down the words with their times (Whisper, on your 
 
 - **Panels, as in After Effects (on a computer):** drag a panel by its name to dock it next to another one, into its tabs, or at the edge of the window; hold Ctrl to make it a window of its own. The × closes it, **Window** opens it again. Drag the lines between panels to resize them; the ` key makes the panel under the mouse as large as the window. The workspace names are at the top right: click the active one to reset it, save it, or save a new one. The layout is kept in this browser.
 - **Effects & Presets:** every text animation, motion scene, caption style, transition, colour look, icon and sound in one panel, with folders and a search.
+- **Effect Controls:** select anything to see what is applied to it. Each effect can be changed, switched off with *fx*, reset, or removed with the ×. With nothing selected it shows the effects of the whole video: caption style, zoom and colour.
 - **Captions:** 15 styles. Colours, font, size, height, glow, capitals and zoom can be changed for each.
-- **Colour:** grading with the kinds of tools DaVinci Resolve has: wheels, bars, log wheels, zones, curves, hue curves, colour warper, RGB mixer, qualifier, windows with a tracker, person mask, sharpness and noise, nodes, scopes, automatic colour and matching to a picture or clip. 14 ready looks, for the whole video or one clip. Opens `.cube` LUTs and saves the grade as one for After Effects, Resolve or Premiere. Not possible here: camera RAW, HDR output, a mask for anything but a person, drawn mask shapes and 3D tracking.
+- **Colour:** a page of its own, laid out like the Color page of DaVinci Resolve: looks and stills, the video, a node graph, the clips, the tools and scopes.
+  - **Nodes:** serial, parallel, layer (with blend modes), outside, key mixer and splitter. Pull lines between the green points for the picture and the blue ones for a mask. Alt+S, Alt+P, Alt+L and Alt+O add nodes, Ctrl+D switches one off, Alt+D the whole grade.
+  - **Colour tools:** wheels, bars, log wheels, zones, curves, hue curves, colour slice, warper, RGB mixer, LUTs (`.cube`, open and save), log video from Sony, Canon, Panasonic, ARRI, DJI and HLG, automatic colour, matching to a picture or clip.
+  - **Masks:** circle, box, gradient and pen shapes that add to or cut out of each other, a tracker that follows place, size and turn, a qualifier for a range of colours, the person, and masks of other nodes.
+  - **Effects on a node:** 37 of them, such as blurs, glow, light rays, smooth skin, film look, grain and lens distortion.
+  - Not possible here: camera RAW, HDR output, an AI mask for anything but a person, 3D tracking, grades that change over time, and Resolve's own plug-ins.
 - **Sounds:** water drop, bell, pop, click, ding, money and more, all made by the editor itself, plus your own sound files. They sit on their own track on the timeline.
 - **Make a look from a picture:** copy the prompt (first line of the folder in Effects & Presets; on a phone, in the Captions, Motion, Colour or Cuts tab), send it to Claude with your picture, and paste the answer. It becomes a caption style, a motion template or a transition that is saved in your browser. The code is only settings (JSON); the editor never runs it.
 - **Template library:** the captions, motion scenes and transitions come from a public Supabase table, so every browser shows the same ones. Without a connection the editor uses the copy from last time, or its own looks. `library/templates.sql` makes the table and says what goes in it. The built-in ones can only be changed from the Supabase dashboard. Your own looks go in with **Save to library** in the editor, after signing in; `library/owner.sql` makes one login the owner, and nobody else can add anything.
@@ -123,7 +130,7 @@ Tip: copy the file path with **Shift + right-click → Copy as path** (Windows) 
 | `font` | Any font installed on your computer, e.g. `"Montserrat ExtraBold"` |
 | `max_words` | Words per caption line |
 | `model_size` | `tiny`, `base`, `small` (default), `medium`, `large-v3`. Bigger = more accurate, slower |
-| `language` | `en`, `hi`, … Empty = auto-detect. For Hinglish in Roman letters try `en`; `hi` gives Devanagari |
+| `language` | `en`, `hi`, … Empty = auto-detect. Hindi is written in Hinglish: `aaj hum baat karenge` |
 
 ---
 

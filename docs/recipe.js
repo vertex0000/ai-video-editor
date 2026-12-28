@@ -1,12 +1,14 @@
 // Looks that a person adds by pasting code: caption styles, motion scenes and transitions.
 // The code is a list of settings (JSON). It is read and checked here and never run as a program.
-import { STYLES } from "./core.js?v=20";
-import { FONTS } from "./draw.js?v=20";
-import { ICONS } from "./icons.js?v=20";
-import { TRANSITIONS } from "./transitions.js?v=20";
-import { TEMPLATES, BACKS } from "./scenes.js?v=20";
-import { MOVES } from "./moves.js?v=20";
-import { GRADES, SLIDERS, FINISH, ZONES } from "./grade.js?v=20";
+import { STYLES } from "./core.js?v=22";
+import { FONTS } from "./draw.js?v=22";
+import { ICONS } from "./icons.js?v=22";
+import { TRANSITIONS } from "./transitions.js?v=22";
+import { TEMPLATES, BACKS } from "./scenes.js?v=22";
+import { MOVES } from "./moves.js?v=22";
+import { GRADES, LOGS, SLICES, SLIDERS, FINISH, ZONES } from "./grade.js?v=22";
+import { KEYS, MODES, MOST, TYPES, WINDOWS } from "./nodes.js?v=22";
+import { EFFECTS, FX_MOST } from "./gradefx.js?v=22";
 
 // ---------- what may be in a recipe ----------
 // Each rule takes (value, path, problems) and gives back a safe value. A wrong value is reported and left out.
@@ -94,7 +96,31 @@ const row = (v, path, problems) => {
 const wheel = object({ r: num(-1, 1), g: num(-1, 1), b: num(-1, 1), y: num(-1, 1) });
 const zone = object({ exposure: num(-3, 3), saturation: num(0, 2), r: num(-1, 1), g: num(-1, 1), b: num(-1, 1) });
 const sliders = (all) => Object.fromEntries(Object.entries(all).map(([k, [, lo, hi]]) => [k, num(lo, hi)]));
+const sample = { shape: pick(["circle", "box", "gradient", "pen"], "circle"), x: num(-0.2, 1.2, 0.5), y: num(-0.2, 1.2, 0.45), w: num(0.05, 3), h: num(0.05, 3), rotate: num(-180, 180, 0), soft: num(0, 1), opacity: num(0, 1), invert: yes(), smooth: yes(), join: pick(["add", "subtract", "overlap"]) };
+/** A window; one drawn with the pen has points around its middle. */
+const windowRule = (v, path, problems) => {
+  if (!v || typeof v !== "object") return undefined;
+  const { points: _, track: _t, ...rest } = v, w = object(sample)(rest, path, problems);
+  const pen = w.shape === "pen";
+  if (pen) {
+    if (!Array.isArray(v.points) || v.points.length < 3 || !v.points.every((p) => Array.isArray(p) && p.slice(0, 2).length === 2 && p.every(Number.isFinite))) { wrong(problems, `${path}.points`, "a pen shape needs at least three points like [-0.2, -0.3]"); return undefined; }
+    w.points = v.points.slice(0, 40).map(([x, y, corner]) => [Math.max(-2, Math.min(2, x)), Math.max(-2, Math.min(2, y)), ...(corner ? [1] : [])]);
+  }
+  return { ...w, w: w.w ?? (pen ? 1 : 0.6), h: w.h ?? (pen ? 1 : 0.6), soft: w.soft ?? (pen ? 0.05 : 0.3) };
+};
+const nodeId = (v) => (v == null ? undefined : String(v).slice(0, 8));
+const effectRule = (v, path, problems) => {
+  if (!v || !Object.hasOwn(EFFECTS, v.type)) { wrong(problems, `${path}.type`, `must be one of ${Object.keys(EFFECTS).join(", ")}`); return undefined; }
+  const { type, ...rest } = v;
+  return { type, ...object({ off: yes(), ...Object.fromEntries(Object.entries(EFFECTS[type].args).map(([k, a]) => [k, typeof a[1] === "string" ? color() : num(a[1], a[2])])) })(rest, path, problems) };
+};
 const gradeNode = object({
+  id: nodeId, type: pick(Object.keys(TYPES)), mode: pick([...Object.keys(MODES), ...Object.keys(KEYS)]), from: (v) => (Array.isArray(v) ? v.slice(0, 12).map(nodeId) : nodeId(v)), keyFrom: nodeId, keyFlip: yes(), amount: num(0, 1),
+  at: (v) => (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) ? v.map((n) => Math.max(-9999, Math.min(9999, n))) : undefined),
+  windows: (v, path, problems) => (Array.isArray(v) ? v.slice(0, WINDOWS).map((w, i) => windowRule(w, `${path}[${i}]`, problems)).filter(Boolean) : undefined),
+  fx: (v, path, problems) => (Array.isArray(v) ? v.slice(0, FX_MOST).map((x, i) => effectRule(x, `${path}[${i}]`, problems)).filter(Boolean) : undefined),
+  log: pick(Object.keys(LOGS)), only: pick(["r", "g", "b", "light", "colour"]),
+  slices: object(Object.fromEntries(Object.keys(SLICES).map((k) => [k, object({ hue: num(-1, 1), sat: num(-1, 1), dense: num(-1, 1) })]))),
   name: (v) => (v == null ? undefined : String(v).slice(0, 16)), off: yes(), ...sliders(SLIDERS),
   lift: wheel, gamma: wheel, gain: wheel, offset: wheel, low: wheel, mid: wheel, high: wheel,
   zones: object(Object.fromEntries(ZONES.map((z) => [z, zone]))),
@@ -102,8 +128,8 @@ const gradeNode = object({
   hueHue: points(360, -1, 1), hueSat: points(360, -1, 1), hueLum: points(360, -1, 1), lumSat: points(1, -1, 1), satSat: points(1, -1, 1),
   warp: list(object({ hue: num(0, 360, 0), sat: num(0, 1, 0.5), toHue: num(0, 360, 0), toSat: num(0, 1, 0.5) }), 1, 30),
   mixer: object({ mono: yes(), r: row, g: row, b: row }),
-  qualifier: object({ hue: (v, path, problems) => { const h = num(0, 360)(Array.isArray(v) ? v[0] : v, path, problems); return h === undefined ? undefined : [h]; }, width: num(3, 120), sat: range, lum: range, soft: num(0, 1), invert: yes() }),
-  window: object({ shape: pick(["circle", "box", "gradient"], "circle"), x: num(-0.2, 1.2, 0.5), y: num(-0.2, 1.2, 0.45), w: num(0.05, 2.5, 0.6), h: num(0.05, 2.5, 0.6), rotate: num(-180, 180, 0), soft: num(0, 1, 0.3), invert: yes() }),
+  qualifier: object({ hue: (v, path, problems) => { const h = num(0, 360)(Array.isArray(v) ? v[0] : v, path, problems); return h === undefined ? undefined : [h]; }, width: num(3, 120), sat: range, lum: range, soft: num(0, 1), clean: num(0, 1), fill: num(0, 1), blur: num(0, 1), grow: num(-1, 1), invert: yes() }),
+  window: windowRule,
   person: pick(["in", "out"]),
 });
 
@@ -129,7 +155,7 @@ const RULES = {
     dur: num(0.03, 4, 0.6), each: num(0, 1, 0.08), loop: yes(false),
     from: object({ x: num(-6, 6), y: num(-6, 6), scale: num(0, 600), rotate: num(-720, 720), opacity: num(0, 100), blur: num(0, 2), tracking: num(-200, 2000) }, {}),
   }),
-  grade: object({ kind: text(20), name: text(24, "My colours"), strength: num(0, 1, 1), nodes: list(gradeNode, 1, 8, []), ...sliders(FINISH) }),
+  grade: object({ kind: text(20), name: text(24, "My colours"), strength: num(0, 1, 1), out: nodeId, nodes: list(gradeNode, 1, MOST, []), ...sliders(FINISH) }),
   scene: object({
     kind: text(20), name: text(24, "My scene"), bg: color("#0b0d12"), bg2: color(), color: color("#5b8cff"), back: pick(Object.keys(BACKS), "plain"), captions: yes(false),
     items: list(object({
@@ -168,7 +194,7 @@ export function readRecipe(answer, kind) {
   const recipe = { ...RULES[is](raw, "", problems), kind: is };
   if (is === "scene" && !recipe.items.length) return { recipe: null, problems: [...problems, "items: a scene needs at least one item"] };
   if (is === "text" && !Object.keys(recipe.from).length) return { recipe: null, problems: [...problems, "from: say how the text differs at the start, for example { \"y\": 0.8, \"opacity\": 0 }"] };
-  if (is === "grade" && !recipe.nodes.some((o) => Object.keys(o).some((k) => k !== "name")) && !Object.keys(FINISH).some((k) => recipe[k])) return { recipe: null, problems: [...problems, "nodes: say what to change, for example [{ \"contrast\": 1.1, \"temp\": 0.2 }]"] };
+  if (is === "grade" && !recipe.nodes.some((o) => Object.keys(o).some((k) => !["name", "id", "from", "type", "mode", "at"].includes(k))) && !Object.keys(FINISH).some((k) => recipe[k])) return { recipe: null, problems: [...problems, "nodes: say what to change, for example [{ \"contrast\": 1.1, \"temp\": 0.2 }]"] };
   if (is === "transition") {
     // it has to begin on the old picture and end on the new one, or the video jumps
     const rest = { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 };
@@ -236,6 +262,7 @@ const LETTERS = `{
   "outline": {"color", "width": 0-0.3}, "shadow": {"color", "opacity": 0-1, "blur": 0-1, "x": -0.5 to 0.5, "y": -0.5 to 0.5},
   "glow": {"color", "strength": 0-1}, "box": {"color", "opacity": 0-1, "radius": 0-1, "pad": 0-1} (behind the word)
 }`;
+const FX_LIST = Object.entries(EFFECTS).map(([k, x]) => `${k} (${Object.entries(x.args).map(([a, r]) => `${a} ${typeof r[1] === "string" ? "#rrggbb" : `${r[1]} to ${r[2]}`}`).join(", ")})`).join("; ");
 const SPEC = {
   caption: `{
   "kind": "caption", "name": short name,
@@ -286,7 +313,7 @@ Example:
 {"kind":"text","name":"Tumble","by":"letters","ease":"back","dur":0.6,"each":0.05,"from":{"y":-1.2,"rotate":-60,"opacity":0}}`,
   grade: `{
   "kind": "grade", "name": short name, "strength": 0-1 (normally 1),
-  "nodes": [NODE, ...] up to 8, each one works on the result of the one before; one node is enough for most looks, a second one for a part of the picture,
+  "nodes": [NODE, ...] up to 24, each one works on the result of the one before; one node is enough for most looks, more nodes for parts of the picture,
   "vignette": -1 to 1 (above 0 is dark edges), "glow": 0-1, "grain": 0-1
 }
 NODE is, with everything optional:
@@ -300,11 +327,16 @@ NODE is, with everything optional:
   "lumSat", "satSat": [[brightness or saturation 0-1, -1 to 1], ...] change of saturation,
   "warp": [{"hue", "sat", "toHue", "toSat"}] pull one colour to another (hue 0-360, sat 0-1),
   "mixer": {"r": [r, g, b], "g": [r, g, b], "b": [r, g, b]} or {"mono": true, "r": [r, g, b]} for black and white,
+  "slices": {"red", "skin", "yellow", "green", "cyan", "blue", "magenta"}, each {"hue": -1 to 1, "sat": -1 to 1, "dense": -1 to 1 (deeper and darker)},
+  "log": "slog3" | "clog3" | "vlog" | "logc3" | "dlog" | "hlg" only on the first node and only if my video is flat, grey log video from such a camera,
   "midDetail": -1 to 1, "sharpen": 0-1, "blur": 0-1, "denoise": 0-1,
   "qualifier": {"hue": 0-360, "width": 3-120, "sat": [from, to], "lum": [from, to], "soft": 0-1, "invert": true} the node only changes these colours,
-  "window": {"shape": "circle" | "box" | "gradient", "x", "y": middle from 0 to 1, "w", "h": 0.05-2.5 of the short side, "rotate", "soft": 0-1, "invert": true} the node only works in it (a gradient works above its line),
-  "person": "in" | "out" the node only changes the person, or only the background
+  "windows": [WINDOW, ...] the node only works in them; WINDOW is {"shape": "circle" | "box" | "gradient" | "pen", "x", "y": middle from 0 to 1, "w", "h": 0.05-2.5 of the short side, "rotate", "soft": 0-1, "invert": true, "join": "add" | "subtract" | "overlap" with the windows before it}. A gradient works above its line. A pen shape has "points": [[x, y], ...] around its middle in short sides of the picture, "smooth": true for a round outline, and w and h 1,
+  "person": "in" | "out" the node only changes the person, or only the background,
+  "amount": 0-1 how much of the node is used,
+  "fx": [{"type": EFFECT, its settings}, ...] up to 6 effects, only if the picture shows them. EFFECT and settings: ${FX_LIST}
 }
+Nodes can also branch. Then give every node an "id", say with "from" which node's result it works on ("source" is the video), and join branches with {"id", "type": "parallel" (changes are added) or "layer" (later ones lie on top; "mode": ${Object.keys(MODES).join(", ")}), "from": [ids]}. "keyFrom": id also uses the mask of that node, with "keyFlip": true everything outside it. "out" next to "nodes" is the id of the last node. Only branch when a simple list can't do it.
 WHEEL is {"r", "g", "b": -1 to 1, "y": -1 to 1 for brightness}. Small numbers are strong: 0.03 to 0.12 is normal. Keep r + g + b near 0.
 
 Example:

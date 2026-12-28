@@ -1,6 +1,6 @@
 // Everything that is painted on top of a video frame: captions, big words, and the person cut-out.
-import { strongest, isStrong, graphemes } from "./core.js?v=20";
-import { ICONS } from "./icons.js?v=20";
+import { strongest, isStrong, graphemes } from "./core.js?v=22";
+import { ICONS } from "./icons.js?v=22";
 
 const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const PERSON_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
@@ -327,7 +327,7 @@ function drawCurve(ctx, cap, look, W, H, t) {
   });
 }
 
-const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5 };
+const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, ek: 1, teen: 3, chaar: 4, paanch: 5, "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5 };
 /** "3", "50%", "₹500", "three" -> what to show big, or null. */
 export function numberIn(word) {
   const digits = word.match(/[₹$€£]?[\d०-९][\d०-९.,]*[%xX+KkMm]?/);
