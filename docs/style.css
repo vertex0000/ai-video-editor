@@ -528,6 +528,6 @@ html:not(.ws) .cp-bar .f { width: 100%; }
 .effect-body > .f > select { margin: 0; padding: 5px 8px; }
 #props > :not(.effect):has(+ .effect) { margin-bottom: 14px; }
 @media (max-width: 760px) { .effect-head { min-height: 42px; } .effect-fx, .effect-x { width: 38px; height: 40px; } .effect-reset { padding: 10px 8px; } }
-#projectBtn { width: calc(100% - 16px); margin: 12px 8px; }
+#projectBtn, #cleanBtn { width: calc(100% - 16px); margin: 12px 8px; }
 #skillsBox[open] ~ #likedBox { display: none; }
 #skillName { padding: 9px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: inherit; font: inherit; }

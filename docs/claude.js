@@ -67,6 +67,18 @@ async function finish(job, onStatus, onEvents = null) {
 }
 const post = async (path, body) => (await (await ask(path, { method: "POST", headers: { "X-Editor": "1" }, body })).json()).job;
 
+/** The same video with the noise taken out of its sound, made on this computer. Doesn't listen to Stop. */
+export async function cleanSound(file, onProgress) {
+  const job = await post(`/api/clean?${new URLSearchParams({ name: file.name })}`, file);
+  for (;;) {
+    const state = await (await ask(`/api/jobs/${job}?since=0`)).json();
+    if (state.error) throw new Error(state.error);
+    if (state.edit) return (await ask(`/api/clean/${state.edit}`)).blob();
+    onProgress(state.progress || 0);
+    await wait(500);
+  }
+}
+
 /** Hand over the words that are known already, and the looks that the AI may choose by name. Returns their id. */
 export async function sendWords(words, ready = {}) {
   const body = JSON.stringify({ words: (words || []).map(({ word, start, end }) => ({ word, start, end })), ready });

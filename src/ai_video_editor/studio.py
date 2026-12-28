@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import ae, brain, gemini, outside, polish, reference, skills, stock
+from . import ae, brain, gemini, noise, outside, polish, reference, skills, stock
 from .chats import Chats
 from .projects import Projects
 from .skills import Skills
@@ -33,7 +33,7 @@ from .transcribe import HINDI_MODEL, transcribe
 from .watch import watch
 
 PORT = 8765
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png"}
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
 
 
 class Job:
@@ -214,6 +214,16 @@ class Studio:
 
         return self._job(work)
 
+    def clean(self, path: Path) -> str:
+        """Take the noise out of a video's sound. The job's result is the name of the new file, see /api/clean/."""
+        def work(say):
+            try:
+                return noise.clean_video(str(path), str(self.folder), say).name
+            finally:
+                path.unlink(missing_ok=True)
+
+        return self._job(work)
+
     def open_chat(self, key: str) -> dict:
         chat = self.chats.read(key)
         kept = self.chats.read_edits(key)
@@ -295,7 +305,7 @@ class _Handler(BaseHTTPRequestHandler):
             if path.is_file() and path.is_relative_to(WEB.resolve()) and path.suffix in TYPES:
                 return self._file(path, TYPES[path.suffix])
         elif parts[1:] == ["hello"]:
-            return self._json({"claude": brain.signed_in(), "gemini": bool(gemini.key()), "stock": bool(stock.key())})
+            return self._json({"claude": brain.signed_in(), "gemini": bool(gemini.key()), "stock": bool(stock.key()), "noise": noise.here()})
         elif parts[1:] == ["skills"]:
             return self._json({"skills": self.studio.skills.list()})
         elif parts[1:] == ["chats"]:
@@ -329,6 +339,8 @@ class _Handler(BaseHTTPRequestHandler):
             if parts[3:] == ["picture"]:
                 return self._bytes(liked["sheets"][0], "image/jpeg")
             return self._json({k: liked[k] for k in ("name", "short")})
+        elif len(parts) == 3 and parts[1] == "clean" and re.fullmatch(r"[0-9a-f]{32}-clean\.(mp4|webm)", parts[2]) and (path := self.studio.folder / parts[2]).is_file():
+            return self._file(path, "video/webm" if path.suffix == ".webm" else "video/mp4")
         elif len(parts) == 3 and parts[1] == "stock" and (path := stock.path_of(parts[2])):
             return self._file(path, "video/mp4")
         self._json({"error": "This edit isn't here any more. Ask Claude to make it again."}, 404)
@@ -440,7 +452,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json({"photo": key})
         if url.path == "/api/liked" and not left and (link := parse_qs(url.query).get("link", [""])[0]):
             return self._json({"job": self.studio.study(None, "", link)})
-        if url.path not in ("/api/videos", "/api/liked", "/api/outside/video"):
+        if url.path not in ("/api/videos", "/api/liked", "/api/clean", "/api/outside/video"):
             self.close_connection = True
             return self._json({"error": "This edit isn't here any more. Add the video again."}, 404)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -455,6 +467,8 @@ class _Handler(BaseHTTPRequestHandler):
                 except (OSError, ValueError, KeyError) as err:
                     print(f"Project folder of {q['chat']}: {type(err).__name__}: {err}", file=sys.stderr)
             return self._json({"job": self.studio.study(path, name)})
+        if url.path == "/api/clean":
+            return self._json({"job": self.studio.clean(path)})
         photos = dict(self.studio.photos[k] for k in q.get("photos", "").split(",") if k in self.studio.photos)
         words, ready = self.studio.known.pop(q.get("words", ""), (None, {}))
         if q.get("speech") == "0":

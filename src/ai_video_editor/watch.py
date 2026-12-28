@@ -122,6 +122,25 @@ def _music(sound: np.ndarray) -> list[str]:
     ]
 
 
+def _noise(words: list[dict], sound: np.ndarray) -> list[str]:
+    """How far the sound between the words lies under the speech."""
+    spoken, between = [], []
+    step = RATE // 50
+    end = 0.0
+    for w in [*words, {"start": len(sound) / RATE, "end": 0}]:
+        if w["start"] - end > 0.3:
+            between.append(sound[int((end + 0.1) * RATE):int((w["start"] - 0.1) * RATE)])
+        if w["end"]:
+            spoken.append(sound[int(w["start"] * RATE):int(w["end"] * RATE)])
+            end = w["end"]
+    level = lambda x, k: np.percentile(np.sqrt((x[:len(x) // step * step].reshape(-1, step) ** 2).mean(1)), k)  # noqa: E731
+    spoken, between = (np.concatenate(p) if p else np.zeros(0) for p in (spoken, between))
+    if len(spoken) < RATE or len(between) < RATE // 2:
+        return []
+    under = 20 * np.log10((level(spoken, 70) + 1e-6) / (level(between, 30) + 1e-6))
+    return [f"SOUND BETWEEN THE WORDS: {max(0, under):.0f} dB under the speech (a quiet room is 35 or more; under 25 is clearly heard)"]
+
+
 def _brief(name: str, words: list[dict], sound: np.ndarray, shots: list[float], length: float, size: tuple[int, int], language: str) -> str:
     def level(a: float, b: float) -> float:
         part = sound[int(a * RATE):int(b * RATE)]
@@ -134,6 +153,7 @@ def _brief(name: str, words: list[dict], sound: np.ndarray, shots: list[float], 
         f"VIDEO: {name}, {length:.2f} s, {'upright' if size[1] > size[0] else 'wide'} ({size[0]}x{size[1]} pictures), language heard: {language}",
         f"NEW SHOTS START AT: {', '.join(f'{t}' for t in shots) or 'none, it is one shot'}",
         *_music(sound),
+        *_noise(words, sound),
         "",
         "WORDS (position.word; the speech AI can mishear, above all names, numbers and Hindi; Hindi is written in Hinglish, so keep every fix in Roman letters):" if words else "WORDS: none heard",
     ]
