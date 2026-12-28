@@ -57,7 +57,7 @@ def say(page: Page, text: str, seconds: int = 90) -> str:
 def add(page: Page, clip: str, team: bool, speech: bool) -> None:
     page.set_input_files("#file", OUT / clip)
     idle(page)
-    page.evaluate("([team, speech]) => { autoTeam.checked = team; autoSpeech.checked = speech; }", [team, speech])
+    page.evaluate("([team, speech]) => { autoTeam.checked = team; autoSpeech.checked = speech; autoReview.checked = false; }", [team, speech])
 
 
 def newest_chat(data: Path) -> dict:
