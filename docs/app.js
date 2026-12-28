@@ -16,7 +16,7 @@ import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=28";
 import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=28";
 import { chatId, goTo, hasFile, isOldChat, keepExport, keepWith, listChats, newFile, newFiles, openChat, openFile, saveSoon, showProject } from "./chats.js?v=28";
 import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=28";
-import { isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=28";
+import { cleanSound, isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=28";
 import { hinglishWords } from "./hinglish.js?v=28";
 import { liveScreen } from "./live.js?v=28";
 import { JOBS } from "./templates.js?v=28";
@@ -62,6 +62,7 @@ let P = { // everything undo can bring back
   grade: null, // the colours of every clip that has no grade of its own (clip.grade)
   aspect: "original", focus: 0.5, // focus: what stays in view when a wide video is shown upright, from the left
   showCaptions: true, showGraphics: true, showSounds: true, sound: true,
+  clean: false, // the noise is taken out of the videos' sound, see matchSound()
 };
 let undoStack = [], redoStack = [], lastKey = null, lastKeyAt = 0;
 let lastCut = null; // lets "cut the pauses" run again with new settings from the uncut version
@@ -109,6 +110,7 @@ function findCaptions() {
 }
 function refresh() {
   saveSoon();
+  matchSound();
   total = clipsLength(P.clips);
   findCaptions();
   const st = STYLES[P.style];
@@ -124,6 +126,41 @@ function refresh() {
   renderProps();
   show(T);
 }
+
+// ---------- noise taken out of the sound (see noise.py) ----------
+let canClean = false, cleaning = null; // cleaning: a promise while something is on its way
+/** Give every video the sound that P.clean asks for. The first time, the desktop tool has to make it. */
+function matchSound() {
+  $("cleanBtn").hidden = !canClean || !media.size;
+  $("cleanBtn").setAttribute("aria-pressed", !!P.clean);
+  if (!cleaning) $("cleanBtn").textContent = P.clean ? "Bring the noise back" : "Take the noise out";
+  if (!canClean || cleaning) return;
+  const wrong = [...media.values()].filter((m) => !m.cannotClean && !!m.isClean !== !!P.clean);
+  if (!wrong.length) return;
+  cleaning = (async () => {
+    for (const m of wrong) {
+      try {
+        if (P.clean && !m.cleanFile) m.cleanFile = await cleanSound(m.file, (k) => { $("cleanBtn").textContent = `Taking the noise out, ${Math.round(k * 100)}%`; });
+        while (exporting || run) await new Promise((r) => setTimeout(r, 300)); // not in the middle of playing
+        const clean = !!P.clean, was = m.video.src;
+        await new Promise((done, fail) => {
+          m.video.onloadeddata = done;
+          m.video.onerror = () => fail(new Error("The cleaned video can't be opened."));
+          m.video.src = URL.createObjectURL(clean ? m.cleanFile : m.file);
+          m.video.load();
+        });
+        URL.revokeObjectURL(was);
+        m.isClean = clean;
+      } catch (err) {
+        console.error(err);
+        m.cannotClean = true; // don't try again and again
+        addMessage(`The noise in ${m.name} stays: ${err.message}`);
+      }
+      m.video.onloadeddata = m.video.onerror = null;
+    }
+  })().finally(() => { cleaning = null; matchSound(); saveSoon(); if (!run && !busy) show(T); });
+}
+$("cleanBtn").onclick = () => { if (!busy && !cleaning) change(() => { P.clean = !P.clean; }); };
 
 const canGoBehind = () => ["stack", "custom"].includes(STYLES[P.style].layout);
 const stackBehind = () => P.behind && canGoBehind();
@@ -2045,7 +2082,7 @@ async function useLook(o, m, status) {
 // ---------- the chat is kept, with its edit (see chats.js) ----------
 function everything() {
   if (!messages.length && !media.size) return null;
-  const files = new Map([...media.values()].map((m) => [m.id, m.file])), used = new Set(P.graphics.map((g) => g.image));
+  const files = new Map([...media.values()].flatMap((m) => [[m.id, m.file], ...(m.cleanFile ? [[`${m.id}-clean`, m.cleanFile]] : [])])), used = new Set(P.graphics.map((g) => g.image));
   for (const [id, f] of photoFiles) files.set(id, f);
   for (const p of photos) used.add(p.id);
   const kept = shorts.keep(), text = kept ? JSON.stringify(kept) : ""; // a Short that isn't open uses files too
@@ -2059,7 +2096,7 @@ function everything() {
   const title = messages.find((o) => o.mine)?.text || [...media.values()][0]?.name || "Chat";
   return { files, lost: lostFiles, chat: {
     title: title.slice(0, 80), messages, project: P, asked, edits: [...[...made.values()].map((e) => e.id), ...shorts.ids()], shorts: kept, rolls: [...new Set(rolls)].map((id) => ({ id, name: rollFile(id).name, type: rollFile(id).type })), made: [...made],
-    media: [...media.values()].map((m) => ({ id: m.id, name: m.name, type: m.file.type, words: m.words })),
+    media: [...media.values()].map((m) => ({ id: m.id, name: m.name, type: m.file.type, words: m.words, clean: !!m.cleanFile })),
     pictures: [...photoFiles].filter(([id]) => files.has(id)).map(([id, f]) => ({ id, name: f.name, type: f.type, how: photoWays.get(id) || "cut" })),
     photos: photos.map(({ name, id }) => ({ name, id })), photoIds: [...photoIds], liked: liked.id(), skill: skills.id(), sounds: sounds.map(([id, f]) => ({ id, name: f.name, type: f.type })),
   } };
@@ -2077,6 +2114,7 @@ async function openKept() {
     try {
       const m = await loadMedia(await file(o), $("sources"), () => { queueStrips(); renderMedia(); });
       Object.assign(m, { id: o.id, words: o.words });
+      if (o.clean) try { m.cleanFile = await openFile(`${o.id}-clean`); hasFile(`${o.id}-clean`); } catch (err) { console.warn(err.message); } // it can be made again
       media.set(m.id, m);
     } catch (err) { console.error(err); lost.push(o.name); lostFiles.push(o.id); }
   }
@@ -2221,6 +2259,8 @@ $("clipKeySave").onclick = () => task(async () => {
 });
 async function lookForClaude() {
   const connected = await hello(), claude = chosenAi() === "claude";
+  canClean = !!connected.noise;
+  matchSound();
   canAskClaude = !!connected[chosenAi()]; // or Gemini, when that is chosen (see ai.js)
   showKey(connected.stock);
   drawAiChoice($("aiChoice"), connected, () => lookForClaude().catch(console.error));
@@ -2395,6 +2435,11 @@ async function film(title) {
   if (!$("exportDialog").open) $("exportDialog").showModal();
   let blob = null;
   try {
+    if (cleaning) $("exportTitle").textContent = "Taking the noise out first";
+    exporting = false; // the clean sound may only go in while nothing records
+    while (cleaning) await cleaning;
+    exporting = $("exportDialog").open;
+    $("exportTitle").textContent = title;
     await sound;
     if (needsPerson()) await loadPerson();
     if (exporting) blob = await record();

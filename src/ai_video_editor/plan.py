@@ -59,7 +59,7 @@ def icons() -> list[str]:
 
 SHAPE = {  # what a plan consists of
     "about": '"2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video\'s."',
-    "look": '{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition}',
+    "look": '{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition, "clean": true takes noise out of the sound}',
     "fixes": '[{"words": [3, 5], "text": "what was really said"}]',
     "key": "[positions of the words that carry the meaning, about one per caption]",
     "cuts": '[{"start": 4.1, "end": 5.0, "why": "pause"}]',
@@ -86,6 +86,7 @@ def _lists() -> list[tuple[set, str]]:
 
 RULES = [  # (the parts of a plan it is about, or nothing for all of them; the rule)
     (set(), "Read the pictures. Keep captions, icons and big words off faces and off text that is already in the video. x and y are the middle of an icon, scene or big word, 0 to 1 from the left and the top; leave them out of scenes and big words unless something is in the way."),
+    ({"look"}, '"clean" takes steady background noise (a fan, traffic, hiss) out of the whole sound, on the user\'s computer. It would take music and wanted atmosphere out too. Set it when the user asks for it, or when the sound between the words is less than 25 dB under the speech and nothing tells you that this is music or belongs there; then say so in "about".'),
     ({"fixes", "key"}, 'Captions show the words by themselves; do not write them again. Use "fixes" for misheard words, names, spelling and full stops (a full stop also ends a caption). Keep the speaker\'s language and meaning; Hindi stays Hinglish in Roman letters, with English words in their usual English spelling.'),
     ({"cuts"}, "Cut long pauses, false starts and repeats. Leave about 0.1 s around words, and never cut into a word you keep. Leave pauses that carry feeling or show something."),
     ({"transitions"}, "Transitions belong where the subject, place or shot changes, not on every cut. Use one or two kinds."),
@@ -231,7 +232,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
             look[k] = round(v) if k == "maxWords" else v
     if given.get("trSound") is not None and one_of(given["trSound"], ["", *SOUNDS], "look.trSound"):
         look["trSound"] = given["trSound"]
-    look["behind"] = given.get("behind") is True
+    look["behind"], look["clean"] = given.get("behind") is True, given.get("clean") is True
 
     fixes, taken = [], set()
     for where, o in items("fixes"):

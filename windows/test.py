@@ -143,6 +143,15 @@ def use(page: Page, data: Path) -> None:
     assert page.get_by_text("From your project folder").count() == 1 and len(list((project / "B-Roll").iterdir())) == 1, "a clip came in twice"
     picture("3-project")
 
+    step("Taking the noise out")
+    page.click("#cleanBtn")
+    page.locator("#cleanBtn", has_text="Bring the noise back").wait_for(timeout=120_000)
+    page.wait_for_timeout(2500)
+    kept = [p for p in (data / "chats").glob("*/files/*-clean") if p.stat().st_size > 50_000]
+    assert kept, "the clean video was not made"
+    page.click("#cleanBtn")
+    page.locator("#cleanBtn", has_text="Take the noise out").wait_for()
+
     step("A clip with only music, in a new chat, with a skill of the user's own")
     new_chat(page)
     page.locator("#skillsBox").evaluate("(box) => { box.open = true; }")
