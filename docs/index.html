@@ -102,19 +102,20 @@
 
   <section data-panel="auto">
     <h2>Claude</h2>
+    <div id="aiChoice"></div>
     <div id="autoLocal" hidden>
       <label class="f inline">Somebody speaks in the video <input type="checkbox" id="autoSpeech" checked></label>
-      <p class="hint">Switch it off for a video with only music: Claude starts at once and works from the pictures and the beat.</p>
-        <label class="f inline">Work as a team of agents <input type="checkbox" id="autoTeam" checked></label>
-        <p class="hint">A director plans every shot, then separate agents do the cuts, captions, motion, pictures and sounds, and one checks it all. It uses more of your Claude plan. Switch it off for one Claude doing everything. Later changes in the chat are always made by one.</p>
+      <p class="hint">Switch it off for a video with only music: the edit starts at once and works from the pictures and the beat.</p>
+        <label class="f inline" id="teamRow">Work as a team of agents <input type="checkbox" id="autoTeam" checked></label>
+        <p class="hint" id="teamHint">A director plans every shot, then separate agents do the cuts, captions, motion, pictures and sounds, and one checks it all. It uses more of your Claude plan. Switch it off for one Claude doing everything. Later changes in the chat are always made by one.</p>
         <label class="f inline">Start as soon as I add a video, without asking me <input type="checkbox" id="autoStart"></label>
         <label class="btn block">Extra photos, if you want some
           <input type="file" id="photoFile" accept="image/*" multiple class="sr">
         </label>
         <div class="photos" id="photos"></div>
-        <p class="hint">You don't need photos: Claude edits the video itself. If you add some, it can put them under 3D titles. People are cut out by themselves; for things and animals use a PNG with a see-through background.</p>
+        <p class="hint">You don't need photos: the video itself is edited. If you add some, they can go under 3D titles. People are cut out by themselves; for things and animals use a PNG with a see-through background.</p>
       <button class="btn block" id="againBtn" data-task hidden>Make the whole edit again from zero</button>
-      <p class="hint">Still pictures from the video and the words said in it go to Claude, through your own Claude account, and count towards your plan. The video file stays on this computer. The language and quality of the speech AI are set in Captions.</p>
+      <p class="hint" id="autoPrivacy">Still pictures from the video and the words said in it go to Claude, through your own Claude account, and count towards your plan. The video file stays on this computer. The language and quality of the speech AI are set in Captions.</p>
     </div>
     <div id="autoWeb">
       <p class="hint" id="autoWhy">Claude listens to a video, looks at it, and makes the whole edit. That works in the desktop version, because this web page can't reach your Claude.</p>

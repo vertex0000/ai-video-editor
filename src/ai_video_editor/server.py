@@ -1,11 +1,16 @@
-"""MCP server: lets Claude (Desktop / Code) edit videos on your computer.
+"""MCP server: lets Claude (Desktop / Code) and other AI programs that know MCP edit videos on your computer.
 
 Run it with:  python -m ai_video_editor.server
 """
 
 from __future__ import annotations
 
+import functools
+import json
 import os
+import urllib.error
+import urllib.request
+from pathlib import Path
 
 from . import captions as cap
 from . import pipeline
@@ -18,16 +23,19 @@ from .watch import watch
 try:  # MCP Python SDK v2
     from mcp.server.mcpserver import Image
     from mcp.server.mcpserver import MCPServer as _Server
+    from mcp.server.mcpserver.exceptions import ToolError
 except ImportError:  # MCP Python SDK v1
     from mcp.server.fastmcp import FastMCP as _Server
     from mcp.server.fastmcp import Image
+    from mcp.server.fastmcp.exceptions import ToolError
 
 INSTRUCTIONS = """A video editor on the user's own computer. All paths are files on that computer.
 
 When the user wants a video edited, you are the editor:
+0. "My video" without a file means the one that is open in the AI Video Editor window: leave video_path empty.
 1. watch_video gives you its words with timings, still pictures, and how to write an edit plan. It can take
    minutes; while it says it is still working, call it again.
-2. Understand the video, then send your plan to open_edit. It opens in the editor in the user's browser, where
+2. Understand the video, then send your plan to open_edit. It opens in the editor, where
    everything you added can be changed and the finished video is exported.
 Don't ask the user for edit decisions first; make them, then offer changes. To change an edit, call open_edit
 again with the whole new plan.
@@ -38,11 +46,44 @@ any understanding of the video, and need FFmpeg. Use them only when the user ask
 mcp = _Server("ai-video-editor", instructions=INSTRUCTIONS)
 
 
+def tool(**more):
+    """mcp.tool, but the AI is told why something failed. The SDK hides the reason of every other error."""
+    def add(fn):
+        @functools.wraps(fn)
+        def run(*args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except (RuntimeError, ValueError, OSError) as err:
+                raise ToolError(str(err)) from err
+
+        mcp.tool(**more)(run)
+        return fn
+    return add
+
+
 def _check(path: str) -> str:
     path = os.path.abspath(os.path.expanduser(path))
     if not os.path.isfile(path):
         raise FileNotFoundError(f"File not found: {path}")
     return path
+
+
+def _editor(path: str, body: str = "") -> dict:
+    """Ask the editor that is running on this computer."""
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for port in (8766, 8765):  # the Windows app, or the one in the browser
+        try:
+            with direct.open(urllib.request.Request(f"http://127.0.0.1:{port}/api/outside/{path}", body.encode(), {"X-Editor": "1"}), timeout=100) as res:
+                return json.load(res)
+        except urllib.error.HTTPError as err:
+            try:
+                why = json.load(err)["error"]
+            except (ValueError, KeyError, TypeError):
+                continue  # something else uses this port
+            raise RuntimeError(why) from None
+        except (urllib.error.URLError, ValueError):
+            continue
+    raise RuntimeError("The AI Video Editor isn't open. Ask the user to open it and add the video, or to tell you the video's file.")
 
 
 _watched: dict[tuple, Job] = {}
@@ -55,13 +96,20 @@ def _watching(path: str, model_size: str = "auto", language: str | None = None) 
     return _watched[key]
 
 
-@mcp.tool(structured_output=False)
-def watch_video(video_path: str, language: str | None = None, model_size: str = "auto") -> list:
+@tool(structured_output=False)
+def watch_video(video_path: str | None = None, language: str | None = None, model_size: str = "auto") -> list:
     """Hear and see a video, so you can edit it: every spoken word with its time, sheets of still pictures,
     and how to write the edit plan for open_edit. Call again with the same values while it is still working.
 
+    video_path: leave empty for the video that is open in the AI Video Editor.
     language: "en", "hi", ... or leave empty to detect it. model_size "auto" takes a larger speech AI for Hindi.
     """
+    if not video_path:  # the editor has its own settings for the speech AI
+        got = _editor("watch")
+        if "status" in got:
+            return [f"Still working: {got['status']}. Call watch_video again with the same values."]
+        files = ", ".join(got["sheets"])
+        return [got["brief"], *[Image(data=Path(s).read_bytes(), format="jpeg") for s in got["sheets"]], f"If you can't see the pictures here, open these files: {files}", guide()]
     path = _check(video_path)
     job = _watching(path, model_size, language)
     job.thread.join(45)  # Claude gives up on a tool that takes too long
@@ -76,10 +124,15 @@ def watch_video(video_path: str, language: str | None = None, model_size: str = 
 _last: dict[str, dict] = {}  # what was watched, for open_edit
 
 
-@mcp.tool()
-def open_edit(video_path: str, plan: dict) -> str:
-    """Open your edit of a watched video in the editor, in the user's browser. The plan is described by watch_video.
+@tool()
+def open_edit(plan: dict, video_path: str | None = None) -> str:
+    """Put your edit of a watched video in the editor. The plan is described by watch_video. Use the same video_path as there.
     If something in it is wrong, nothing opens and you get the list of corrections."""
+    if not video_path:
+        if wrong := _editor("edit", json.dumps(plan)).get("problems"):
+            return f"Not opened. {wrong}"
+        return ("The edit is on the timeline of the AI Video Editor. Tell the user in a few sentences what the video is about and what you did, "
+                "that everything can be changed there, that one undo takes it all back, and that Export saves the video.")
     path = _check(video_path)
     if path not in _last:
         raise RuntimeError("Call watch_video for this video first.")
@@ -91,19 +144,19 @@ def open_edit(video_path: str, plan: dict) -> str:
             "that everything can be changed there, and that Export saves the video. Claude Desktop must stay open until the video has loaded.")
 
 
-@mcp.tool()
+@tool()
 def get_video_info(video_path: str) -> dict:
     """Duration, resolution, fps and whether the file has audio/video."""
     return probe(_check(video_path))
 
 
-@mcp.tool()
+@tool()
 def list_caption_styles() -> dict:
     """The available caption looks and what each one looks like."""
     return cap.list_styles()
 
 
-@mcp.tool()
+@tool()
 def transcribe(video_path: str, model_size: str = "auto", language: str | None = None) -> dict:
     """Speech to text with a timestamp for every word. Saves <video>.transcript.json next to the video.
 
@@ -120,7 +173,7 @@ def transcribe(video_path: str, model_size: str = "auto", language: str | None =
     }
 
 
-@mcp.tool()
+@tool()
 def cut_silences(
     video_path: str,
     output_path: str | None = None,
@@ -146,7 +199,7 @@ def cut_silences(
     return res
 
 
-@mcp.tool()
+@tool()
 def add_captions(
     video_path: str,
     output_path: str | None = None,
@@ -173,7 +226,7 @@ def add_captions(
     )
 
 
-@mcp.tool()
+@tool()
 def edit_video(
     video_path: str,
     output_path: str | None = None,

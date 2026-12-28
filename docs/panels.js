@@ -32,7 +32,7 @@ function findPanels() {
     PANELS[id] = { name: rail?.dataset.name || s.querySelector("h2")?.textContent || id, node: s, tool: true, side: "right" };
   }
   Object.assign(PANELS.library, { tool: false, side: "left" });
-  PANELS.auto.name = "Claude settings"; // the chat is called Claude too
+  PANELS.auto.name = "AI settings"
   PANELS.chat = { name: "Claude", node: $("chat"), side: "left" };
   PANELS.stage = { name: "Composition", node: $("stage"), side: "top" };
   PANELS.props = { name: "Effect Controls", node: $("props"), side: "right" };

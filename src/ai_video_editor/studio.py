@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import brain
+from . import brain, gemini, outside
 from .chats import Chats
 from .live import Live, Stopped
 from .plan import WEB, check
@@ -65,6 +65,7 @@ class Studio:
         self.jobs: dict[str, Job] = {}
         self.photos: dict[str, tuple[str, bytes]] = {}  # id -> name and a small copy, for Claude to look at
         self.known: dict[str, tuple[list[dict] | None, dict]] = {}  # id -> the words, if the page has them, and its looks
+        self.outside = outside.Outside(self)
         self.server = None
         self.lock = threading.Lock()
 
@@ -94,15 +95,14 @@ class Studio:
         self.jobs[key] = Job(work, live)
         return key
 
-    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, ready: dict | None = None) -> str:
-        live = Live()
+    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, ready: dict | None = None, ai: str = "claude") -> str:
+        live, team = Live(), team and ai != "gemini"  # Gemini's free use is too small for a team
 
         def work(say):
-            seen = watch(str(path), model_size=model, language=language, words=words, on_status=say)
-            seen["brief"] = seen["brief"].replace(path.name, name, 1)
+            seen = self.look(path, name, model, language, words, say)
             seen["photos"], seen["ready"] = photos or {}, ready or {}
-            live.heard(seen["words"], seen["length"], ORDER if team else ["Claude"])
-            raw, notes = make_team_plan(seen, wish, say, live) if team else (brain.make_plan(seen, wish, on_status=say, live=live), [])
+            live.heard(seen["words"], seen["length"], ORDER if team else [brain.name_of(ai)])
+            raw, notes = make_team_plan(seen, wish, say, live) if team else (brain.make_plan(seen, wish, on_status=say, live=live, ai=ai), [])
             looks = raw.pop("looks", None) or []
             edit = self.add_edit(str(path), seen, raw, name, notes)
             self.edits[edit]["looks"] = looks
@@ -111,13 +111,19 @@ class Studio:
 
         return self._job(work, live)
 
-    def change(self, edit: dict, wish: str, ready: dict, talk: list[dict]) -> str:
+    @staticmethod
+    def look(path: Path, name: str, model: str, language: str | None, words: list[dict] | None, say) -> dict:
+        """What watch() returns, with the name the user knows instead of the copy's."""
+        seen = watch(str(path), model_size=model, language=language, words=words, on_status=say)
+        return {**seen, "brief": seen["brief"].replace(path.name, name, 1), "path": str(path), "name": name}
+
+    def change(self, edit: dict, wish: str, ready: dict, talk: list[dict], ai: str = "claude") -> str:
         """A request from the chat. The answer is an edit too; "same" says that only its reply or looks are new."""
         live, seen = Live(), edit["seen"]
-        live.wait(seen["words"], seen["length"], ["Claude"])
+        live.wait(seen["words"], seen["length"], [brain.name_of(ai)])
 
         def work(say):
-            answer = brain.make_change(seen, wish, edit["raw"], ready, talk, say, live)
+            answer = brain.make_change(seen, wish, edit["raw"], ready, talk, say, live, ai)
             key = self.add_edit(edit["path"], seen, answer["plan"] or edit["raw"], edit["name"])
             self.edits[key].update(reply=answer["reply"], looks=answer["looks"], same=not answer["plan"])
             if answer["plan"]:
@@ -207,7 +213,7 @@ class _Handler(BaseHTTPRequestHandler):
             if path.is_file() and path.is_relative_to(WEB.resolve()) and path.suffix in TYPES:
                 return self._file(path, TYPES[path.suffix])
         elif parts[1:] == ["hello"]:
-            return self._json({"claude": brain.signed_in()})
+            return self._json({"claude": brain.signed_in(), "gemini": bool(gemini.key())})
         elif parts[1:] == ["chats"]:
             return self._json({"chats": self.studio.chats.list()})
         elif parts[1] == "chats":
@@ -251,7 +257,7 @@ class _Handler(BaseHTTPRequestHandler):
         parts = url.path.strip("/").split("/")
         if len(parts) == 4 and parts[3] == "change" and (edit := self.studio.edits.get(parts[2])) and left < 200_000:
             ask = json.loads(self.rfile.read(left))
-            return self._json({"job": self.studio.change(edit, str(ask["wish"]), ask.get("ready", {}), ask.get("talk", []))})
+            return self._json({"job": self.studio.change(edit, str(ask["wish"]), ask.get("ready", {}), ask.get("talk", []), ask.get("ai", "claude"))})
         if len(parts) >= 3 and parts[1] == "chats" and self.studio.chats.known(parts[2]):
             if len(parts) == 3 and 0 < left < 50_000_000:
                 self.studio.save_chat(parts[2], json.loads(self.rfile.read(left)))
@@ -270,9 +276,9 @@ class _Handler(BaseHTTPRequestHandler):
         if url.path == "/api/voice" and 0 < left < 50_000_000:
             return self._json({"job": self.studio.hear(self.rfile.read(left), parse_qs(url.query).get("language", [None])[0])})
         if url.path == "/api/look" and 0 < left < 100_000:
-            prompt = self.rfile.read(left).decode("utf-8", "replace")
+            prompt, ai = self.rfile.read(left).decode("utf-8", "replace"), parse_qs(url.query).get("ai", ["claude"])[0]
             live = Live()
-            return self._json({"job": self.studio._job(lambda say: {"text": brain.make_look(prompt, say, live)}, live)})
+            return self._json({"job": self.studio._job(lambda say: {"text": brain.make_look(prompt, say, live, ai)}, live)})
         if len(parts) == 4 and parts[1] == "jobs" and parts[3] == "stop" and not left and (job := self.studio.jobs.get(parts[2])):
             job.stopped = True
             job.live.stop()
@@ -287,6 +293,8 @@ class _Handler(BaseHTTPRequestHandler):
             key = uuid.uuid4().hex
             self.studio.known[key] = (sorted(words, key=lambda w: w["start"]) or None, ready)
             return self._json({"words": key})
+        if parts[:2] in (["api", "ai"], ["api", "outside"]) and url.path != "/api/outside/video" and left < 2_000_000:
+            return self._other_ai(parts[1:], self.rfile.read(left).decode("utf-8", "replace"))
         if url.path == "/api/connect" and not left:
             return self._json({"job": self.studio.connect()})
         if url.path == "/api/photos" and 0 < left < 4_000_000:
@@ -295,7 +303,7 @@ class _Handler(BaseHTTPRequestHandler):
                 key = uuid.uuid4().hex
                 self.studio.photos[key] = (name, self.rfile.read(left))
                 return self._json({"photo": key})
-        if url.path != "/api/videos":
+        if url.path not in ("/api/videos", "/api/outside/video"):
             self.close_connection = True
             return self._json({"error": "This edit isn't here any more. Add the video again."}, 404)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -311,7 +319,38 @@ class _Handler(BaseHTTPRequestHandler):
         model = {"tiny": "base", "base": "small", "small": "medium", "large": HINDI_MODEL}.get(q.get("model", ""))
         if not model:  # the large one for Hindi is 1.6 GB: used by itself only once it is here, so that a first edit doesn't wait for it
             model = "auto" if is_here(HINDI_MODEL) else "small"
-        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, ready)})
+        if url.path == "/api/outside/video":
+            self.studio.outside.look(Job(lambda say: self.studio.look(path, name, model, q.get("language"), words, say)))
+            return self._json({})
+        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, ready, q.get("ai", "claude"))})
+
+    def _other_ai(self, parts: list[str], body: str):
+        """/api/ai: which AI answers here. /api/outside: other AI programs, see outside.py."""
+        out = self.studio.outside
+        try:
+            if parts == ["ai", "gemini"]:
+                gemini.save_key(body)
+                return self._json({"gemini": bool(gemini.key())})
+            if parts == ["ai", "tools"]:
+                return self._json({"tools": outside.tools()})
+            if parts == ["ai", "connect"]:
+                outside.connect(body)
+                return self._json({"tools": outside.tools()})
+            if parts == ["outside", "next"]:
+                return self._json(out.next())
+            if parts == ["outside", "no"]:
+                out.refuse(body or "The editor has no video to give.")
+                return self._json({})
+            if parts == ["outside", "watch"]:
+                return self._json(out.watch())
+            if parts == ["outside", "edit"]:
+                return self._json(out.edit(json.loads(body)))
+        except ConnectionError:  # the page was closed while it waited
+            self.close_connection = True
+            return
+        except (RuntimeError, ValueError, KeyError, OSError) as err:
+            return self._json({"error": str(err)}, 400)
+        self._json({"error": "Not found"}, 404)
 
 
 studio = Studio()

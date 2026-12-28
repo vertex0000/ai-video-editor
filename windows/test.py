@@ -9,7 +9,9 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
@@ -114,6 +116,22 @@ def use(page: Page, data: Path) -> None:
     print(beat)
     assert beat and "120" in beat[0] and "WORDS: none heard" in asked, "Claude was not told the beat"
 
+    step("Google Gemini, in a chat of its own")
+    page.click("#chatsBtn")
+    page.click("#newChat")
+    page.wait_for_timeout(2500)
+    page.click("#chatSettings")
+    page.select_option("#aiList", "gemini")
+    page.fill("#geminiKey", "not-a-real-key")
+    page.get_by_role("button", name="Connect Gemini").click()
+    page.get_by_role("button", name="Remove the Gemini key").wait_for()
+    add(page, "music.mp4", team=True, speech=False)
+    say(page, "gaane par edit karo")
+    assert "Gemini made this" in page.locator("#talk").inner_text(), "the edit is not from Gemini"
+    page.get_by_role("button", name="Remove the Gemini key").click()
+    page.locator("#geminiKey").wait_for()
+    page.select_option("#aiList", "claude")
+
     step("Back to the first chat")
     open_oldest(page)
     talk = page.locator("#talk").inner_text()
@@ -159,10 +177,55 @@ def save(page: Page) -> None:
     subprocess.run([APP / "python.exe", "-c", check, found[0]], cwd=APP, check=True)
 
 
+class Google(BaseHTTPRequestHandler):
+    """A stand-in for Google, which needs a real key."""
+
+    def answer(self, what: dict) -> None:
+        body = json.dumps(what).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:  # noqa: N802
+        self.answer({})
+
+    def do_POST(self) -> None:  # noqa: N802
+        sent = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert any("inline_data" in part for part in sent["contents"][0]["parts"]), "Gemini got no pictures"
+        self.answer({"candidates": [{"content": {"parts": [{"text": json.dumps({"about": "Gemini made this", "look": {"style": "clean"}, "sounds": [{"at": 2, "sound": "boom"}]})}]}}]})
+
+    def log_message(self, *_) -> None:
+        pass
+
+
+def google() -> str:
+    server = HTTPServer(("127.0.0.1", 0), Google)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}/models"
+
+
 # ---------- the program ----------
+# other AI programs start our MCP server from the settings that the app writes for them
+MCP = r'''import json, pathlib, subprocess, sys
+from ai_video_editor import outside
+sys.executable = sys.executable.replace("python.exe", "pythonw.exe")  # as in the app
+file = pathlib.Path(sys.argv[1])
+outside.add_server(file)
+s = json.loads(file.read_text(encoding="utf-8"))["mcpServers"]["ai-video-editor"]
+ask = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}}
+run = subprocess.Popen([s["command"], *s["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+run.stdin.write(json.dumps(ask) + "\n")
+run.stdin.flush()
+answer = run.stdout.readline()
+run.kill()
+assert "ai-video-editor" in answer, answer
+print("MCP server answers")'''
+
+
 def start() -> subprocess.Popen:
     # like the icon on the desktop does, but with a port through which Playwright can use the window
-    code = "import webview; webview.settings['REMOTE_DEBUGGING_PORT'] = 9333; from ai_video_editor.app import main; main()"
+    code = f"import webview; webview.settings['REMOTE_DEBUGGING_PORT'] = 9333; from ai_video_editor import gemini; gemini.URL = {google()!r}; from ai_video_editor.app import main; main()"
     return subprocess.Popen([APP / "pythonw.exe", "-c", code], cwd=APP, env=ENV)
 
 
@@ -199,6 +262,9 @@ def first() -> None:
     real = "from ai_video_editor import brain; brain.signed_in = lambda: True; assert not brain.find_claude(); brain.connect(print); print(brain.find_claude())"
     subprocess.run([APP / "python.exe", "-c", real], cwd=APP, check=True)
     subprocess.run([Path.home() / ".local/bin/claude.exe", "--version"], check=True)
+
+    step("Our MCP server, for other AI programs")
+    subprocess.run([APP / "python.exe", "-c", MCP, OUT / "mcp_config.json"], cwd=APP, check=True, timeout=120)
 
     FAKE.mkdir(exist_ok=True)
     shutil.copy(Path(__file__).with_name("stand_in.py"), FAKE)
