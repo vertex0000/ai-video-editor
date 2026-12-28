@@ -26,7 +26,7 @@ function findPanels() {
   for (const s of document.querySelectorAll("#panel > section[data-panel]")) {
     const id = s.dataset.panel;
     s.classList.add("dock");
-    if (LOOKS.includes(id)) continue;
+    if (LOOKS.includes(id) || id === "color") continue; // Colour is a page of its own (colour.js)
     const rail = document.querySelector(`#rail [data-tab="${id}"]`);
     PANELS[id] = { name: rail?.dataset.name || s.querySelector("h2")?.textContent || id, node: s, tool: true, side: "right" };
   }
@@ -52,14 +52,12 @@ const stack = (tabs, open, size) => ({ ...group(tabs.filter((id) => PANELS[id]),
 const project = () => split("col", [group(["library"], fr(1)), group(["chat"], fr(1))], left());
 const main = (...kids) => split("col", [split("row", kids, fr(1)), group(["timeline"], px(TIMELINE))], fr(1));
 const BUILT_IN = {
-  Default: () => split("row", [main(project(), group(["stage"], fr(1))), stack(["props", "presets", "captions", "word", "pauses", "color"], ["props", "presets"], right())]),
+  Default: () => split("row", [main(project(), group(["stage"], fr(1))), stack(["props", "presets", "captions", "word", "pauses"], ["props", "presets"], right())]),
   Standard: () => main(project(), group(["stage"], fr(1)), split("col", [group(["presets", "captions", "word", "pauses"], fr(1)), group(["props"], fr(1))], right())),
   Animation: () => main(group(["presets", "library"], right()), group(["stage"], fr(1)), group(["props"], right())),
-  Colour: () => main(group(["stage", "library"], fr(1)), group(["color", "props"], px(narrow() ? 340 : 460))),
   Minimal: () => main(group(["stage"], fr(1))),
   "All Panels": () => split("row", [main(project(), group(["stage"], fr(1))), stack(["props", ...tools()], ["props", "presets"], right())]),
 };
-if (!document.querySelector('#panel > [data-panel="color"]')) delete BUILT_IN.Colour;
 
 // ---------- what is kept in this browser ----------
 let name = "Default";
@@ -225,6 +223,7 @@ function changed() {
   render();
 }
 function use(n) {
+  document.documentElement.classList.remove("colour-page");
   name = n;
   layout = now[n] || original(n);
   max = focused = null;
@@ -331,9 +330,11 @@ function measure(n, r) {
 }
 const put = (node, { x, y, w, h }, z) => Object.assign(node.style, { left: `${x}px`, top: `${y}px`, width: `${Math.max(0, w)}px`, height: `${Math.max(0, h)}px`, zIndex: z });
 let seams = []; // the strips between panels: { node, split, i, z }
+const page = () => document.documentElement.classList.contains("colour-page"); // it lies over all panels
 /** Puts everything where the layout says. Runs on every step of a resize, so it makes no new elements. */
 function place() {
   if (!on) return null;
+  if (page()) return new Set();
   const a = area();
   rects.clear();
   measure(layout.tree, a);
@@ -609,7 +610,7 @@ const windowItems = () => [
   ...spaceItems(),
   null,
   { label: "Panels" },
-  ...Object.keys(PANELS).map((id) => ({ label: PANELS[id].name, on: !!groupOf(id), run: () => (groupOf(id) ? close(id) : open(id)) })),
+  ...Object.keys(PANELS).map((id) => ({ label: PANELS[id].name, on: !!groupOf(id), run: () => { document.documentElement.classList.remove("colour-page"); if (groupOf(id)) close(id); else open(id); } })),
 ];
 
 /** The workspace names at the right end of the tools. */
@@ -665,6 +666,9 @@ export function openPanel(id, showFolder) {
   if (LOOKS.includes(id)) { open("presets"); showFolder(id); } else if (PANELS[id]) open(id);
 }
 
+/** After the Colour page. */
+export const placePanels = () => { if (on) place(); };
+
 export function startPanels() {
   findPanels();
   load();
@@ -681,7 +685,7 @@ export function startPanels() {
     if (g && g !== focused) focus(g);
   }, true);
   addEventListener("keydown", (e) => { // ` makes the panel under the mouse as large as the window, and back
-    if (!on || e.key !== "`" || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]") || e.target.matches("input:not([type=range],[type=checkbox],[type=color],[type=file]), textarea, select")) return;
+    if (!on || page() || e.key !== "`" || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]") || e.target.matches("input:not([type=range],[type=checkbox],[type=color],[type=file]), textarea, select")) return;
     const g = max || (mouse && [...groups()].reverse().find((o) => inside(mouse, rects.get(o)))) || focused;
     if (g) { e.preventDefault(); maximize(g); }
   });
