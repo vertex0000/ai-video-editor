@@ -153,8 +153,21 @@ function sizeComp(moved) {
   }
   moved();
 }
+let redo = () => {};
+const steps = [0, 0.25, 0.5, 1, 2];
+/** by: 1 comes closer, -1 goes back. From "Fit" it goes to the next size that is larger or smaller. */
+export function zoomComp(by) {
+  if (!by) zoom = 0;
+  else {
+    const now = zoom || (Math.min((stage.clientWidth - 20) / view.width, (stage.clientHeight - 48) / view.height) * (devicePixelRatio || 1)), sizes = steps.slice(1);
+    zoom = by > 0 ? sizes.find((s) => s > now * 1.01) || sizes.at(-1) : sizes.findLast((s) => s < now * 0.99) || sizes[0];
+  }
+  $("compZoom").value = zoom;
+  redo();
+}
+export function panComp(dx, dy) { pan = [pan[0] + dx, pan[1] + dy]; redo(); }
 function startComp(moved) {
-  const redo = () => sizeComp(moved), steps = [...$("compZoom").options].map((o) => +o.value);
+  redo = () => sizeComp(moved);
   $("compZoom").onchange = (e) => { zoom = +e.target.value; pan = [0, 0]; redo(); };
   stage.addEventListener("wheel", (e) => {
     if (!inWorkspace() || view.hidden || (!zoom && !e.ctrlKey)) return;
@@ -197,21 +210,76 @@ function startProject() {
 
 // ---------- the search in the timeline ----------
 function startFind() {
-  const box = $("layerFind"), lanes = ["laneCaps", "laneGfx", "laneSnd"].map($);
+  const box = $("layerFind"), bars = ["capRows", "gfxRows", "vidRows"].map($), heads = ["capHeads", "gfxHeads", "vidHeads"].map($);
   const filter = () => {
     const find = box.value.trim().toLowerCase(), hits = [];
-    for (const lane of lanes) for (const item of lane.children) {
-      const hit = !find || item.textContent.toLowerCase().includes(find);
-      item.classList.toggle("miss", !hit);
-      if (find && hit) hits.push(item);
-    }
+    for (const item of $("laneCaps").children) item.classList.toggle("miss", !item.textContent.toLowerCase().includes(find));
+    bars.forEach((part, i) => {
+      let hit = true; // the numbers under a layer go with it
+      [...heads[i].children].forEach((head, k) => {
+        if (head.classList.contains("row")) hit = head.textContent.toLowerCase().includes(find);
+        for (const n of [head, part.children[k]]) n?.classList.toggle("gone", !hit);
+        if (find && hit && part.children[k]?.firstElementChild) hits.push(part.children[k].firstElementChild);
+      });
+    });
     return hits;
   };
-  for (const lane of lanes) new MutationObserver(filter).observe(lane, { childList: true });
+  for (const part of bars) new MutationObserver(filter).observe(part, { childList: true });
   box.oninput = () => {
     const first = filter().sort((a, b) => a.offsetLeft - b.offsetLeft)[0], s = $("scroller");
     if (first && (first.offsetLeft < s.scrollLeft || first.offsetLeft > s.scrollLeft + s.clientWidth - 40)) s.scrollLeft = first.offsetLeft - 40;
   };
+}
+
+// ---------- one panel for each thing ----------
+// On a computer every group of settings is a panel of its own, with the names that After Effects gives them where there is
+// one. On a phone they go back to their place in the page. A panel is [id, name, what moves into it].
+const SPREAD = [
+  ["character", "Character", ["#keyColour", "label:has(> #capSize)", "#fontBox"]],
+  ["align", "Align", ["#alignBox", "#behindRow", "#placeBox"]],
+  ["autocut", "Auto Cut", ["#cutBox"]],
+  ["info", "Info", ["#facts"]],
+  ["agents", "Agents", ["#teamRow", "#agentList", "#teamHint"], "local"],
+  ["broll", "B-Roll", ["#rollBox"], "local"],
+  ["skills", "Skills", ["#skillsBox"], "local"],
+  ["reference", "Reference Video", ["#likedBox"], "local"],
+];
+const LOCAL = location.hostname === "127.0.0.1";
+const homes = new Map(); // what moved -> a mark at its place in the page
+function spread() {
+  const wide = !phone.matches;
+  for (const [id, , parts, local] of SPREAD) {
+    if (local && !LOCAL) continue;
+    const box = document.querySelector(`[data-panel="${id}"]`);
+    for (const part of parts) {
+      const n = [...homes.keys()].find((o) => o.matches(part)) || document.querySelector(part);
+      if (!homes.has(n)) { const mark = document.createComment(part); n.before(mark); homes.set(n, mark); }
+      if (wide) box.append(n); else homes.get(n).after(n);
+      if (n.matches("details")) n.open = wide;
+    }
+  }
+}
+function makePanels() {
+  for (const [id, name, , local] of SPREAD) {
+    if (local && !LOCAL) continue;
+    const s = el("section");
+    s.dataset.panel = id;
+    s.append(el("h2", "", name));
+    $("panel").append(s);
+  }
+  // here they have no title to fold them with
+  for (const id of ["fontBox", "placeBox", "speech", "skillsBox", "likedBox"]) $(id).addEventListener("toggle", () => { if (!phone.matches) $(id).open = true; });
+}
+
+// ---------- buttons that have another place on a computer than on a phone ----------
+const phone = matchMedia("(max-width: 760px)");
+function arrange() {
+  const tools = document.querySelector(".tools");
+  if (!phone.matches) { $("toolEdits").append($("undoBtn"), $("redoBtn")); $("compPlay").append($("prevBtn"), $("playBtn"), $("nextBtn")); $("timeFoot").append(document.querySelector(".zoom")); return; }
+  const group = tools.querySelector(".edits");
+  group.prepend($("undoBtn"), $("redoBtn"));
+  tools.querySelector(".play").append($("prevBtn"), $("playBtn"), $("nextBtn"));
+  tools.append(document.querySelector(".zoom"));
 }
 
 /** moved: called when the picture has another place on the page. */
@@ -220,4 +288,6 @@ export function startLook(moved) {
   startComp(moved);
   startProject();
   startFind();
+  makePanels();
+  for (const f of [arrange, spread]) { f(); phone.addEventListener("change", f); }
 }
