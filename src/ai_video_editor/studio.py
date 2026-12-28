@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import brain
+from . import brain, reference
 from .live import Live, Stopped
 from .plan import WEB, check
 from .speech_model import is_here
@@ -63,6 +63,7 @@ class Studio:
         self.jobs: dict[str, Job] = {}
         self.photos: dict[str, tuple[str, bytes]] = {}  # id -> name and a small copy, for Claude to look at
         self.words: dict[str, list[dict]] = {}  # id -> words that the page knows already
+        self.liked: dict[str, dict] = {}  # id -> what reference.study() found in a video that the user likes
         self.server = None
         self.lock = threading.Lock()
 
@@ -84,7 +85,8 @@ class Studio:
         """raw: the plan as Claude wrote it. Raises PlanError if something in it is wrong."""
         plan = check(raw, seen["words"], seen["length"], list(seen.get("photos", {})))
         key = uuid.uuid4().hex
-        self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or []}
+        self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or [],
+                           "like": reference.check(raw) | {"id": seen["reference"]["id"]} if seen.get("reference") else None}
         return key
 
     def _job(self, work, live: Live | None = None) -> str:
@@ -92,13 +94,14 @@ class Studio:
         self.jobs[key] = Job(work, live)
         return key
 
-    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None) -> str:
-        live = Live()
+    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, liked: dict | None = None) -> str:
+        """liked: another video to take the manner of the edit from. Then one Claude does it all, because only who sees that video can follow it."""
+        live, team = Live(), team and not liked
 
         def work(say):
             seen = watch(str(path), model_size=model, language=language, words=words, on_status=say)
             seen["brief"] = seen["brief"].replace(path.name, name, 1)
-            seen["photos"] = photos or {}
+            seen["photos"], seen["reference"] = photos or {}, liked
             live.heard(seen["words"], seen["length"], ORDER if team else ["Claude"])
             raw, notes = make_team_plan(seen, wish, say, live) if team else (brain.make_plan(seen, wish, on_status=say, live=live), [])
             edit = self.add_edit(str(path), seen, raw, name, notes)
@@ -118,6 +121,22 @@ class Studio:
             return key
 
         return self._job(work, live)
+
+    def study(self, path: Path | None, name: str, link: str = "") -> str:
+        """Look at a video that the user likes, a file or a link to one. The job's result is its id in liked."""
+        def work(say):
+            with tempfile.TemporaryDirectory(dir=self.folder) as folder:
+                try:
+                    file, title = reference.fetch(link, Path(folder), say) if link else (path, name)
+                    found = reference.study(str(file), title, say)
+                finally:
+                    if path:
+                        path.unlink(missing_ok=True)
+            key = uuid.uuid4().hex
+            self.liked[key] = found | {"id": key}
+            return key
+
+        return self._job(work)
 
     def connect(self) -> str:
         return self._job(brain.connect)
@@ -185,7 +204,13 @@ class _Handler(BaseHTTPRequestHandler):
                 if not Path(edit["path"]).is_file():
                     return self._json({"error": "The video was moved or deleted."}, 404)
                 return self._file(Path(edit["path"]), mimetypes.guess_type(edit["path"])[0] or "video/mp4")
-            return self._json({k: edit[k] for k in ("name", "words", "plan", "team")})
+            return self._json({k: edit[k] for k in ("name", "words", "plan", "team", "like")})
+        elif len(parts) >= 3 and parts[1] == "liked" and (liked := self.studio.liked.get(parts[2])):
+            if parts[3:] == ["colours"]:
+                return self._bytes(liked["colours"], "image/jpeg")
+            if parts[3:] == ["picture"]:
+                return self._bytes(liked["sheets"][0], "image/jpeg")
+            return self._json({k: liked[k] for k in ("name", "short")})
         self._json({"error": "This edit isn't here any more. Ask Claude to make it again."}, 404)
 
     def do_POST(self):
@@ -218,7 +243,9 @@ class _Handler(BaseHTTPRequestHandler):
                 key = uuid.uuid4().hex
                 self.studio.photos[key] = (name, self.rfile.read(left))
                 return self._json({"photo": key})
-        if url.path != "/api/videos":
+        if url.path == "/api/liked" and not left and (link := parse_qs(url.query).get("link", [""])[0]):
+            return self._json({"job": self.studio.study(None, "", link)})
+        if url.path not in ("/api/videos", "/api/liked"):
             self.close_connection = True
             return self._json({"error": "This edit isn't here any more. Add the video again."}, 404)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -230,13 +257,15 @@ class _Handler(BaseHTTPRequestHandler):
                 left -= len(part)
         if left:
             return path.unlink()
+        if url.path == "/api/liked":
+            return self._json({"job": self.studio.study(path, name)})
         photos = dict(self.studio.photos[k] for k in q.get("photos", "").split(",") if k in self.studio.photos)
         words = [] if q.get("speech") == "0" else self.studio.words.pop(q.get("words", ""), None)
         # the page offers the small models for browsers; this computer can do better
         model = {"tiny": "base", "base": "small", "small": "medium", "large": HINDI_MODEL}.get(q.get("model", ""))
         if not model:  # the large one for Hindi is 1.6 GB: used by itself only once it is here, so that a first edit doesn't wait for it
             model = "auto" if is_here(HINDI_MODEL) else "small"
-        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words)})
+        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, self.studio.liked.get(q.get("liked", "")))})
 
 
 studio = Studio()

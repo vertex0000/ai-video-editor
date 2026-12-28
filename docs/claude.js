@@ -16,7 +16,17 @@ export const hello = async () => (await ask("/api/hello")).json();
 /** Install Claude Code if needed and sign in. */
 export const connectClaude = async (onStatus) => finish(await post("/api/connect"), onStatus);
 
-/** An edit that Claude made: { name, words, plan }. */
+/** Let the desktop tool study a video that the user likes. from: a file or a link. Returns its id. */
+export async function studyLiked(from, onStatus) {
+  const link = typeof from === "string";
+  return finish(await post(`/api/liked?${new URLSearchParams(link ? { link: from } : { name: from.name })}`, link ? undefined : from), onStatus);
+}
+/** What was found: { name, short }. */
+export const likedInfo = async (id) => (await ask(`/api/liked/${id}`)).json();
+/** One of its files: "picture" or "colours". */
+export const likedFile = async (id, what) => (await ask(`/api/liked/${id}/${what}`)).blob();
+
+/** An edit that Claude made: { name, words, plan, like }. */
 export const getEdit = async (id) => (await ask(`/api/edits/${encodeURIComponent(id)}`)).json();
 
 /** The same, with its video as a file. */
@@ -54,15 +64,15 @@ async function finish(job, onStatus, onEvents = null) {
 }
 const post = async (path, body) => (await (await ask(path, { method: "POST", headers: { "X-Editor": "1" }, body })).json()).job;
 
-/** Hand a video to the desktop tool, which lets Claude look at it. words: what is said, if known. speech: false to leave it out. onStatus(text, value) says how far it is. */
-export async function editWithClaude(file, { model, language, wish, team, photos, words, speech }, onStatus, onEvents) {
+/** Hand a video to the desktop tool, which lets Claude look at it. words: what is said, if known. speech: false to leave it out. liked: a studied video to edit it like. onStatus(text, value) says how far it is. */
+export async function editWithClaude(file, { model, language, wish, team, photos, words, speech, liked }, onStatus, onEvents) {
   onStatus("Passing the video to the desktop tool");
   const sent = [];
   for (const { name, preview } of photos) {
     sent.push((await (await ask(`/api/photos?${new URLSearchParams({ name })}`, { method: "POST", headers: { "X-Editor": "1" }, body: preview })).json()).photo);
   }
   const known = words?.length ? (await (await ask("/api/words", { method: "POST", headers: { "X-Editor": "1" }, body: JSON.stringify(words) })).json()).words : "";
-  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, team: team ? "1" : "", photos: sent.join(","), words: known, speech: speech ? "1" : "0" })}`, file), onStatus, onEvents);
+  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, team: team ? "1" : "", photos: sent.join(","), words: known, speech: speech ? "1" : "0", liked: liked || "" })}`, file), onStatus, onEvents);
 }
 
 /** Ask Claude to change an edit it made. */

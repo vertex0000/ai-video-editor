@@ -468,6 +468,17 @@ html:not(.ws) .cp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: c
 html:not(.ws) .cp-bar .f { width: 100%; }
 .cp-bar select { width: auto; }
 
+/* a video the edit should be like */
+#likedBox { margin: 12px 0; }
+.liked { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+.liked img { width: 84px; height: 84px; object-fit: cover; object-position: left top; border-radius: 6px; }
+.liked p { margin: 0; }
+.liked b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.liked small { color: var(--muted); font-size: 13px; }
+.liked .btn { grid-column: 1 / -1; }
+.liked-add { display: flex; gap: 8px; margin-top: 8px; }
+.liked-add input { flex: 1; }
+
 /* photos for Claude's edit */
 .photos { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .photos button { width: 60px; height: 60px; padding: 4px; border-radius: 8px; border: 1px solid #ffffff22; background: #ffffff10; cursor: pointer; }

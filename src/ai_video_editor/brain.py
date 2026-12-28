@@ -12,6 +12,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from . import reference
 from .live import Agent, Live, Stopped
 from .plan import PlanError, check, guide
 
@@ -184,13 +185,20 @@ def need_claude() -> str:
 
 
 def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=lambda text: None, live: Live | None = None) -> dict:
-    """seen: what watch() returned. before: an earlier plan that the wish is about. Gives back the plan as Claude wrote it."""
-    claude, photos = need_claude(), list(seen.get("photos") or {})
+    """seen: what watch() returned, with what reference.study() returned as "reference" when the edit should be like another video. before: an earlier plan that the wish is about. Gives back the plan as Claude wrote it."""
+    claude, photos, liked = need_claude(), list(seen.get("photos") or {}), seen.get("reference")
+
+    def test(plan: dict) -> None:
+        check(plan, seen["words"], seen["length"], photos)
+        if liked:
+            reference.check(plan)
+
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
         prompt = "\n\n".join([
             guide(photos),
             lay_out(seen, folder),
             seen["brief"],
+            reference.brief(liked, folder, seen["length"], again=bool(before)) if liked else "",
             MATERIAL,
             f"This is the plan you made before:\n{json.dumps(before, ensure_ascii=False)}\n\nChange only what the user asks for and copy everything else exactly. This time \"about\" is your short answer to the user: what you changed." if before else "",
             f"The user says: {wish.strip()}" if wish.strip() else "",
@@ -198,6 +206,6 @@ def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=
         ])
         on_status("Claude is changing the edit" if before else "Claude is watching the video and planning the edit")
         agent = Agent(live, "Claude")
-        plan = ask_json(claude, prompt, folder, lambda plan: check(plan, seen["words"], seen["length"], photos), on_retry=lambda: on_status("Claude is correcting its plan"), agent=agent)
+        plan = ask_json(claude, prompt, folder, test, on_retry=lambda: on_status("Claude is correcting its plan"), agent=agent)
         agent.done("Edit ready")
         return plan

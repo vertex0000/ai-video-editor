@@ -72,10 +72,11 @@ def _pictures(path: str) -> tuple[list[tuple[float, Image.Image]], list[float], 
     return [(t, img) for t, img, _ in seen], shots, length
 
 
-def _sheets(pictures: list[tuple[float, Image.Image]]) -> list[bytes]:
+def _sheets(pictures: list[tuple[float, Image.Image]], cols: int = 0, rows: int = 0) -> list[bytes]:
     """Several pictures per sheet, each marked with its time."""
     w, h = pictures[0][1].size
-    cols, rows = (5, 2) if h > w else (3, 4)
+    if not cols:
+        cols, rows = (5, 2) if h > w else (3, 4)
     font = ImageFont.load_default(26)
     sheets = []
     for i in range(0, len(pictures), cols * rows):
@@ -85,7 +86,7 @@ def _sheets(pictures: list[tuple[float, Image.Image]]) -> list[bytes]:
         for n, (t, img) in enumerate(part):
             x, y = n % cols * w, n // cols * h
             sheet.paste(img, (x, y))
-            label = f"{t:.1f}s"
+            label = f"{t:.2f}s" if cols == 6 else f"{t:.1f}s"
             draw.rectangle((x, y, x + draw.textlength(label, font) + 12, y + 34), fill="black")
             draw.text((x + 6, y + 2), label, "yellow", font)
         sheets.append(sheet)

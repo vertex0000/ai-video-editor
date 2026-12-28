@@ -16,6 +16,7 @@ import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=25";
 import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude, stopClaude } from "./claude.js?v=25";
 import { hinglishWords } from "./hinglish.js?v=25";
 import { liveScreen } from "./live.js?v=25";
+import { likedBox, likedGrade, linkIn } from "./reference.js?v=25";
 import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=25";
 
 const $ = (id) => document.getElementById(id);
@@ -1613,8 +1614,22 @@ async function applyEdits(edits) {
       }
     } catch (err) { console.error(err); }
   }
+  // an edit like another video: its colours, and what the plan has no word for
+  const { like } = edits.at(-1), likeNew = like && !same(like, last && made.get(edits[0].m.id)?.like);
+  let grade = null, gradeNew = likeNew && (!P.grade || P.grade.liked);
+  if (gradeNew) {
+    try {
+      const frames = [], spots = P.clips.length > 11 ? P.clips.filter((_, i) => i % Math.ceil(P.clips.length / 12) === 0).map((c) => [c.mediaId, (c.s + c.e) / 2])
+        : P.clips.flatMap((c) => [0.2, 0.5, 0.8].map((k) => [c.mediaId, c.s + (c.e - c.s) * k]));
+      for (const [id, src] of spots) frames.push(await colour.frameAt(id, src, 160));
+      grade = await likedGrade(like, frames);
+    } catch (err) { console.error(err); gradeNew = false; }
+  }
   const color = P.highlight;
   change(() => {
+    if (gradeNew) P.grade = grade;
+    if (likeNew && like.caps != null) P.caps = like.caps;
+    if (likeNew && like.glow != null) P.glow = like.glow;
     if (P.behind) P.behindY = y;
     P.graphics = [
       ...P.graphics,
@@ -1626,7 +1641,7 @@ async function applyEdits(edits) {
   });
   undoStack.length = Math.min(depth, undoStack.length);
   undoStack.push(before);
-  for (const { m, id, plan } of edits) made.set(m.id, { id, plan });
+  for (const { m, id, plan, like } of edits) made.set(m.id, { id, plan, like });
   setScale(fitScale());
   show(0);
 
@@ -1639,6 +1654,7 @@ async function applyEdits(edits) {
   count(items.sounds.length, "sound");
   addMessage(edits.map((e) => e.plan.about).join("\n\n"));
   for (const { team } of edits) if (team?.length) addMessage(team.map((a) => `${a.who}: ${a.note}`).join("\n"));
+  if (likeNew) addMessage([`Like the video you chose: ${like.same}`, like.different && `Not the same: ${like.different}`, grade && "Its colours are matched too. Colour has a strength for them."].filter(Boolean).join("\n\n"));
   if (!last) addMessage(`On the timeline now: ${found.join(", ")}. Press play. Tap anything to change it${canAskClaude ? ", or tell me what to change" : ""}.`);
 }
 
@@ -1646,7 +1662,11 @@ async function applyEdits(edits) {
 async function claudeEdit(wish = "") {
   if (!canAskClaude) { openTab("auto"); return; }
   for (const p of photos) photoIds.set(p.name, p.id);
-  const list = usedMedia(), again = wish && list.every((m) => made.has(m.id));
+  let from = ""; // a link in what was asked: a video to edit it like
+  [from, wish] = linkIn(wish);
+  asked.forEach((text, i) => { const [link, rest] = linkIn(text); from ||= link; asked[i] = rest; });
+  if (from) await liked.use(from);
+  const list = usedMedia(), again = !from && wish && list.every((m) => made.has(m.id));
   if (!again && wish && !asked.includes(wish)) asked.push(wish);
   stopClaude(false);
   const status = (text, value = null) => say(text, { value, canStop: true }), edits = [];
@@ -1656,7 +1676,7 @@ async function claudeEdit(wish = "") {
     let id;
     try {
       id = again ? await changeEdit(made.get(m.id).id, wish, both, live.events)
-      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), team: $("autoTeam").checked, photos, speech: $("autoSpeech").checked,
+      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), team: $("autoTeam").checked, photos, speech: $("autoSpeech").checked, liked: liked.id(),
         words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })) }, both, live.events);
       await live.finish();
     } finally { live.close(); }
@@ -1668,6 +1688,7 @@ async function claudeEdit(wish = "") {
 
 $("stopBtn").onclick = () => { stopClaude(); $("stopBtn").hidden = true; };
 
+const liked = likedBox($("likedBox"), { task, say, begin: () => stopClaude(false), changed: () => renderControls() });
 let canAskClaude = false;
 const asked = []; // what was typed before there was a video
 function send() {
