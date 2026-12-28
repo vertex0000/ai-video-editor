@@ -129,7 +129,7 @@ Tip: copy the file path with **Shift + right-click → Copy as path** (Windows) 
 | `position` | `bottom`, `middle`, `top` |
 | `font` | Any font installed on your computer, e.g. `"Montserrat ExtraBold"` |
 | `max_words` | Words per caption line |
-| `model_size` | `tiny`, `base`, `small` (default), `medium`, `large-v3`. Bigger = more accurate, slower |
+| `model_size` | `tiny`, `base`, `small` (default), `medium`, `large-v3`. Bigger = more accurate, slower. Hindi uses at least `small` |
 | `language` | `en`, `hi`, … Empty = auto-detect. Hindi is written in Hinglish: `aaj hum baat karenge` |
 
 ---

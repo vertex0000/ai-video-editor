@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import sys
 from functools import lru_cache
 from pathlib import Path
 
 from .hinglish import hinglish_words, to_hinglish
 
+TOO_SMALL_FOR_HINDI = {"tiny", "base"}  # they get many Hindi words wrong
 HEARD_AS_HINDI = {"ur", "sa", "ne", "sd"}  # what Whisper often takes spoken Hindi for
 
 
@@ -29,19 +31,30 @@ def transcribe(
 
     Returns {"language", "duration", "text", "words": [{"word", "start", "end"}], "json_path"}.
     model_size: tiny, base, small, medium, large-v3 (bigger = better but slower).
-    language: e.g. "en", "hi". None = auto-detect. Hindi is written in Hinglish.
+    language: e.g. "en", "hi". None = auto-detect. Hindi is written in Hinglish,
+    and heard with "small" where tiny or base was asked for.
     """
     compute_type = "int8" if device in ("auto", "cpu") else "float16"
-    model = _load_model(model_size, device, compute_type)
-    listen = lambda lang: model.transcribe(  # noqa: E731 - the words are only worked out when they are read below
-        str(video_path),
-        language=lang,
-        word_timestamps=True,
-        vad_filter=False,  # keep real timings; we cut silences ourselves
-    )
-    segments, info = listen(language or None)
-    if not language and info.language in HEARD_AS_HINDI:
-        segments, info = listen("hi")
+
+    def listen(size: str, lang: str | None):  # the words are only worked out when they are read below
+        return _load_model(size, device, compute_type).transcribe(
+            str(video_path),
+            language=lang,
+            word_timestamps=True,
+            vad_filter=False,  # keep real timings; we cut silences ourselves
+        )
+
+    heard, segments = language or None, None
+    if not heard:
+        segments, info = listen(model_size, None)
+        heard = "hi" if info.language in HEARD_AS_HINDI else info.language
+    if heard == "hi" and model_size in TOO_SMALL_FOR_HINDI:
+        try:
+            segments, info = listen("small", heard)
+        except Exception as err:  # noqa: BLE001 - no internet: the chosen one will do
+            print(f"The better speech AI for Hindi did not load: {err}", file=sys.stderr)
+    if segments is None or info.language != heard:
+        segments, info = listen(model_size, heard)
     words = []
     text_parts = []
     for seg in segments:
