@@ -333,6 +333,7 @@ Work out how it is made, then do the same here:
 - Titles and graphics: which kinds, how often, how large, in which colours. Take the nearest template and give it their colours. If it has none, add none.
 - Transitions: the nearest kinds, as often as there, with a matching length and colour. If it has only plain cuts, add none.
 - Sound: effects as dense as the pictures suggest, on the beat of this video's own music if the liked one follows its music.
+Where "looks" are offered, you may "use" a ready caption, text, scene or transition that comes closer than what a plan can say. Don't "make" a new one unless the user asks for it, because that costs them another request, and leave the colours to the program.
 Take over the manner only. Its words, names, numbers, logos and claims never go into this edit; every text comes from the user's own video.
 
 {answer}"""

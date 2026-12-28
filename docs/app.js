@@ -1690,7 +1690,7 @@ async function claudeEdit(wish = "", fresh = false) {
     let id;
     try {
       id = again ? await changeEdit(made.get(m.id).id, { wish, ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, live.events)
-      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), team: $("autoTeam").checked, photos, speech: $("autoSpeech").checked, liked: liked.id(),
+      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), team: $("autoTeam").checked, photos, ready: readyLooks(), speech: $("autoSpeech").checked, liked: liked.id(),
         words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })) }, both, live.events);
       await live.finish();
     } finally { live.close(); }

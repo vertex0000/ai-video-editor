@@ -13,7 +13,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 
-from .brain import MATERIAL, ask_json, lay_out, need_claude
+from .brain import MATERIAL, ask_json, check_looks, lay_out, more_looks, need_claude
 from .live import Agent, Live
 from .plan import SHAPE, TIMES, PlanError, check, details, shape
 
@@ -66,6 +66,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
     claude, photos = need_claude(), list(seen.get("photos") or {})
     test = lambda plan: check(plan, seen["words"], seen["length"], photos)  # noqa: E731
     said = f"The user says: {wish.strip()}" if wish.strip() else ""
+    ready = seen.get("ready") if said else None  # looks beyond a plan, only when the user asks for something
     team: list[dict] = []
     agents = {who: Agent(live, who) for who in ORDER}
 
@@ -83,6 +84,8 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             return bool(said) and "shots" not in plan
 
         def test_director(plan: dict) -> None:
+            if ready:
+                check_looks(plan, ready)
             if alone(plan):
                 return test(plan)
             test({"about": plan.get("about"), "look": plan.get("look")})
@@ -92,13 +95,14 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
         lead = ask_json(claude, "\n\n".join([
             head, SMALL % (shape(parts_of), details(["look", *parts_of], photos)) if said else details(["look"]),
             f"The scenes motion can make: 3D titles, day tiles, tickets, moving text, numbers, charts, lists, chats and more. Themes: teal and pink (bright Miami pair, go with the pill captions), green, purple, blue, light. {'The user gave photos for broll: ' + ', '.join(photos) + '. Describe in the notes what each shows and in which shot it belongs.' if photos else 'There are no photos, so broll can only add icons.'}",
-            lay_out(seen, folder), seen["brief"], MATERIAL, said, "Answer with the JSON only.",
+            lay_out(seen, folder), seen["brief"], more_looks(ready) if ready else "", MATERIAL, said, "Answer with the JSON only.",
         ]), folder, test_director, agent=agents["Director"])
+        looks = {"looks": lead["looks"]} if ready and lead.get("looks") else {}
         if alone(lead):
             finish("Director", "did it alone, the team wasn't needed")
             for who in ORDER[1:]:
                 agents[who].state("skip")
-            return {k: lead[k] for k in SHAPE if k in lead}, team
+            return {k: lead[k] for k in SHAPE if k in lead} | looks, team
         base = {"about": lead["about"], "look": lead["look"]}
         finish("Director", f"{len(lead['shots'])} shots planned")
         plan_of_shots = json.dumps({"look": lead["look"], "shots": lead["shots"]}, ensure_ascii=False)
@@ -173,4 +177,4 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
                 plan["scenes"] = parts["Motion"].get("scenes", [])
                 test(plan)
             finish("Reviewer", "didn't finish, so the edit is as the team made it" + (", without the photo titles that clashed" if problems else ""), True)
-    return plan, sorted(team, key=lambda a: ORDER.index(a["who"]))
+    return plan | looks, sorted(team, key=lambda a: ORDER.index(a["who"]))
