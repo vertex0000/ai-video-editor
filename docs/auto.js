@@ -31,13 +31,26 @@ function clipAt(clips, mediaId, t) {
 /**
  * The edit for one video, on a timeline that starts at 0.
  * now: the clips as they are, when the cuts should stay. from: remembers which wish of Claude a graphic came from.
+ * jumps: where the picture jumps at a cut, as the times it goes on after.
  * Returns { clips, words, scenes, big, icons, broll, sounds }; the last five still need the editor's own defaults.
  */
-export function buildEdit(plan, words, mediaId, duration, now = null) {
+export function buildEdit(plan, words, mediaId, duration, now = null, jumps = []) {
   const full = [{ id: uid(), mediaId, s: 0, e: duration }];
-  const clips = now || cutUp(plan, full, mediaId);
+  const clips = now || easeJumps(cutUp(plan, full, mediaId), jumps);
   const place = (kind) => remapItems((plan[kind] || []).map((o) => ({ ...o, from: `${kind}:${JSON.stringify(o)}` })), full, clips);
   return { clips, words: planWords(words, plan), scenes: place("scenes"), big: place("big_words"), icons: place("icons"), broll: place("broll"), sounds: place("sounds") };
+}
+
+const CLOSER = 1.1;
+/** Come closer at one jump and go back at the next: then it looks like a second camera instead of a mistake. */
+function easeJumps(clips, jumps) {
+  let near = false;
+  return clips.map((c, i) => {
+    const before = clips[i - 1];
+    if (before && jumps.some((t) => Math.abs(t - c.s) < 0.03)) near = !near;
+    else if (before && Math.abs(before.e - c.s) > 0.05) near = false; // another shot
+    return near ? { ...c, near: CLOSER } : c;
+  });
 }
 
 function cutUp(plan, full, mediaId) {

@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="panels.css?v=28">
 <link rel="stylesheet" href="live.css?v=28">
 <link rel="stylesheet" href="extras.css?v=28">
+<link rel="stylesheet" href="workspace.css?v=28">
 </head>
 <body data-tab="library">
 
@@ -46,9 +47,31 @@
   <symbol id="i-colour" viewBox="0 0 24 24"><circle cx="12" cy="8.500" r="5"/><circle cx="8.500" cy="14.500" r="5"/><circle cx="15.500" cy="14.500" r="5"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-presets" viewBox="0 0 24 24"><path d="M4 6h6l2 2.500h8V19H4zM12 11v5M9.500 13.500h5"/></symbol>
+  <symbol id="i-select" viewBox="0 0 24 24"><path class="solid" d="M6 3v16l4.200-4 2.600 6 2.700-1.200-2.600-5.800H19z"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 12V5.500a1.500 1.500 0 0 1 3 0V11M11 10.500v-6a1.500 1.500 0 0 1 3 0V11M14 11V6a1.500 1.500 0 0 1 3 0v7.500c0 4-2 7-5.500 7-3 0-4.300-1.500-5.700-4L4 13.200c-.6-1.200 1-2.200 2-1.200l2 2.200"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="m15 15 5.500 5.500"/></symbol>
+  <symbol id="i-razor" viewBox="0 0 24 24"><path d="m4 15 9.500-9.500a2 2 0 0 1 2.800 0l2.200 2.200a2 2 0 0 1 0 2.800L9 20zM9 10l5 5"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="14" rx="1"/><path d="M8 5v14M16 5v14M3.500 9.500H8M3.500 14.500H8M16 9.500h4.500M16 14.500h4.500"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path class="solid" d="M5.500 11h13v9h-13z"/><path d="M8.500 11V8a3.500 3.500 0 0 1 7 0v3"/></symbol>
+  <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c0-4 3.300-6.500 7.500-6.500s7.500 2.500 7.500 6.500"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path class="solid" d="M4 4h8l8.500 8.500-8 8L4 12z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3.500 8h4l1.500-2.500h6L16.500 8h4v11h-17z"/><circle cx="12" cy="13" r="3.300"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
 </svg>
 
+<div id="toolbox" role="toolbar" aria-label="Tools">
+  <button data-tool="select" title="Selection Tool (V)" aria-label="Selection Tool"><svg><use href="#i-select"/></svg></button>
+  <button data-tool="hand" title="Hand Tool (H): move the view" aria-label="Hand Tool"><svg><use href="#i-hand"/></svg></button>
+  <button data-tool="zoom" title="Zoom Tool (Z): click to come closer, Alt and a click to go back" aria-label="Zoom Tool"><svg><use href="#i-zoom"/></svg></button>
+  <i></i>
+  <button data-tool="cut" title="Cut Tool (C): click a layer on the timeline to split it there" aria-label="Cut Tool"><svg><use href="#i-razor"/></svg></button>
+  <button data-tool="text" title="Type Tool (T): click on the picture to write there" aria-label="Type Tool"><svg><use href="#i-text"/></svg></button>
+  <i></i>
+  <span id="toolEdits"></span>
+  <i></i>
+  <label title="Dragged layers stick to the playhead, to cuts and to each other"><input type="checkbox" id="snapping"> Snapping</label>
+  <i></i>
+</div>
 <nav class="rail" id="rail" aria-label="Tools">
   <button data-tab="library" data-name="Project"><svg><use href="#i-library"/></svg><span>Project</span></button>
   <button data-tab="auto" data-name="Claude"><svg><use href="#i-claude"/></svg><span>Claude</span></button>
@@ -65,7 +88,7 @@
 
 <header class="top">
   <h1>AI Video Editor</h1>
-  <button id="windowBtn" aria-haspopup="menu" aria-expanded="false">Window</button>
+  <div class="menus" id="menus" role="menubar"><button id="windowBtn" aria-haspopup="menu" aria-expanded="false">Window</button></div>
   <p class="facts" id="facts" hidden></p>
   <label class="shape"><span class="sr">Video shape</span>
     <select id="aspect">
@@ -110,10 +133,11 @@
       <label class="f inline">Somebody speaks in the video <input type="checkbox" id="autoSpeech" checked></label>
       <p class="hint">Switch it off for a video with only music: the edit starts at once and works from the pictures and the beat.</p>
         <label class="f inline" id="teamRow">Work as a team of agents <input type="checkbox" id="autoTeam" checked></label>
+        <div id="agentList"></div>
         <p class="hint" id="teamHint">A director plans every shot, then separate agents do the cuts, captions, motion, pictures and sounds, and one checks it all. That is 4 to 7 requests to Claude for each video. Switch it off for one Claude doing everything in 1 request, to spare your plan. Later changes in the chat are always made by one.</p>
         <label class="f inline">Show me a preview before a big edit is kept <input type="checkbox" id="autoReview" checked></label>
         <label class="f inline">Start as soon as I add a video, without asking me <input type="checkbox" id="autoStart"></label>
-        <h3>Clips over the speech (B-roll)</h3>
+        <div id="rollBox"><h3>Clips over the speech (B-roll)</h3>
         <label class="f inline">Add free clips that match what is said <input type="checkbox" id="autoClips" checked></label>
         <p class="hint">They come from Pexels, which gives everybody a free key. <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">Get your key</a>, then paste it here once. Only the search words go to Pexels. <span id="clipKeyState"></span></p>
         <label class="sr" for="clipKey">Pexels key</label>
@@ -127,7 +151,7 @@
           <input type="file" id="photoFile" accept="image/*" multiple class="sr">
         </label>
         <div class="photos" id="photos"></div>
-        <p class="hint">You don't need photos: the video itself is edited. If you add some, they can go under 3D titles. People are cut out by themselves; for things and animals use a PNG with a see-through background.</p>
+        <p class="hint">You don't need photos: the video itself is edited. If you add some, they can go under 3D titles. People are cut out by themselves; for things and animals use a PNG with a see-through background.</p></div>
       <button class="btn block" id="againBtn" data-task hidden>Make the whole edit again from zero</button>
       <p class="hint" id="autoPrivacy">Still pictures from the video and the words said in it go to Claude, through your own Claude account, and count towards your plan. The video file stays on this computer. The language and quality of the speech AI are set in Captions.</p>
     </div>
@@ -143,13 +167,25 @@
     <div id="captionTop"><button class="btn primary block" id="captionBtn" data-task>Make captions</button></div>
     <div class="styles" id="styles" data-folder="Captions"></div>
     <button class="make" data-script="caption"><svg><use href="#i-code"/></svg><span>Make a style from a picture</span></button>
-    <div class="f">Key word colour
+    <div class="f" id="keyColour">Key word colour
       <div class="swatches" id="swatches"><input type="color" id="highlight" title="Any colour" aria-label="Key word colour: any colour"></div>
     </div>
     <label class="f">Size <input type="range" id="capSize" min="0.5" max="1.6" step="0.02"></label>
+    <div id="alignBox" class="desk-only">
+      <p class="what">Align layers to the picture</p>
+      <div class="aligns">
+        <button data-align="x 0.16" title="Left" aria-label="Align left"><svg viewBox="0 0 24 24"><path d="M4 3v18M7 7h11v4H7zM7 14h6v4H7z"/></svg></button>
+        <button data-align="x 0.5" title="Middle, left to right" aria-label="Align to the middle, left to right"><svg viewBox="0 0 24 24"><path d="M12 3v18M6 7h12v4H6zM9 14h6v4H9z"/></svg></button>
+        <button data-align="x 0.84" title="Right" aria-label="Align right"><svg viewBox="0 0 24 24"><path d="M20 3v18M6 7h11v4H6zM11 14h6v4h-6z"/></svg></button>
+        <button data-align="y 0.16" title="Top" aria-label="Align to the top"><svg viewBox="0 0 24 24"><path d="M3 4h18M7 7v11h4V7zM14 7v6h4V7z"/></svg></button>
+        <button data-align="y 0.5" title="Middle, up and down" aria-label="Align to the middle, up and down"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 6v12h4V6zM14 9v6h4V9z"/></svg></button>
+        <button data-align="y 0.84" title="Bottom" aria-label="Align to the bottom"><svg viewBox="0 0 24 24"><path d="M3 20h18M7 6v11h4V6zM14 11v6h4v-6z"/></svg></button>
+      </div>
+      <p class="hint">Select layers first. With nothing selected it moves all captions.</p>
+    </div>
     <label class="f inline" id="behindRow">Behind the person <input type="checkbox" id="behind"></label>
     <p class="hint">Drag a caption on the video to move it.</p>
-    <details class="more">
+    <details class="more" id="fontBox">
       <summary>Font and look</summary>
       <label class="f">Font <select id="font"></select></label>
       <label class="f inline">Text colour <input type="color" id="textColor"></label>
@@ -162,7 +198,7 @@
         </select>
       </label>
     </details>
-    <details class="more">
+    <details class="more" id="placeBox">
       <summary>Position and zoom</summary>
       <label class="f">Left to right <input type="range" id="capX" min="0.02" max="0.98" step="0.01"></label>
       <label class="f">Up and down <input type="range" id="capY" min="0.02" max="0.98" step="0.01"></label>
@@ -240,7 +276,7 @@
     <label class="f">Length <input type="range" id="trLen" min="0.15" max="1" step="0.05"></label>
     <label class="f inline">Flash and circle colour <input type="color" id="trColor"></label>
     <label class="f">Sound with every transition <select id="trSound"></select></label>
-    <hr>
+    <div id="cutBox"><hr>
     <h2>Cut the pauses</h2>
     <label class="f">Cut pauses longer than <output id="minSilVal"></output>
       <input type="range" id="minSilence" min="0.2" max="1.5" step="0.1" value="0.5">
@@ -250,7 +286,7 @@
     </label>
     <button class="btn primary block" id="cutBtn" data-task>Cut the pauses</button>
     <button class="btn block" id="restoreBtn" data-task>Bring everything back</button>
-    <p class="hint">More accurate after captions are made, because it then cuts between words.</p>
+    <p class="hint">More accurate after captions are made, because it then cuts between words.</p></div>
   </section>
 </aside>
 
@@ -263,7 +299,9 @@
   <div class="comp">
     <select id="compZoom" aria-label="Zoom"><option value="0" id="compFit">Fit</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option><option value="2">200%</option></select>
     <span id="compSize"></span>
+    <button id="frameBtn" title="Save this picture (PNG)" aria-label="Save this picture"><svg><use href="#i-camera"/></svg></button>
     <span id="compTime"></span>
+    <span id="compPlay"></span>
   </div>
 </main>
 
@@ -310,9 +348,9 @@
 <section class="timeline" aria-label="Timeline">
   <h2 class="tab">Timeline</h2>
   <div class="tools">
-    <span class="time"><b id="now">0:00.0</b> / <span id="total">0:00.0</span></span>
+    <span class="time"><b id="now">0:00.0</b> <span class="of">/ <span id="total">0:00.0</span></span><small id="frames"></small></span>
     <input type="search" class="find" id="layerFind" placeholder="Search" aria-label="Search the timeline">
-    <span class="group">
+    <span class="group edits">
       <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
       <button id="redoBtn" title="Redo (Ctrl+Y)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
       <button id="splitBtn" title="Split at the playhead (S)" aria-label="Split"><svg><use href="#i-split"/></svg></button>
@@ -333,24 +371,36 @@
     </span>
   </div>
   <div class="tracks">
-    <div class="heads">
-      <div><span class="cols">Layer Name</span></div>
-      <div class="c"><button id="showCaptions" aria-label="Show captions"><svg><use href="#i-eye"/></svg></button><i></i><span>Captions</span></div>
+    <div class="heads" id="heads">
+      <div class="cols">
+        <button class="a-eye" data-do="all" data-for="showGraphics" title="Show or hide all graphics" aria-label="Show or hide all graphics"><svg><use href="#i-eye"/></svg></button>
+        <button class="a-snd" data-do="all" data-for="showSounds" title="Switch all added sounds on or off" aria-label="Switch all added sounds on or off"><svg><use href="#i-sound"/></svg></button>
+        <span class="a-lock"><svg><use href="#i-lock"/></svg></span><span class="a-label"><svg><use href="#i-tag"/></svg></span><span class="a-num">#</span><span class="a-name">Layer Name</span>
+        <span class="a-person" title="Behind the person"><svg><use href="#i-person"/></svg></span><span class="a-fx">fx</span><span class="a-in">In</span><span class="a-len">Duration</span>
+      </div>
+      <div class="c"><button id="showCaptions" class="a-eye" aria-label="Show captions"><svg><use href="#i-eye"/></svg></button><button class="a-lock desk-only" id="capLock" data-do="lock" title="Lock" aria-label="Lock captions"><svg><use href="#i-lock"/></svg></button><button class="fold a-fold desk-only" id="foldCaptions" data-do="fold" data-key="captions" aria-label="Show every caption"></button><i class="a-label"></i><b class="a-num desk-only">1</b><span class="a-name">Captions</span></div>
+      <div class="rows" id="capHeads"></div>
+      <div class="rows" id="gfxHeads"></div>
       <div class="g"><button id="showGraphics" aria-label="Show graphics"><svg><use href="#i-eye"/></svg></button><i></i><span>Graphics</span></div>
       <div class="s"><button id="showSounds" aria-label="Play sounds"><svg><use href="#i-sound"/></svg></button><i></i><span>Sounds</span></div>
-      <div class="v"><button id="soundBtn" aria-label="Sound"><svg><use href="#i-sound"/></svg></button><i></i><span>Video</span></div>
+      <div class="v"><button id="soundBtn" class="a-snd" aria-label="Sound"><svg><use href="#i-sound"/></svg></button><button class="fold a-fold desk-only" id="foldClips" data-do="fold" data-key="clips" aria-label="Show every clip"></button><i class="a-label"></i><b class="a-num desk-only" id="videoNumber">2</b><span class="a-name">Video</span></div>
+      <div class="rows" id="vidHeads"></div>
     </div>
     <div class="scroller" id="scroller">
       <div class="content" id="content">
-        <div class="lane ruler"><canvas id="ruler"></canvas></div>
+        <div class="lane ruler"><canvas id="ruler"></canvas><div class="navigator" id="navigator"><div><i></i><i></i></div></div></div>
         <div class="lane caps" id="laneCaps"></div>
+        <div class="rows" id="capRows"></div>
+        <div class="rows" id="gfxRows"></div>
         <div class="lane gfx" id="laneGfx"></div>
         <div class="lane gfx snd" id="laneSnd"></div>
         <div class="lane vid" id="laneVid"><canvas id="film"></canvas><div id="clips"></div></div>
+        <div class="rows" id="vidRows"></div>
         <div id="playhead"></div>
       </div>
     </div>
   </div>
+  <div class="foot" id="timeFoot"></div>
 </section>
 
 <dialog id="exportDialog">

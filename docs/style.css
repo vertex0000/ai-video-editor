@@ -175,6 +175,8 @@ input[type=checkbox]:disabled { opacity: .4; }
 .chats button small { display: block; color: var(--muted); }
 .chats .del { flex: none; color: var(--muted); font-size: 13px; }
 .chats .del.sure { color: var(--bad); }
+.agents small { margin: 0 auto 0 8px; color: var(--muted); }
+.agents b { color: var(--ink); font-weight: 600; }
 #autoBtn { margin-bottom: 8px; }
 #micBtn.on { background: #c0392b; color: #fff; }
 #againBtn { margin-top: 8px; }

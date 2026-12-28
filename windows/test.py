@@ -7,6 +7,7 @@ test.py <folder with the clips> again    after installing over an older version:
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -62,6 +63,14 @@ def say(page: Page, text: str, seconds: int = 90) -> str:
     return answer
 
 
+def panel(page: Page, name: str, inside: str) -> None:
+    """Open a panel from the Window menu, if it isn't in sight."""
+    if not page.locator(inside).is_visible():
+        page.click("#windowBtn")
+        page.locator(".dock-list button", has_text=re.compile(f"^{name}$")).click()
+        page.locator(inside).wait_for()
+
+
 def keep(page: Page) -> None:
     """A big edit is shown first; keep it."""
     if page.locator("#reviewKeep").count():
@@ -102,6 +111,8 @@ def use(page: Page, data: Path) -> None:
     idle(page)
     page.wait_for_timeout(2000)
     print(page.locator("#talk").inner_text())
+    asked = max((FAKE / "prompts").glob("*.txt")).read_text(encoding="utf-8")
+    assert "You are the senior editor who checks" in asked and "finished-1.jpg" in asked, "the reviewer did not get pictures of the finished edit"
     chat = newest_chat(data)
     words = [w["word"] for list_ in chat["project"]["words"].values() for w in list_]
     print("heard:", " ".join(words).encode("ascii", "backslashreplace").decode())
@@ -129,6 +140,26 @@ def use(page: Page, data: Path) -> None:
     print("heard:", said)
     assert "video" in said.lower(), "the voice was not understood"
 
+    step("Layers: several at once, and back")
+    page.keyboard.press("Escape")
+    page.locator("#timeFoot").click(position={"x": 5, "y": 5})  # so that the keys go to the timeline
+    page.keyboard.press("Control+a")
+    layers, rows = page.locator(".heads .row.hot").count(), page.locator(".heads .row").count()
+    print(layers, "of", rows, "layers selected")
+    assert layers == rows > 1, "Select All did not select every layer"
+    page.keyboard.press("Escape")
+    clips = page.locator("#vidHeads .row")
+    before = clips.count()
+    clips.nth(0).locator(".a-name").click()
+    clips.nth(1).locator(".a-name").click(modifiers=["Control"])
+    assert page.locator("#vidHeads .row.hot").count() == 2, "Ctrl and a click did not add the second clip"
+    page.keyboard.press("Control+d")
+    assert clips.count() == before + 2, "two clips were not duplicated together"
+    page.keyboard.press("Control+z")
+    assert clips.count() == before, "undo did not take both back"
+    page.keyboard.press("Escape")
+    picture("3-layers")
+
     step("The project folder")
     project = PROJECTS / "hindi"
     assert (project / "Raw" / "hindi.mp4").stat().st_size == (OUT / "hindi.mp4").stat().st_size, "the video is not in Raw"
@@ -154,7 +185,7 @@ def use(page: Page, data: Path) -> None:
 
     step("A clip with only music, in a new chat, with a skill of the user's own")
     new_chat(page)
-    page.locator("#skillsBox").evaluate("(box) => { box.open = true; }")
+    panel(page, "Skills", "#skillsBox")
     assert page.get_by_role("button", name="Shot ideas").count() == 1, "the ready skill is missing"
     page.set_input_files("#skillFile", {"name": "SKILL.md", "mimeType": "text/markdown", "buffer": "---\nname: Mera reel style\ndescription: tez\n---\nHar beat par cut. PEELE captions.".encode()})
     page.set_input_files("#skillPictures", {"name": "look.png", "mimeType": "image/png", "buffer": PNG})
@@ -172,7 +203,7 @@ def use(page: Page, data: Path) -> None:
     assert "Mera reel style. tez (file s" in asked and "ready-shot-ideas.md" in asked, "Claude was not offered the skills"
     assert "PEELE" not in asked, "a skill that isn't chosen must not cost anything"
     page.get_by_text('I followed the skill "Shot ideas"').wait_for()
-    page.locator("#skillsBox").evaluate("(box) => { box.open = true; }")
+    panel(page, "Skills", "#skillsBox")
     page.locator(".skills .pick", has_text="Mera reel style").click()
     page.get_by_text("Skill: Mera reel style").wait_for()
     say(page, "captions bold karo")

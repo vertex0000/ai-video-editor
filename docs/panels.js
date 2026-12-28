@@ -22,6 +22,7 @@ const BAR = 28, GAP = 3, TOP = 18, MIN = { row: 120, col: 72 }, KEY = "ai-video-
 // ---------- the panels ----------
 const LOCAL = location.hostname === "127.0.0.1"; // here Claude can edit, so its panel comes first
 const LOOKS = ["motion", "text", "sounds"]; // all of it is in Effects & Presets
+const NAMES = { auto: "Claude Settings", word: "Big Words", pauses: "Transitions" }; // else the name in the tool row, or the title in the page
 const PANELS = {}; // id -> { name, node, tool, side }
 function findPanels() {
   for (const s of document.querySelectorAll("#panel > section[data-panel]")) {
@@ -29,32 +30,38 @@ function findPanels() {
     s.classList.add("dock");
     if (LOOKS.includes(id) || id === "color") continue; // Colour is a page of its own (colour.js)
     const rail = document.querySelector(`#rail [data-tab="${id}"]`);
-    PANELS[id] = { name: rail?.dataset.name || s.querySelector("h2")?.textContent || id, node: s, tool: true, side: "right" };
+    PANELS[id] = { name: NAMES[id] || rail?.dataset.name || s.querySelector("h2")?.textContent || id, node: s, tool: true, side: "right" };
   }
   Object.assign(PANELS.library, { tool: false, side: "left" });
-  PANELS.auto.name = "AI settings"
   PANELS.chat = { name: "Claude", node: $("chat"), side: "left" };
   PANELS.stage = { name: "Composition", node: $("stage"), side: "top" };
   PANELS.props = { name: "Effect Controls", node: $("props"), side: "right" };
   PANELS.timeline = { name: "Timeline", node: document.querySelector(".timeline"), side: "bottom" };
   for (const p of Object.values(PANELS)) p.node.classList.add("dock");
 }
-const nameOf = (id) => (id === "props" && $("props").querySelector("h2")?.textContent ? `Effect Controls: ${$("props").querySelector("h2").textContent}` : PANELS[id].name);
+const nameOf = (id) => (id === "stage" || id === "timeline" ? compName(id) : (id === "props" && $("props").querySelector("h2")?.textContent ? `Effect Controls: ${$("props").querySelector("h2").textContent}` : PANELS[id].name));
+const compName = (id) => { const n = $("stage").dataset.name || "(none)"; return id === "stage" ? `Composition ${n}` : n; };
 
 // ---------- the workspaces that come with the editor ----------
 const group = (tabs, size, on = tabs[0]) => ({ tabs, on, ...size });
 const split = (dir, kids, size) => ({ dir, kids, ...size });
 const px = (n) => ({ px: n }), fr = (n) => ({ fr: n });
-const TIMELINE = 286;
+const TIMELINE = 360, LOOK = 2;
 const narrow = () => innerWidth <= 1180;
 const left = () => px(narrow() ? 210 : 270), right = () => px(narrow() ? 250 : 320);
 const tools = () => Object.keys(PANELS).filter((id) => PANELS[id].tool);
 const stack = (tabs, open, size) => ({ ...group(tabs.filter((id) => PANELS[id]), size, open[0]), stack: true, open });
+const side = (...ids) => ids.filter((id) => PANELS[id]);
 const project = () => split("col", [group(["library"], fr(1)), group(["chat"], fr(1))], left());
 const main = (...kids) => split("col", [split("row", kids, fr(1)), group(["timeline"], px(TIMELINE))], fr(1));
 const BUILT_IN = {
-  Default: () => LOCAL ? split("row", [split("col", [split("row", [group(["library"], left()), group(["stage"], fr(1))], fr(1)), group(["timeline"], px(TIMELINE))], fr(1)), stack(["chat", "auto", "props", "presets", "captions", "word", "pauses"], ["chat"], px(narrow() ? 280 : 360))]) : split("row", [main(project(), group(["stage"], fr(1))), stack(["props", "presets", "captions", "word", "pauses"], ["props", "presets"], right())]),
-  Standard: () => main(project(), group(["stage"], fr(1)), split("col", [group(["presets", "captions", "word", "pauses"], fr(1)), group(["props"], fr(1))], right())),
+  Default: () => {
+    const top = [group(["library", "props"], left()), group(["stage"], fr(1))];
+    // where Claude edits, its chat needs the height, so the timeline ends beside it
+    if (LOCAL) return split("row", [main(...top), split("col", [group(["chat"], fr(2)), stack(side("presets", "character", "align", "agents"), ["presets"], fr(1))], right())]);
+    return main(...top, stack(side("presets", "character", "align", "info", "captions", "autocut", "pauses", "chat"), ["presets"], right()));
+  },
+  Standard: () => main(project(), group(["stage"], fr(1)), split("col", [group(side("presets", "character", "align"), fr(1)), group(["props"], fr(1))], right())),
   Animation: () => main(group(["presets", "library"], right()), group(["stage"], fr(1)), group(["props"], right())),
   Minimal: () => main(group(["stage"], fr(1))),
   "All Panels": () => split("row", [main(project(), group(["stage"], fr(1))), stack(["props", ...tools()], ["props", "presets"], right())]),
@@ -74,7 +81,7 @@ const names = () => [...new Set([...Object.keys(BUILT_IN), ...Object.keys(saved)
 const original = (n) => (saved[n] ? copy(saved[n]) : { tree: BUILT_IN[n](), floats: [] });
 function keep() {
   now[name] = layout;
-  try { localStorage.setItem(KEY, JSON.stringify({ name, now, saved, was, claudeFirst: LOCAL })); } catch { /* private window: it lasts until the page is closed */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ name, now, saved, was, claudeFirst: LOCAL, look: LOOK })); } catch { /* private window: it lasts until the page is closed */ }
 }
 /** Drops what this version of the editor doesn't know, so an old or broken layout can't break the page. */
 function clean(l) {
@@ -102,6 +109,7 @@ function load() {
     for (const [n, l] of Object.entries(from || {})) if (to === saved || Object.hasOwn(BUILT_IN, n) || Object.hasOwn(saved, n)) to[n] = clean(l);
   }
   was = data.was || {};
+  if (data.look !== LOOK) { now = {}; was = {}; } // arranged for the timeline before it had a row for each layer
   if (LOCAL && !data.claudeFirst) delete now.Default; // arranged before the chat had its place there
   if (names().includes(data.name)) name = data.name;
   layout = now[name] || original(name);
@@ -267,6 +275,7 @@ function render() {
 function tabFor(g, id) {
   const t = el("div", "dock-tab"), b = el("button", "dock-name", nameOf(id));
   b.dataset.dockTab = id;
+  if (id === "stage" || id === "timeline") t.classList.add("comp-tab");
   b.setAttribute("role", "tab");
   b.onclick = () => {
     if (!isStacked(g)) { if (g.on !== id) open(id); return; }
@@ -560,7 +569,7 @@ function focus(g) {
 
 // ---------- menus ----------
 let opened = null;
-function menu(at, items) {
+export function menu(at, items) {
   opened?.close();
   const box = el("div", "dock-list"), off = new AbortController(), from = at instanceof Element ? at : null;
   box.setAttribute("role", "menu");
@@ -594,7 +603,7 @@ function menu(at, items) {
   addEventListener("pointerdown", (e) => { if (!box.contains(e.target) && !from?.contains(e.target)) shut(); }, { signal: off.signal, capture: true });
   addEventListener("resize", shut, { signal: off.signal });
 }
-const toggleMenu = (b, items) => { if (opened?.from === b) opened.close(); else menu(b, items()); };
+export const toggleMenu = (b, items) => { if (opened?.from === b) opened.close(); else menu(b, items()); };
 
 const same = () => JSON.stringify(layout) === JSON.stringify(original(name));
 const spaceItems = () => [
@@ -605,6 +614,8 @@ const spaceItems = () => [
     ? [{ label: `Bring Back the Original “${name}”`, run: () => { delete saved[name]; reset(); } }]
     : [{ label: `Delete “${name}”`, run: () => { delete saved[name]; delete now[name]; use("Default"); } }]),
 ];
+/** Open, and not behind another panel of its group. */
+const inSight = (id) => { const g = groupOf(id); return !!g && (isStacked(g) ? g.open.includes(id) : g.on === id); };
 const windowItems = () => [
   { label: "Workspace" },
   ...names().map((n) => ({ label: n, on: n === name, run: () => use(n) })),
@@ -612,7 +623,7 @@ const windowItems = () => [
   ...spaceItems(),
   null,
   { label: "Panels" },
-  ...Object.keys(PANELS).map((id) => ({ label: PANELS[id].name, on: !!groupOf(id), run: () => { document.documentElement.classList.remove("colour-page"); if (groupOf(id)) close(id); else open(id); } })),
+  ...Object.keys(PANELS).sort((a, b) => PANELS[a].name.localeCompare(PANELS[b].name)).map((id) => ({ label: PANELS[id].name, on: !!groupOf(id), run: () => { document.documentElement.classList.remove("colour-page"); if (inSight(id)) close(id); else open(id); } })),
 ];
 
 /** The workspace names at the right end of the tools. */
@@ -680,6 +691,7 @@ export function startPanels() {
   addEventListener("resize", place);
   phone.addEventListener("change", sync);
   new MutationObserver(() => { const b = host.querySelector('[data-dock-tab="props"]'); if (b && b.textContent !== nameOf("props")) { b.textContent = nameOf("props"); place(); } }).observe($("props"), { childList: true });
+  new MutationObserver(() => { for (const id of ["stage", "timeline"]) { const b = host.querySelector(`[data-dock-tab="${id}"]`); if (b) b.textContent = nameOf(id); } place(); }).observe($("stage"), { attributeFilter: ["data-name"] });
   let mouse = null;
   addEventListener("pointermove", (e) => { mouse = e; }, { passive: true });
   addEventListener("pointerdown", (e) => {

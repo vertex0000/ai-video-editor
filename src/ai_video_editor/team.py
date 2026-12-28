@@ -1,7 +1,8 @@
 """A small team of Claude agents that makes one edit plan together.
 
 The director looks at the pictures and writes notes for every shot. Four agents then work at the same time, each on its own
-part of the plan. The sound agent follows, because it needs to know what appears when, and a reviewer checks the whole.
+part of the plan. The sound agent follows, because it needs to know what appears when. When the edit stands on the timeline,
+a reviewer looks at the finished pictures (review.py).
 Only the director is given the pictures, and the simpler jobs go to a smaller model, to spare the user's Claude plan.
 """
 
@@ -62,8 +63,10 @@ def _merge(parts: list[dict]) -> dict:
     return out
 
 
-def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live: Live | None = None) -> tuple[dict, list[dict]]:
-    """Returns the plan as check() takes it, and what each agent says it did: [{ who, note }, ...]."""
+def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live: Live | None = None, off: frozenset[str] = frozenset()) -> tuple[dict, list[dict]]:
+    """Returns the plan as check() takes it, with the director's shots if there was a team, and what each agent says it did: [{ who, note }, ...].
+
+    off: agents that the user switched off. Their part is left out. The director always works: the others need its plan."""
     claude, photos, stock = need_claude(), list(seen.get("photos") or {}), bool(seen.get("stock"))
     can = parts(photos, stock)
     given, clips = [p for p in photos if not p.startswith("clip-")], [p for p in photos if p.startswith("clip-")]
@@ -101,6 +104,8 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             pictures.append("Broll can also lay a free stock clip of a common thing over the speech: say in its note what to show, in shots where only the speaker is seen.")
         elif not given and not clips:
             pictures.append("So broll can only add icons.")
+        if without := [who for who in NOTES if who in off]:
+            pictures.append(f"The user switched off these agents: {', '.join(without)}. Write no notes for them.")
         head = DIRECTOR % tuple(shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0] for k in ("about", "look"))
         lead = ask_json(claude, "\n\n".join([
             head, SMALL % (shape(parts_of), details(["look", *parts_of], photos, stock)) if said else details(["look"]),
@@ -120,7 +125,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
         plan_of_shots = json.dumps({"look": lead["look"], "shots": lead["shots"]}, ensure_ascii=False)
 
         # an agent without a single note has nothing to do, so it isn't asked: that saves a request
-        busy = [who for who in AGENTS if who in ("Cuts", "Captions") or any(s.get(NOTES[who]) for s in lead["shots"])]
+        busy = [who for who in AGENTS if who not in off and (who in ("Cuts", "Captions") or any(s.get(NOTES[who]) for s in lead["shots"]))]
         for who in AGENTS:
             if who not in busy:
                 agents[who].state("skip")
@@ -165,34 +170,27 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             made = dict(zip(busy, pool.map(lambda a: run(a, AGENTS[a]), busy)))
         together = _merge(list(made.values()))
 
-        on_status("Sound: placing the effects")
-        sounds = run("Sound", SOUND, f"This is what the others made, with its times:\n{json.dumps(together, ensure_ascii=False)}")
+        sounds: dict = {}
+        if "Sound" in off:
+            agents["Sound"].state("skip")
+        else:
+            on_status("Sound: placing the effects")
+            sounds = run("Sound", SOUND, f"This is what the others made, with its times:\n{json.dumps(together, ensure_ascii=False)}")
 
         plan = {**base, **together, **sounds}
-        problems = ""
         try:
             test(plan)
-        except PlanError as err:
-            problems = f"\n\nThese mistakes have to go:\n{err}"
-        on_status("Reviewer: checking the whole edit")
-        keys = [k for k in plan if k not in ("about", "look", "skill")]
-        review = "\n\n".join([
-            "You review the edit that a team of agents made for a video. Look at it as a whole: does it tell the same story as the speech, do things crowd or repeat each other (a scene, an icon and a big word saying the same), does something important fall into a cut, do the scenes keep to one family of colours, does the pace fit? Change only what is wrong.",
-            TIMES, shape(keys), details(keys, photos, stock), seen["brief"], f"The shots the director planned:\n{plan_of_shots}",
-            f"The edit:\n{json.dumps(plan, ensure_ascii=False)}{problems}", MATERIAL, skills.brief(seen), said,
-            'Answer with JSON only: {"note": "one short sentence for the user: what you changed, or that it was fine, in the language of \\"about\\""} and, for every part that you change, that whole part as it should be, for example "icons": [...]. Leave out the parts that stay as they are.',
-        ])
-
-        def reviewed(answer: dict) -> dict:
-            return {**plan, **{k: answer[k] for k in keys if k in answer}}
-
-        try:
-            answer = ask_json(claude, review, folder, lambda a: test(reviewed(a)), agent=agents["Reviewer"])
-            plan = reviewed(answer)
-            finish("Reviewer", str(answer.get("note") or "checked"))
-        except STOPPED:
-            if problems:  # only the scenes of two agents can clash; each agent's own part was checked before
-                plan["scenes"] = made.get("Motion", {}).get("scenes", [])
-                test(plan)
-            finish("Reviewer", "didn't finish, so the edit is as the team made it" + (", without the photo titles that clashed" if problems else ""), True)
+        except PlanError:  # each part was checked by itself; only the scenes of two agents can clash, and then the photo titles give way
+            keep = list(made.get("Motion", {}).get("scenes", []))
+            for scene in made.get("B-roll", {}).get("scenes", []):
+                try:
+                    test({**plan, "scenes": [*keep, scene]})
+                    keep.append(scene)
+                except PlanError:
+                    pass
+            plan["scenes"] = keep
+            test(plan)
+        plan["shots"] = lead["shots"]  # for the reviewer, who looks at the finished edit (review.py)
+        if "Reviewer" in off:
+            agents["Reviewer"].state("skip")
     return plan | looks, sorted(team, key=lambda a: ORDER.index(a["who"]))

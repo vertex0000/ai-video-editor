@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import base64
 import json
 import mimetypes
 import re
@@ -18,12 +19,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import ae, brain, gemini, noise, outside, reference, stock, skills
+from . import ae, brain, gemini, noise, outside, polish, reference, skills, stock
 from .chats import Chats
 from .projects import Projects
 from .skills import Skills
 from .live import Live, Stopped
 from .plan import WEB, check
+from .review import make_review
 from .shorts import make_shorts
 from .speech_model import home, is_here
 from .team import ORDER, make_team_plan
@@ -94,10 +96,11 @@ class Studio:
     def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None, team: list | None = None, on_status=lambda text, value=None: None) -> str:
         """raw: the plan as Claude wrote it. Raises PlanError if something in it is wrong."""
         plan = check(raw, seen["words"], seen["length"], list(seen.get("photos", {})))
+        plan["cuts"] = polish.clean_cuts(plan["cuts"], seen["words"], seen["length"])
         if trouble := stock.fill(plan, seen.get("upright", False), self.found, on_status):
             team = [*(team or []), {"who": "Free clips", "note": trouble}]
         key = uuid.uuid4().hex
-        self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or [],
+        self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or [], "jumps": polish.jumps(plan, seen.get("shots", []), seen["length"]), "levels": (seen.get("levels") or {}).get("points", []),
                            "skill": (skills.picked(seen, raw) or {}).get("name", ""),
                            "like": reference.check(raw) | {"id": seen["reference"]["id"]} if seen.get("reference") else None}
         return key
@@ -107,8 +110,8 @@ class Studio:
         self.jobs[key] = Job(work, live)
         return key
 
-    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, ready: dict | None = None, ai: str = "claude", free_clips: bool = False, upright: bool | None = None, shorts: tuple[int, int] | None = None, liked: dict | None = None, manner: dict | None = None) -> str:
-        """upright: the shape the edit will have, if it isn't the video's own. shorts: how many, and how long at most; the job then gives the ids of several edits.
+    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, ready: dict | None = None, ai: str = "claude", free_clips: bool = False, upright: bool | None = None, shorts: tuple[int, int] | None = None, liked: dict | None = None, manner: dict | None = None, off: frozenset[str] = frozenset()) -> str:
+        """off: agents of the team that were switched off. upright: the shape the edit will have, if it isn't the video's own. shorts: how many, and how long at most; the job then gives the ids of several edits.
         liked: another video to take the manner of the edit from. Then one Claude does it all, because only who sees that video can follow it.
         manner: the chosen skill and reference pictures, see skills.brief()."""
         live, team = Live(), team and not liked and ai != "gemini"  # Gemini's free use is too small for a team
@@ -131,10 +134,12 @@ class Studio:
                 live.final({"shorts": [{"title": one["title"], "words": one["words"]} for one in made]})
                 return ids
             live.heard(seen["words"], seen["length"], ORDER if team else [brain.name_of(ai)])
-            raw, notes = make_team_plan(seen, wish, say, live) if team else (brain.make_plan(seen, wish, on_status=say, live=live, ai=ai), [])
-            looks = raw.pop("looks", None) or []
+            raw, notes = make_team_plan(seen, wish, say, live, off) if team else (brain.make_plan(seen, wish, on_status=say, live=live, ai=ai), [])
+            looks, shots = raw.pop("looks", None) or [], raw.pop("shots", None)
             edit = self.add_edit(str(path), seen, raw, name, notes, say)
-            self.edits[edit]["looks"] = looks
+            self.edits[edit] |= {"looks": looks, "wish": wish}
+            if shots is not None:  # a team made it, so a reviewer may follow
+                self.edits[edit] |= {"shots": shots, "began": live.began}
             live.final(self.edits[edit]["plan"])
             return edit
 
@@ -162,6 +167,21 @@ class Studio:
             self.edits[key].update(reply=answer["reply"], looks=answer["looks"], same=not answer["plan"], **{k: edit[k] for k in ("short", "about") if k in edit})
             if answer["plan"]:
                 live.final(self.edits[key]["plan"])
+            return key
+
+        return self._job(work, live)
+
+    def review(self, edit: dict, sheets: list[bytes]) -> str:
+        """The reviewer looks at the finished edit. The result is an edit too, the same one if nothing had to change."""
+        live, seen = Live(), edit["seen"]
+        live.words, live.length, live.began = seen["words"], seen["length"], edit.get("began", live.began)
+
+        def work(say):
+            say("Reviewer: looking at the finished edit")
+            raw, note = make_review(edit, sheets, live)
+            key = self.add_edit(edit["path"], seen, raw, edit["name"], [*edit["team"], note], say)
+            self.edits[key] |= {k: edit[k] for k in ("looks", "wish") if k in edit}
+            live.final(self.edits[key]["plan"])
             return key
 
         return self._job(work, live)
@@ -312,7 +332,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if not Path(edit["path"]).is_file():
                     return self._json({"error": "The video was moved or deleted."}, 404)
                 return self._file(Path(edit["path"]), mimetypes.guess_type(edit["path"])[0] or "video/mp4")
-            return self._json({k: edit[k] for k in ("name", "words", "plan", "team", "like", "skill", "reply", "looks", "same", "short", "about") if k in edit})
+            return self._json({k: edit[k] for k in ("name", "words", "plan", "team", "like", "skill", "reply", "looks", "same", "short", "about", "jumps", "levels") if k in edit} | {"review": "shots" in edit})
         elif len(parts) >= 3 and parts[1] == "liked" and (liked := self.studio.liked.get(parts[2])):
             if parts[3:] == ["colours"]:
                 return self._bytes(liked["colours"], "image/jpeg")
@@ -361,6 +381,12 @@ class _Handler(BaseHTTPRequestHandler):
         if len(parts) == 4 and parts[3] == "change" and (edit := self.studio.edits.get(parts[2])) and left < 200_000:
             ask = json.loads(self.rfile.read(left))
             return self._json({"job": self.studio.change(edit, str(ask["wish"]), ask.get("ready", {}), ask.get("talk", []), ask.get("ai", "claude"), self.studio.skills.for_request(str(ask.get("skill") or "")))})
+        if len(parts) == 4 and parts[3] == "review" and (edit := self.studio.edits.get(parts[2])) and left < 12_000_000:
+            try:
+                sheets = [base64.b64decode(s) for s in json.loads(self.rfile.read(left))["sheets"]][:3]
+            except (ValueError, KeyError, TypeError):
+                return self._json({"error": "These pictures could not be read."}, 400)
+            return self._json({"job": self.studio.review(edit, sheets)})
         if len(parts) >= 3 and parts[1] == "chats" and self.studio.chats.known(parts[2]):
             if len(parts) == 3 and 0 < left < 50_000_000:
                 self.studio.save_chat(parts[2], json.loads(self.rfile.read(left)))
@@ -458,7 +484,7 @@ class _Handler(BaseHTTPRequestHandler):
         count, most = (int(q[k]) if q.get(k, "").isdigit() else 0 for k in ("shorts", "most"))
         shorts = (min(count, 10), min(max(most, 20), 180)) if count else None
         manner = {**self.studio.skills.for_request(q.get("skill", "")), "ref_pictures": self.studio.projects.ref_pictures(q["chat"]) if self.studio.chats.known(q.get("chat", "")) else []}
-        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, ready, q.get("ai", "claude"), q.get("clips") == "1", shape, shorts, self.studio.liked.get(q.get("liked", "")), manner)})
+        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, ready, q.get("ai", "claude"), q.get("clips") == "1", shape, shorts, self.studio.liked.get(q.get("liked", "")), manner, frozenset(q.get("off", "").split(",")))})
 
     def _project(self, key: str, what: str, name: str, left: int):
         """Open the project folder of a chat, or keep a finished video in it."""
