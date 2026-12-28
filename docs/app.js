@@ -13,9 +13,10 @@ import { MOVES, drawMove } from "./moves.js?v=25";
 import { buildEdit } from "./auto.js?v=25";
 import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=25";
 import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=25";
+import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=25";
 import { chatId, goTo, hasFile, isOldChat, keepWith, listChats, openChat, openFile, saveSoon } from "./chats.js?v=25";
 import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=25";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude, stopClaude, askForLook, hearVoice } from "./claude.js?v=25";
+import { isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, changeEdit, connectClaude, stopClaude, askForLook, hearVoice } from "./claude.js?v=25";
 import { hinglishWords } from "./hinglish.js?v=25";
 import { liveScreen } from "./live.js?v=25";
 import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=25";
@@ -1567,11 +1568,19 @@ function greetings() {
     addMessage("Hi! Add a video and tell me what to make. Write or speak, in Hindi, Hinglish or English.");
     addMessage("For example:\n\u2022 Pause kaat do aur Hinglish captions lagao\n\u2022 Gaane ki beat par transitions daalo\n\u2022 Make the captions glow in blue");
     addMessage("I get still pictures from the video and the words said in it. The video file stays on this computer.");
+  } else if (isLocal && chosenAi() === "gemini") {
+    addMessage("Hi! To let Gemini edit your videos, add your free key once in AI settings.");
+    const b = el("button", "btn primary", "Open AI settings");
+    b.onclick = () => openPanel("auto", showFolder);
+    $("talk").append(b);
+    addMessage("You can also add a video now and edit it yourself.");
   } else if (isLocal) {
-    addMessage("Hi! To let me edit your videos, connect your Claude account once. You need a Claude plan (Pro or higher).");
+    addMessage("Hi! To let me edit your videos, connect your Claude account once. You need a Claude plan (Pro or higher). Or use Google Gemini, which is free with a daily limit.");
     const b = el("button", "btn primary", "Connect Claude");
     b.onclick = connect;
-    $("talk").append(b);
+    const free = el("button", "btn", "Use Gemini for free");
+    free.onclick = () => { chooseAi("gemini"); openPanel("auto", showFolder); lookForClaude().catch(console.error); };
+    $("talk").append(b, free);
     addMessage("You can also add a video now and edit it yourself.");
   } else {
     addMessage("Hi! Add a video and make it yours:\n1. Captions, word by word\n2. Cuts and transitions\n3. Motion scenes and icon cards");
@@ -1672,8 +1681,8 @@ async function claudeEdit(wish = "") {
     const both = (text, value) => { status(text, value); live.status(text); };
     let id;
     try {
-      id = again ? await changeEdit(made.get(m.id).id, { wish, ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, live.events)
-      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), team: $("autoTeam").checked, photos, speech: $("autoSpeech").checked,
+      id = again ? await changeEdit(made.get(m.id).id, { wish, ai: chosenAi(), ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, live.events)
+      : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), ai: chosenAi(), team: $("autoTeam").checked && chosenAi() === "claude", photos, speech: $("autoSpeech").checked,
         words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })) }, both, live.events);
       await live.finish();
     } finally { live.close(); }
@@ -1698,9 +1707,9 @@ async function useLook(o, m, status) {
   let id = o.use;
   if (o.make) {
     const prompt = `${promptFor(o.kind)}\n\nThere is no picture this time. This is what the user wants, in words: ${o.make}`;
-    let answer = await askForLook(prompt, status), got = readRecipe(answer, o.kind);
+    let answer = await askForLook(prompt, chosenAi(), status), got = readRecipe(answer, o.kind);
     if (!got.recipe) {
-      answer = await askForLook(`${prompt}\n\nYour last answer was:\n${answer}\n\nIt can't be used: ${got.problems.slice(0, 12).join("; ")}. Answer with the whole corrected JSON.`, status);
+      answer = await askForLook(`${prompt}\n\nYour last answer was:\n${answer}\n\nIt can't be used: ${got.problems.slice(0, 12).join("; ")}. Answer with the whole corrected JSON.`, chosenAi(), status);
       got = readRecipe(answer, o.kind);
     }
     if (!got.recipe) return addMessage(`The new ${KINDS[o.kind].toLowerCase()} look didn't work out, so it is not in the video. Describe it in another way and I'll try again.`);
@@ -1862,12 +1871,37 @@ function sizeWish() {
 }
 
 async function lookForClaude() {
-  canAskClaude = (await hello()).claude;
+  const connected = await hello(), claude = chosenAi() === "claude";
+  canAskClaude = !!connected[chosenAi()]; // or Gemini, when that is chosen (see ai.js)
+  drawAiChoice($("aiChoice"), connected, () => lookForClaude().catch(console.error));
+  $("teamRow").hidden = $("teamHint").hidden = !claude;
+  $("autoPrivacy").textContent = `Still pictures from the video and the words said in it go to ${claude ? "Claude, through your own Claude account, and count towards your plan" : "Google, with your own Gemini key"}. The video file stays on this computer. The language and quality of the speech AI are set in Captions.`;
   $("autoLocal").hidden = !canAskClaude;
-  $("autoWeb").hidden = canAskClaude;
+  $("autoWeb").hidden = canAskClaude || !claude;
   greet();
   renderControls();
 }
+// ---------- edits from other AI programs, such as Antigravity (see ai.js) ----------
+let given = null; // the video that such a program looks at
+async function giveVideo() {
+  if (busy) throw new Error("The editor is busy with something else. Try again in a minute.");
+  const list = usedMedia();
+  if (!list.length) throw new Error("No video is open in the AI Video Editor. Ask the user to add one there.");
+  if (list.length > 1) throw new Error("There are several videos on the timeline. Ask the user to leave only the one to edit.");
+  const [m] = list;
+  given = m;
+  addMessage(`Another AI program is looking at ${m.file.name}. Its edit will appear on the timeline.`);
+  return { file: m.file, params: { name: m.file.name, model: $("model").value, language: $("language").value, speech: $("autoSpeech").checked ? "1" : "0", words: await sendWords(P.words[m.id]) } };
+}
+async function takeEdit(id) {
+  while (busy) await new Promise((r) => setTimeout(r, 500));
+  await task(async () => {
+    const m = given, list = usedMedia();
+    if (!m || list.length !== 1 || list[0] !== m) throw new Error("An edit from another AI program arrived, but its video isn't the only one on the timeline any more, so it was left out.");
+    await applyEdits([{ m, id, ...(await getEdit(id)) }]);
+  });
+}
+
 const connect = () => task(async () => {
   stopClaude(false);
   await connectClaude((text) => say(text, { value: null, canStop: true }));
@@ -1885,6 +1919,7 @@ async function startLocal() {
   $("connectBtn").onclick = connect;
   $("autoWhy").textContent = "Connect your Claude account once. Claude can then edit the videos you add, and answer in the chat. If Claude Code is missing on this computer, it is installed first.";
   await lookForClaude();
+  serveOthers({ give: giveVideo, take: takeEdit });
   if (!id) {
     startChats();
     if (isOldChat) await task(openKept);
@@ -2259,7 +2294,7 @@ function renderControls() {
   $("quick").hidden = none || canAskClaude;
   $("autoBtn").hidden = none || !canAskClaude || busy || made.size > 0;
   $("againBtn").hidden = !made.size;
-  $("wish").placeholder = made.size && !none ? "Tell Claude what to change" : "Tell Claude what you want";
+  $("wish").placeholder = `Tell ${aiName()} what ${made.size && !none ? "to change" : "you want"}`;
   $("facts").hidden = none;
   const facts = [[clock(total), "long"], [P.clips.length, P.clips.length === 1 ? "clip" : "clips"], [captions.length, captions.length === 1 ? "caption" : "captions"], [P.graphics.filter((g) => !g.sound).length, P.graphics.filter((g) => !g.sound).length === 1 ? "graphic" : "graphics"]];
   $("facts").replaceChildren(...facts.map(([n, name]) => { const f = el("span", "", ` ${name}`); f.prepend(el("b", "", n)); return f; }));

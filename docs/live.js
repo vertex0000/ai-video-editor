@@ -4,9 +4,9 @@
 import { THEMES, TEMPLATES, drawScene } from "./scenes.js?v=25";
 import { drawBigWord, drawCard, loadFonts } from "./draw.js?v=25";
 
-const COLOUR = { Director: "#ffd35c", Cuts: "#ff7a6b", Captions: "#4fd1b8", Motion: "#b59bff", "B-roll": "#ffa24d", Sound: "#7ddc6f", Reviewer: "#6bb8ff", Claude: "#ff9a6b" };
+const COLOUR = { Director: "#ffd35c", Cuts: "#ff7a6b", Captions: "#4fd1b8", Motion: "#b59bff", "B-roll": "#ffa24d", Sound: "#7ddc6f", Reviewer: "#6bb8ff", Claude: "#ff9a6b", Gemini: "#7aa7ff" };
 const LANES = ["Plan", "Cuts", "Captions", "Motion", "B-roll", "Sound"];
-const HOME = { Director: "Plan", Claude: "Plan" }; // where a cursor waits; the others wait in the row with their own name
+const HOME = { Director: "Plan", Claude: "Plan", Gemini: "Plan" }; // where a cursor waits; the others wait in the row with their own name
 const laneOf = ({ part, item }) => ({ shots: "Plan", cuts: "Cuts", transitions: "Cuts", fixes: "Captions", key: "Captions", big_words: "Motion", icons: "B-roll", sounds: "Sound" }[part] || (item?.photo ? "B-roll" : "Motion"));
 const WHAT = { shots: "shot", cuts: "cut", transitions: "transition", fixes: "correction", key: "key word", scenes: "scene", big_words: "big word", icons: "icon", sounds: "sound" };
 const DOING = { start: "starting", think: "thinking", read: "looking", write: "writing", fix: "correcting", done: "done", failed: "stopped", skip: "not needed" };
@@ -81,13 +81,13 @@ export function liveScreen({ file, photoOf, onStop }) {
     length = Math.max(0.1, len);
     root = el("div", "live");
     root.setAttribute("role", "dialog");
-    root.setAttribute("aria-label", "Claude's agents at work");
+    root.setAttribute("aria-label", names.length > 1 ? "Claude's agents at work" : `${names[0]} at work`);
     const top = el("header"), hide = el("button", "btn", "Hide"), stop = el("button", "btn", "Stop");
     ui.status = el("p", "live-status");
     ui.team = el("div", "live-team");
     hide.onclick = () => { root.hidden = true; show.hidden = false; };
     stop.onclick = () => { stop.disabled = true; onStop(); };
-    top.append(el("h2", "", names.length > 1 ? "Claude's team at work" : "Claude at work"), ui.status, stop, hide);
+    top.append(el("h2", "", names.length > 1 ? "Claude's team at work" : `${names[0]} at work`), ui.status, stop, hide);
     const box = (title, cls) => { const s = el("section", cls), body = el("div", "live-body"); s.append(el("h3", "", title), body); return [s, body]; };
     const [log, logBody] = box("Agent log", "live-log"), [code, codeBody] = box("What they write", "live-code"), [view, viewBody] = box("Preview", "live-view"), [time, timeBody] = box("Timeline", "live-time");
     ui.log = logBody;
@@ -239,7 +239,7 @@ export function liveScreen({ file, photoOf, onStop }) {
       if (finalItems) {
         const by = Object.fromEntries(marks.map((m) => [m.part, m.who]));
         wipe((m) => m.part !== "shots");
-        for (const o of finalItems) mark(o, agents.has(laneOf(o)) ? laneOf(o) : by[o.part] || "Claude");
+        for (const o of finalItems) mark(o, agents.has(laneOf(o)) ? laneOf(o) : by[o.part] || names[0]);
       }
       ui.status.textContent = "The edit is ready";
       if (!root.hidden) await wait(1600);

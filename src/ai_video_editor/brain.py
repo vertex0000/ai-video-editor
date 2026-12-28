@@ -12,6 +12,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from . import gemini
 from .live import Agent, Live, Stopped
 from .plan import PlanError, check, guide
 
@@ -144,11 +145,13 @@ def _json(text: str) -> dict:
         raise PlanError(f"The answer was not one valid JSON object: {err}") from None
 
 
-def ask_json(claude: str, prompt: str, folder: str, test, model: str = "", on_retry=lambda: None, agent: Agent | None = None) -> dict:
-    """One JSON answer. test(answer) raises PlanError with what is wrong; Claude gets one chance to put it right."""
+def ask_json(claude: str, prompt: str, folder: str, test, model: str = "", on_retry=lambda: None, agent: Agent | None = None, ask=None) -> dict:
+    """One JSON answer. test(answer) raises PlanError with what is wrong; the AI gets one chance to put it right.
+    ask(prompt, folder) puts the question to another AI than Claude."""
+    ask = ask or (lambda text, where: _ask(claude, text, where, model, agent))
     if agent:
         agent.state("start")
-    answer = _ask(claude, prompt, folder, model, agent)
+    answer = ask(prompt, folder)
     try:
         got = _json(answer)
         test(got)
@@ -156,7 +159,7 @@ def ask_json(claude: str, prompt: str, folder: str, test, model: str = "", on_re
         on_retry()
         if agent:
             agent.again(str(err))
-        got = _json(_ask(claude, f"{prompt}\n\nYour last answer was:\n{answer}\n\n{err}\n\nAnswer with the whole corrected JSON only.", folder, model, agent))
+        got = _json(ask(f"{prompt}\n\nYour last answer was:\n{answer}\n\n{err}\n\nAnswer with the whole corrected JSON only.", folder))
         test(got)
     return got
 
@@ -181,6 +184,26 @@ def need_claude() -> str:
     if not claude:
         raise RuntimeError("Claude Code isn't installed on this computer.")
     return claude
+
+
+def name_of(ai: str) -> str:
+    return "Gemini" if ai == "gemini" else "Claude"
+
+
+def _asker(ai: str, agent: Agent):
+    """ask(prompt, folder) for the AI that was chosen."""
+    if ai != "gemini":
+        claude = need_claude()
+        return lambda text, where: _ask(claude, text, where, agent=agent)
+
+    def ask(text: str, where: str) -> str:
+        answer = gemini.ask(text, where)
+        if agent.live.stopped:
+            raise Stopped
+        agent.wrote(answer)  # it comes in one piece
+        return answer
+
+    return ask
 
 
 LOOKS = {"caption": "a caption style", "text": "a text animation", "scene": "a full-screen motion scene", "transition": "a transition", "grade": "a colour look for the whole video"}
@@ -212,16 +235,18 @@ def _looks(answer: dict, ready: dict[str, dict[str, str]]) -> list[dict]:
     return looks
 
 
-def make_look(prompt: str, on_status=lambda text, value=None: None, live: Live | None = None) -> str:
+def make_look(prompt: str, on_status=lambda text, value=None: None, live: Live | None = None, ai: str = "claude") -> str:
     """A recipe for a new look, as text. The page wrote the prompt and checks the answer, because it knows the rules."""
-    on_status("Claude is making a new look")
+    on_status(f"{name_of(ai)} is making a new look")
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
-        return _ask(need_claude(), prompt, folder, agent=Agent(live, "Claude"))
+        return _asker(ai, Agent(live, name_of(ai)))(prompt, folder)
 
 
-def make_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dict], on_status=lambda text, value=None: None, live: Live | None = None) -> dict:
+def make_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dict], on_status=lambda text, value=None: None, live: Live | None = None, ai: str = "claude") -> dict:
     """One request from the chat. Gives { reply, looks, plan }; plan is None when the edit itself stays as it is."""
-    claude, photos = need_claude(), list(seen.get("photos") or {})
+    name, photos = name_of(ai), list(seen.get("photos") or {})
+    agent = Agent(live, name)
+    ask = _asker(ai, agent)
 
     def test(answer: dict) -> None:
         if not isinstance(answer.get("reply"), str) or not answer["reply"].strip():
@@ -237,17 +262,18 @@ def make_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dic
             f"This is the edit as it is now:\n{json.dumps(before, ensure_ascii=False)}\n\nChange only what the user asks for and copy everything else exactly.",
             _chat(ready, talk), f"The user says: {wish.strip()}", "Answer with one JSON object only.",
         ])
-        on_status("Claude is working on it")
-        agent = Agent(live, "Claude")
-        answer = ask_json(claude, prompt, folder, test, on_retry=lambda: on_status("Claude is correcting its answer"), agent=agent)
+        on_status(f"{name} is working on it")
+        answer = ask_json("", prompt, folder, test, on_retry=lambda: on_status(f"{name} is correcting its answer"), agent=agent, ask=ask)
         agent.done("Answer ready")
     looks, reply = answer.pop("looks", None) or [], answer.pop("reply").strip()
     return {"reply": reply, "looks": looks, "plan": {"about": before.get("about") or reply, **answer} if "look" in answer else None}
 
 
-def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=lambda text: None, live: Live | None = None) -> dict:
-    """seen: what watch() returned. before: an earlier plan that the wish is about. Gives back the plan as Claude wrote it."""
-    claude, photos = need_claude(), list(seen.get("photos") or {})
+def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=lambda text: None, live: Live | None = None, ai: str = "claude") -> dict:
+    """seen: what watch() returned. before: an earlier plan that the wish is about. ai: "claude" or "gemini". Gives back the plan as the AI wrote it."""
+    name, photos = name_of(ai), list(seen.get("photos") or {})
+    agent = Agent(live, name)
+    ask = _asker(ai, agent)
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
         prompt = "\n\n".join([
             guide(photos),
@@ -258,8 +284,7 @@ def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=
             f"The user says: {wish.strip()}" if wish.strip() else "",
             "Answer with the JSON plan only.",
         ])
-        on_status("Claude is changing the edit" if before else "Claude is watching the video and planning the edit")
-        agent = Agent(live, "Claude")
-        plan = ask_json(claude, prompt, folder, lambda plan: check(plan, seen["words"], seen["length"], photos), on_retry=lambda: on_status("Claude is correcting its plan"), agent=agent)
+        on_status(f"{name} is changing the edit" if before else f"{name} is watching the video and planning the edit")
+        plan = ask_json("", prompt, folder, lambda plan: check(plan, seen["words"], seen["length"], photos), on_retry=lambda: on_status(f"{name} is correcting its plan"), agent=agent, ask=ask)
         agent.done("Edit ready")
         return plan

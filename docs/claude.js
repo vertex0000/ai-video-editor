@@ -10,7 +10,7 @@ async function ask(path, options) {
   return res;
 }
 
-/** { claude: can this computer ask Claude by itself, so it is installed and signed in } */
+/** { claude: can this computer ask Claude by itself, so it is installed and signed in; gemini: is there a Gemini key } */
 export const hello = async () => (await ask("/api/hello")).json();
 
 /** Install Claude Code if needed and sign in. */
@@ -54,25 +54,32 @@ async function finish(job, onStatus, onEvents = null) {
 }
 const post = async (path, body) => (await (await ask(path, { method: "POST", headers: { "X-Editor": "1" }, body })).json()).job;
 
-/** Hand a video to the desktop tool, which lets Claude look at it. words: what is said, if known. speech: false to leave it out. onStatus(text, value) says how far it is. */
-export async function editWithClaude(file, { model, language, wish, team, photos, words, speech }, onStatus, onEvents) {
+/** Hand over the words that are known already. Returns their id, or "" if there are none. */
+export async function sendWords(words) {
+  if (!words?.length) return "";
+  const body = JSON.stringify(words.map(({ word, start, end }) => ({ word, start, end })));
+  return (await (await ask("/api/words", { method: "POST", headers: { "X-Editor": "1" }, body })).json()).words;
+}
+
+/** Hand a video to the desktop tool, which lets Claude look at it, or the ai that is chosen. words: what is said, if known. speech: false to leave it out. onStatus(text, value) says how far it is. */
+export async function editWithClaude(file, { model, language, wish, ai, team, photos, words, speech }, onStatus, onEvents) {
   onStatus("Passing the video to the desktop tool");
   const sent = [];
   for (const { name, preview } of photos) {
     sent.push((await (await ask(`/api/photos?${new URLSearchParams({ name })}`, { method: "POST", headers: { "X-Editor": "1" }, body: preview })).json()).photo);
   }
-  const known = words?.length ? (await (await ask("/api/words", { method: "POST", headers: { "X-Editor": "1" }, body: JSON.stringify(words) })).json()).words : "";
-  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, team: team ? "1" : "", photos: sent.join(","), words: known, speech: speech ? "1" : "0" })}`, file), onStatus, onEvents);
+  const known = await sendWords(words);
+  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, ai, team: team ? "1" : "", photos: sent.join(","), words: known, speech: speech ? "1" : "0" })}`, file), onStatus, onEvents);
 }
 
 /** Ask Claude to change an edit it made. */
-export async function changeEdit(id, { wish, ready, talk }, onStatus, onEvents) {
-  onStatus("Asking Claude");
-  return finish(await post(`/api/edits/${id}/change`, JSON.stringify({ wish, ready, talk })), onStatus, onEvents);
+export async function changeEdit(id, { wish, ai, ready, talk }, onStatus, onEvents) {
+  onStatus("Asking for the change");
+  return finish(await post(`/api/edits/${id}/change`, JSON.stringify({ wish, ai, ready, talk })), onStatus, onEvents);
 }
 
-/** Claude's answer to a prompt about a new look (see recipe.js). */
-export const askForLook = async (prompt, onStatus) => (await finish(await post("/api/look", prompt), onStatus)).text;
+/** The answer of the chosen AI to a prompt about a new look (see recipe.js). */
+export const askForLook = async (prompt, ai, onStatus) => (await finish(await post(`/api/look?ai=${ai}`, prompt), onStatus)).text;
 
 /** What was said into the microphone, as text. */
 export const hearVoice = async (sound, onStatus) => (await finish(await post("/api/voice", sound), onStatus)).text;

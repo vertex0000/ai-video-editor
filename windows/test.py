@@ -33,6 +33,23 @@ subprocess.run([APP / "python.exe", "-c", real], cwd=APP, check=True)
 claude = Path.home() / ".local/bin/claude.exe"
 subprocess.run([claude, "--version"], check=True)
 
+# other AI programs start our MCP server from the settings that the app writes for them
+mcp = r'''import json, pathlib, subprocess, sys
+from ai_video_editor import outside
+sys.executable = sys.executable.replace("python.exe", "pythonw.exe")  # as in the app
+file = pathlib.Path(sys.argv[1])
+outside.add_server(file)
+s = json.loads(file.read_text(encoding="utf-8"))["mcpServers"]["ai-video-editor"]
+ask = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}}
+run = subprocess.Popen([s["command"], *s["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+run.stdin.write(json.dumps(ask) + "\n")
+run.stdin.flush()
+answer = run.stdout.readline()
+run.kill()
+assert "ai-video-editor" in answer, answer
+print("MCP server answers")'''
+subprocess.run([APP / "python.exe", "-c", mcp, OUT / "mcp_config.json"], cwd=APP, check=True, timeout=120)
+
 fake = OUT / "claude"
 fake.mkdir(exist_ok=True)
 (fake / "claude.cmd").write_text(STAND_IN)
