@@ -218,15 +218,21 @@ def export(page: Page) -> None:
 
 def save(page: Page) -> None:
     """Windows asks where to save the video; Enter takes what it offers."""
+    # Playwright takes downloads for itself; the person's own click doesn't have that
+    page.context.browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {"behavior": "default"})
+    began = time.time()
     page.locator("#downloads a").first.click()
     time.sleep(4)
     picture("5-save")
-    subprocess.run(["powershell", "-NoProfile", "-Command", "(New-Object -ComObject WScript.Shell).SendKeys('{ENTER}')"], check=True)
+    keys = "$s = New-Object -ComObject WScript.Shell; Get-Process | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + ': ' + $_.MainWindowTitle }; 'Save As in front: ' + $s.AppActivate('Save As'); Start-Sleep 1; $s.SendKeys('{ENTER}')"
+    subprocess.run(["powershell", "-NoProfile", "-Command", keys], check=True)
     for _ in range(30):
         time.sleep(1)
         if found := [f for f in Path.home().glob("*/hindi_edited*.mp4") if f.stat().st_size > 50_000]:
             break
     else:
+        picture("5-not-saved")
+        print("new files:", [str(f) for f in Path.home().glob("*/*") if f.is_file() and f.stat().st_mtime > began])
         raise SystemExit("The exported video was not saved")
     check = "import av, sys; f = av.open(sys.argv[1]); print('saved:', sys.argv[1], [s.codec_context.name for s in f.streams], sum(1 for _ in f.decode(video=0)), 'pictures')"
     subprocess.run([APP / "python.exe", "-c", check, found[0]], cwd=APP, check=True)
