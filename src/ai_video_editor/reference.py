@@ -327,7 +327,7 @@ What was measured in it:
 {ref['facts']}
 
 Work out how it is made, then do the same here:
-- Pace: over this video's length its rhythm comes to about {pace:.0f} changes of picture. Reach a similar rhythm with cuts, transitions and scenes as far as the speech allows. A plain cut inside one unbroken shot can't be seen, so there a transition, a zoom or a scene has to carry the rhythm. If the liked video is calm, stay as calm.
+- Pace: over this video's length its rhythm comes to about {pace:.0f} changes of picture. Reach a similar rhythm with cuts, transitions, scenes and, where they are offered, clips over the video, as far as the speech allows. A plain cut inside one unbroken shot can't be seen, so there a transition, a zoom or a scene has to carry the rhythm. If the liked video is calm, stay as calm.
 - Opening: does it start with a title, a question, a fast run of shots? Open the same way.
 - Captions: whether there are any, words at a time (maxWords), place, size, colours read off the pictures as hex, the font and style nearest to it, whether one word stands out. If it has no captions, take the quietest style and say so in "different".
 - Titles and graphics: which kinds, how often, how large, in which colours. Take the nearest template and give it their colours. If it has none, add none.
