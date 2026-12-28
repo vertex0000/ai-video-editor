@@ -17,6 +17,7 @@ import { chatId, goTo, hasFile, isOldChat, keepWith, listChats, openChat, openFi
 import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=25";
 import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude, stopClaude, askForLook, hearVoice } from "./claude.js?v=25";
 import { hinglishWords } from "./hinglish.js?v=25";
+import { liveScreen } from "./live.js?v=25";
 import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=25";
 
 const $ = (id) => document.getElementById(id);
@@ -1667,9 +1668,15 @@ async function claudeEdit(wish = "") {
   stopClaude(false);
   const status = (text, value = null) => say(text, { value, canStop: true }), edits = [];
   for (const m of list) {
-    const id = again ? await changeEdit(made.get(m.id).id, { wish, ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, status)
+    const live = liveScreen({ file: m.file, photoOf: (name) => pictures.get(photoIds.get(name)), onStop: stopClaude });
+    const both = (text, value) => { status(text, value); live.status(text); };
+    let id;
+    try {
+      id = again ? await changeEdit(made.get(m.id).id, { wish, ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, live.events)
       : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), team: $("autoTeam").checked, photos, speech: $("autoSpeech").checked,
-        words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })) }, status);
+        words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })) }, both, live.events);
+      await live.finish();
+    } finally { live.close(); }
     edits.push({ m, id, ...(await getEdit(id)) });
   }
   if (!again) made.clear();

@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
 from pathlib import Path
 
+from .live import Agent, Live, Stopped
 from .plan import PlanError, check, guide
 
 
@@ -52,23 +56,85 @@ def connect(on_status=lambda text: None) -> bool:
     return True
 
 
-def _ask(claude: str, prompt: str, folder: str, model: str = "") -> str:
+def _ask(claude: str, prompt: str, folder: str, model: str = "", agent: Agent | None = None) -> str:
+    """Claude's answer. While it is being written, agent hears what Claude does."""
     # with an API key in the environment, Claude Code would bill that instead of using the plan
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    done = subprocess.run(
-        # it may only read files, and it starts without the user's other tools and settings
-        [claude, "-p", "--output-format", "json", "--tools", "Read", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", *(["--model", model] if model else [])],
-        input=prompt, cwd=folder, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
+    # it may only read files, and it starts without the user's other tools and settings
+    cmd = [claude, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", "Read", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", *(["--model", model] if model else [])]
+    answer, other, late = {}, "", threading.Event()
+    with tempfile.TemporaryFile() as errors, subprocess.Popen(
+        cmd, cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True, encoding="utf-8", errors="replace",
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    try:
-        answer = json.loads(done.stdout)
-    except ValueError:
-        answer = {}
-    if done.returncode or answer.get("is_error") or "result" not in answer:
-        why = str(answer.get("result") or done.stderr or done.stdout).strip()[-400:]
+    ) as run:
+        def give() -> None:
+            try:
+                with run.stdin:
+                    run.stdin.write(prompt)
+            except OSError:  # it stopped early; what it said about that is read below
+                pass
+
+        def stop() -> None:
+            late.set()
+            run.kill()
+
+        timer = threading.Timer(900, stop)
+        timer.start()
+        writer = threading.Thread(target=give, daemon=True)
+        writer.start()
+        if agent:
+            agent.live.running.add(run)
+            if agent.live.stopped:
+                run.kill()
+        try:
+            for line in run.stdout:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    other += line
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if "result" in event or event.get("type") == "result":
+                    answer = event
+                elif agent:
+                    _tell(agent, event)
+            run.wait()
+        except BaseException:
+            run.kill()
+            raise
+        finally:
+            timer.cancel()
+            if agent:
+                agent.live.running.discard(run)
+        writer.join(5)
+        errors.seek(0)
+        said = errors.read().decode("utf-8", "replace")
+    if agent and agent.live.stopped:
+        raise Stopped
+    if late.is_set():
+        raise subprocess.TimeoutExpired("claude", 900)
+    if run.returncode or answer.get("is_error") or "result" not in answer:
+        why = str(answer.get("result") or said or other).strip()[-400:]
         raise RuntimeError(f"Claude couldn't answer: {why or 'no reason given'}. If you are signed out, close the editor, open it again and press Connect Claude.")
     return answer["result"]
+
+
+def _tell(agent: Agent, event: dict) -> None:
+    """Pass on one line of Claude Code's output. A line that looks different than expected must never stop the edit."""
+    try:
+        if event.get("type") == "stream_event":
+            delta = event["event"].get("delta") or {}
+            if delta.get("type") == "text_delta":
+                agent.wrote(delta["text"])
+            elif delta.get("type") == "thinking_delta":
+                agent.state("think")
+        elif event.get("type") == "assistant":
+            for block in event["message"]["content"]:
+                if block.get("type") == "tool_use" and (path := (block.get("input") or {}).get("file_path")):
+                    agent.read(re.split(r"[\\/]", path)[-1])
+    except (KeyError, TypeError, AttributeError) as err:
+        print(f"Live screen: {type(err).__name__}: {err}", file=sys.stderr)
 
 
 def _json(text: str) -> dict:
@@ -78,15 +144,19 @@ def _json(text: str) -> dict:
         raise PlanError(f"The answer was not one valid JSON object: {err}") from None
 
 
-def ask_json(claude: str, prompt: str, folder: str, test, model: str = "", on_retry=lambda: None) -> dict:
+def ask_json(claude: str, prompt: str, folder: str, test, model: str = "", on_retry=lambda: None, agent: Agent | None = None) -> dict:
     """One JSON answer. test(answer) raises PlanError with what is wrong; Claude gets one chance to put it right."""
-    answer = _ask(claude, prompt, folder, model)
+    if agent:
+        agent.state("start")
+    answer = _ask(claude, prompt, folder, model, agent)
     try:
         got = _json(answer)
         test(got)
     except PlanError as err:
         on_retry()
-        got = _json(_ask(claude, f"{prompt}\n\nYour last answer was:\n{answer}\n\n{err}\n\nAnswer with the whole corrected JSON only.", folder, model))
+        if agent:
+            agent.again(str(err))
+        got = _json(_ask(claude, f"{prompt}\n\nYour last answer was:\n{answer}\n\n{err}\n\nAnswer with the whole corrected JSON only.", folder, model, agent))
         test(got)
     return got
 
@@ -142,14 +212,14 @@ def _looks(answer: dict, ready: dict[str, dict[str, str]]) -> list[dict]:
     return looks
 
 
-def make_look(prompt: str, on_status=lambda text, value=None: None) -> str:
+def make_look(prompt: str, on_status=lambda text, value=None: None, live: Live | None = None) -> str:
     """A recipe for a new look, as text. The page wrote the prompt and checks the answer, because it knows the rules."""
     on_status("Claude is making a new look")
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
-        return _ask(need_claude(), prompt, folder)
+        return _ask(need_claude(), prompt, folder, agent=Agent(live, "Claude"))
 
 
-def make_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dict], on_status=lambda text, value=None: None) -> dict:
+def make_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dict], on_status=lambda text, value=None: None, live: Live | None = None) -> dict:
     """One request from the chat. Gives { reply, looks, plan }; plan is None when the edit itself stays as it is."""
     claude, photos = need_claude(), list(seen.get("photos") or {})
 
@@ -168,12 +238,14 @@ def make_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dic
             _chat(ready, talk), f"The user says: {wish.strip()}", "Answer with one JSON object only.",
         ])
         on_status("Claude is working on it")
-        answer = ask_json(claude, prompt, folder, test, on_retry=lambda: on_status("Claude is correcting its answer"))
+        agent = Agent(live, "Claude")
+        answer = ask_json(claude, prompt, folder, test, on_retry=lambda: on_status("Claude is correcting its answer"), agent=agent)
+        agent.done("Answer ready")
     looks, reply = answer.pop("looks", None) or [], answer.pop("reply").strip()
     return {"reply": reply, "looks": looks, "plan": {"about": before.get("about") or reply, **answer} if "look" in answer else None}
 
 
-def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=lambda text: None) -> dict:
+def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=lambda text: None, live: Live | None = None) -> dict:
     """seen: what watch() returned. before: an earlier plan that the wish is about. Gives back the plan as Claude wrote it."""
     claude, photos = need_claude(), list(seen.get("photos") or {})
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
@@ -187,4 +259,7 @@ def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=
             "Answer with the JSON plan only.",
         ])
         on_status("Claude is changing the edit" if before else "Claude is watching the video and planning the edit")
-        return ask_json(claude, prompt, folder, lambda plan: check(plan, seen["words"], seen["length"], photos), on_retry=lambda: on_status("Claude is correcting its plan"))
+        agent = Agent(live, "Claude")
+        plan = ask_json(claude, prompt, folder, lambda plan: check(plan, seen["words"], seen["length"], photos), on_retry=lambda: on_status("Claude is correcting its plan"), agent=agent)
+        agent.done("Edit ready")
+        return plan

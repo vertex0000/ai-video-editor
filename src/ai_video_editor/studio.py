@@ -19,9 +19,10 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import brain
 from .chats import Chats
+from .live import Live, Stopped
 from .plan import WEB, check
 from .speech_model import home, is_here
-from .team import make_team_plan
+from .team import ORDER, make_team_plan
 from .transcribe import HINDI_MODEL, transcribe
 from .watch import watch
 
@@ -29,14 +30,11 @@ PORT = 8765
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png"}
 
 
-class Stopped(Exception):
-    """The user pressed Stop."""
-
-
 class Job:
     """Work that takes minutes, done in the background while somebody asks how far it is."""
 
-    def __init__(self, work):
+    def __init__(self, work, live: Live | None = None):
+        self.live = live or Live()
         self.status, self.progress, self.result, self.error, self.stopped = "Starting", None, None, None, False
         self.thread = threading.Thread(target=self._run, args=(work,), daemon=True)
         self.thread.start()
@@ -91,32 +89,40 @@ class Studio:
         self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or []}
         return key
 
-    def _job(self, work) -> str:
+    def _job(self, work, live: Live | None = None) -> str:
         key = uuid.uuid4().hex
-        self.jobs[key] = Job(work)
+        self.jobs[key] = Job(work, live)
         return key
 
     def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None) -> str:
+        live = Live()
+
         def work(say):
             seen = watch(str(path), model_size=model, language=language, words=words, on_status=say)
             seen["brief"] = seen["brief"].replace(path.name, name, 1)
             seen["photos"] = photos or {}
-            if team:
-                raw, notes = make_team_plan(seen, wish, say)
-                return self.add_edit(str(path), seen, raw, name, notes)
-            return self.add_edit(str(path), seen, brain.make_plan(seen, wish, on_status=say), name)
+            live.heard(seen["words"], seen["length"], ORDER if team else ["Claude"])
+            raw, notes = make_team_plan(seen, wish, say, live) if team else (brain.make_plan(seen, wish, on_status=say, live=live), [])
+            edit = self.add_edit(str(path), seen, raw, name, notes)
+            live.final(self.edits[edit]["plan"])
+            return edit
 
-        return self._job(work)
+        return self._job(work, live)
 
     def change(self, edit: dict, wish: str, ready: dict, talk: list[dict]) -> str:
         """A request from the chat. The answer is an edit too; "same" says that only its reply or looks are new."""
+        live, seen = Live(), edit["seen"]
+        live.wait(seen["words"], seen["length"], ["Claude"])
+
         def work(say):
-            answer = brain.make_change(edit["seen"], wish, edit["raw"], ready, talk, say)
-            key = self.add_edit(edit["path"], edit["seen"], answer["plan"] or edit["raw"], edit["name"])
+            answer = brain.make_change(seen, wish, edit["raw"], ready, talk, say, live)
+            key = self.add_edit(edit["path"], seen, answer["plan"] or edit["raw"], edit["name"])
             self.edits[key].update(reply=answer["reply"], looks=answer["looks"], same=not answer["plan"])
+            if answer["plan"]:
+                live.final(self.edits[key]["plan"])
             return key
 
-        return self._job(work)
+        return self._job(work, live)
 
     def hear(self, sound: bytes, language: str | None) -> str:
         """What the user said into the microphone, as text."""
@@ -212,7 +218,9 @@ class _Handler(BaseHTTPRequestHandler):
                 print(f"Chat {parts[2]}: {type(err).__name__}: {err}", file=sys.stderr)
             return self._json({"error": "This chat could not be opened."}, 404)
         elif len(parts) == 3 and parts[1] == "jobs" and (job := self.studio.jobs.get(parts[2])):
-            return self._json({"status": job.status, "progress": job.progress, "edit": job.result, "error": job.error})
+            since = parse_qs(urlsplit(self.path).query).get("since", ["0"])[0]
+            done = {"edit": job.result, "error": job.error}  # looked up first, so that a finished job comes with all its events
+            return self._json({"status": job.status, "progress": job.progress, **done, "events": job.live.since(int(since) if since.isdigit() else 0)})
         elif len(parts) >= 3 and parts[1] == "edits" and (edit := self.studio.edits.get(parts[2])):
             if parts[3:] == ["video"]:
                 if not Path(edit["path"]).is_file():
@@ -264,6 +272,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json({"job": self.studio._job(lambda say: {"text": brain.make_look(prompt, say)})})
         if len(parts) == 4 and parts[1] == "jobs" and parts[3] == "stop" and not left and (job := self.studio.jobs.get(parts[2])):
             job.stopped = True
+            job.live.stop()
             return self._json({})
         if url.path == "/api/words" and 0 < left < 8_000_000:
             try:
