@@ -31,4 +31,4 @@ ai_video_editor = "src/ai_video_editor"
 "ai_video_editor.web" = "docs"
 
 [tool.setuptools.package-data]
-"ai_video_editor.web" = ["*.html", "*.js", "*.css", "skills/*.md"]
+"ai_video_editor.web" = ["*.html", "*.js", "*.css", "*.svg", "skills/*.md"]

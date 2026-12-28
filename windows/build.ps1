@@ -25,7 +25,7 @@ Get-ChildItem build\noise -Recurse -Filter *.onnx | Copy-Item -Destination $to
 Invoke-WebRequest "$noise/LICENSE-MIT" -OutFile "$to\LICENSE-MIT"
 # the speech AI needs these; not every computer has them
 Copy-Item "$env:SystemRoot\System32\msvcp140.dll", "$env:SystemRoot\System32\msvcp140_1.dll" $app
-Copy-Item windows\icon.ico $app
+Copy-Item windows\plane.ico $app
 
 $version = python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
