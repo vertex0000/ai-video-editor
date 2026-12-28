@@ -166,4 +166,4 @@ def watch(path: str, model_size: str = "auto", language: str | None = None, tran
         heard = transcribe(path, model_size=model_size, language=language, save_json=False, on_status=on_status)
     words = [{"word": w["word"], "start": w["start"], "end": min(w["end"], length)} for w in heard["words"] if w["start"] < length]
     brief = _brief(Path(path).name, words, sound, shots, length, pictures[0][1].size, heard.get("language", "unknown"))
-    return {"words": words, "length": length, "brief": brief, "sheets": _sheets(pictures), "upright": pictures[0][1].height > pictures[0][1].width, "shots": shots, "levels": polish.levels(sound, words, _phrases(words))}
+    return {"words": words, "length": length, "brief": brief, "sheets": _sheets(pictures), "upright": pictures[0][1].height > pictures[0][1].width, "shots": shots, "levels": polish.levels(sound, words)}

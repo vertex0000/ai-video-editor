@@ -15,14 +15,24 @@ def _db(x: float) -> float:
     return 20 * float(np.log10(max(x, 1e-6)))
 
 
-def levels(sound: np.ndarray, words: list[dict], phrases: list[tuple[int, int]]) -> dict | None:
-    """How much louder or softer each phrase has to play to be as loud as the others.
+def _stretches(words: list[dict]) -> list[tuple[float, float]]:
+    """Pieces of speech of up to 2 seconds: short enough to follow a voice that turns away, long enough to leave single words alone."""
+    out: list[tuple[float, float]] = []
+    for w in words:
+        if out and w["start"] - out[-1][1] < 0.4 and w["end"] - out[-1][0] <= 2:
+            out[-1] = (out[-1][0], w["end"])
+        else:
+            out.append((w["start"], w["end"]))
+    return out
 
-    { points: [[second, factor], ...] (straight lines between them), spread: dB between soft and loud phrases before }, or None if it is even.
+
+def levels(sound: np.ndarray, words: list[dict]) -> dict | None:
+    """How much louder or softer each stretch of speech has to play to be as loud as the others.
+
+    { points: [[second, factor], ...] (straight lines between them), spread: dB between soft and loud ones before }, or None if it is even.
     """
     found = []
-    for a, b in phrases:
-        start, end = words[a]["start"], words[b]["end"]
+    for start, end in _stretches(words):
         part = sound[int(start * RATE):int(end * RATE)]
         n = len(part) // FRAME
         if n < 8:

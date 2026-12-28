@@ -110,8 +110,8 @@ class Studio:
         self.jobs[key] = Job(work, live)
         return key
 
-    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, ready: dict | None = None, ai: str = "claude", free_clips: bool = False, upright: bool | None = None, shorts: tuple[int, int] | None = None, liked: dict | None = None, manner: dict | None = None) -> str:
-        """upright: the shape the edit will have, if it isn't the video's own. shorts: how many, and how long at most; the job then gives the ids of several edits.
+    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, ready: dict | None = None, ai: str = "claude", free_clips: bool = False, upright: bool | None = None, shorts: tuple[int, int] | None = None, liked: dict | None = None, manner: dict | None = None, off: frozenset[str] = frozenset()) -> str:
+        """off: agents of the team that were switched off. upright: the shape the edit will have, if it isn't the video's own. shorts: how many, and how long at most; the job then gives the ids of several edits.
         liked: another video to take the manner of the edit from. Then one Claude does it all, because only who sees that video can follow it.
         manner: the chosen skill and reference pictures, see skills.brief()."""
         live, team = Live(), team and not liked and ai != "gemini"  # Gemini's free use is too small for a team
@@ -134,7 +134,7 @@ class Studio:
                 live.final({"shorts": [{"title": one["title"], "words": one["words"]} for one in made]})
                 return ids
             live.heard(seen["words"], seen["length"], ORDER if team else [brain.name_of(ai)])
-            raw, notes = make_team_plan(seen, wish, say, live) if team else (brain.make_plan(seen, wish, on_status=say, live=live, ai=ai), [])
+            raw, notes = make_team_plan(seen, wish, say, live, off) if team else (brain.make_plan(seen, wish, on_status=say, live=live, ai=ai), [])
             looks, shots = raw.pop("looks", None) or [], raw.pop("shots", None)
             edit = self.add_edit(str(path), seen, raw, name, notes, say)
             self.edits[edit] |= {"looks": looks, "wish": wish}
@@ -470,7 +470,7 @@ class _Handler(BaseHTTPRequestHandler):
         count, most = (int(q[k]) if q.get(k, "").isdigit() else 0 for k in ("shorts", "most"))
         shorts = (min(count, 10), min(max(most, 20), 180)) if count else None
         manner = {**self.studio.skills.for_request(q.get("skill", "")), "ref_pictures": self.studio.projects.ref_pictures(q["chat"]) if self.studio.chats.known(q.get("chat", "")) else []}
-        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, ready, q.get("ai", "claude"), q.get("clips") == "1", shape, shorts, self.studio.liked.get(q.get("liked", "")), manner)})
+        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, ready, q.get("ai", "claude"), q.get("clips") == "1", shape, shorts, self.studio.liked.get(q.get("liked", "")), manner, frozenset(q.get("off", "").split(",")))})
 
     def _project(self, key: str, what: str, name: str, left: int):
         """Open the project folder of a chat, or keep a finished video in it."""

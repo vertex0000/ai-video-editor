@@ -102,6 +102,8 @@ def use(page: Page, data: Path) -> None:
     idle(page)
     page.wait_for_timeout(2000)
     print(page.locator("#talk").inner_text())
+    asked = max((FAKE / "prompts").glob("*.txt")).read_text(encoding="utf-8")
+    assert "You are the senior editor who checks" in asked and "finished-1.jpg" in asked, "the reviewer did not get pictures of the finished edit"
     chat = newest_chat(data)
     words = [w["word"] for list_ in chat["project"]["words"].values() for w in list_]
     print("heard:", " ".join(words).encode("ascii", "backslashreplace").decode())
