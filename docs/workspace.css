@@ -136,6 +136,23 @@
   .ws .number span { line-height: 16px; }
   .number .vals { color: var(--accent); font-variant-numeric: tabular-nums; }
   .ws .heads .val { color: var(--accent); cursor: ew-resize; border-bottom: 1px solid #2f5d92; touch-action: none; }
+  .ws .number:not(.group) { position: relative; }
+  .ws .heads .watch { position: absolute; left: 102px; background: none; color: var(--muted); }
+  .ws .heads .watch.on { color: var(--accent); }
+  .ws .keynav { position: absolute; left: 38px; display: flex; align-items: center; gap: 2px; }
+  .ws .heads .keynav button { background: none; padding: 0; font-size: 15px; line-height: 12px; color: var(--muted); }
+  .ws .heads .keynav .kat::before { content: ""; display: block; width: 7px; height: 7px; margin: auto; border: 1px solid var(--muted); transform: rotate(45deg); }
+  .ws .heads .keynav .kat.on::before { background: var(--accent); border-color: var(--accent); }
+  .ws .key { position: absolute; top: 0; bottom: 0; z-index: 1; width: 13px; margin-left: -6.5px; padding: 0; background: none; cursor: ew-resize; touch-action: none; }
+  .ws .key::before { content: ""; display: block; width: 8px; height: 8px; margin: auto; background: #a9a9a9; transform: rotate(45deg); }
+  .ws .key.ease::before { width: 9px; height: 11px; transform: none; clip-path: polygon(0 0, 100% 0, 60% 50%, 100% 100%, 0 100%, 40% 50%); }
+  .ws .key.on::before { background: var(--accent); }
+
+  /* a motion graphic that is open has the timeline to itself */
+  .comp-open { display: inline-flex; align-items: center; }
+  .dock-tab.on .comp-open .dock-x { opacity: 1; }
+  .inside .dock-tab.on [data-dock-tab=timeline] { color: var(--muted); box-shadow: none; }
+  .inside .heads > :is(.c, .v), .inside .content > :is(.caps, .vid) { display: none !important; }
   .ws .number.group { padding-left: 88px; }
   .ws .number.group .what { width: 154px; }
   .ws .number.group .fold { width: 18px; }

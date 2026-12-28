@@ -98,7 +98,7 @@ function preferences(can) {
 }
 const KEYS = [
   ["Space", "Play and stop"], ["V H Z C T", "Selection, Hand, Zoom, Cut and Type tool"], ["Ctrl + click", "Add a layer to the selection, or take it out"], ["Shift + click a name", "Select all layers up to that one"],
-  ["Drag on an empty place", "Box around everything you want to select"], ["Ctrl+A, Ctrl+Shift+A", "Select all, select nothing"], ["Ctrl+C, Ctrl+X, Ctrl+V", "Copy, cut, paste at the playhead"], ["Ctrl+D", "Duplicate"], ["S or Ctrl+Shift+D", "Split at the playhead"], ["Del", "Delete"],
+  ["Drag on an empty place", "Box around everything you want to select"], ["Ctrl+A, Ctrl+Shift+A", "Select all, select nothing"], ["Ctrl+C, Ctrl+X, Ctrl+V", "Copy, cut, paste at the playhead"], ["Ctrl+D", "Duplicate"], ["S or Ctrl+Shift+D", "Split at the playhead"], ["U", "Show only what has keyframes, in the selected layers or in all"], ["F9", "Easy Ease for the selected keyframes"], ["Double-click", "Open a motion graphic, or go to the text of a layer"], ["Del", "Delete"],
   ["Ctrl+] and Ctrl+[", "Layer forward and backward"], ["Ctrl+Z, Ctrl+Y", "Undo, redo"], ["Left and right arrow", "One frame back or on"], ["= and -", "Zoom the timeline"], ["`", "Make the panel under the mouse as large as the window"], ["Ctrl+I, Ctrl+M", "Import, export"],
 ];
 function keys() {
@@ -190,6 +190,8 @@ export function startMenus(can) {
     Animation: () => [
       { label: "Text Animations", run: tab("text") },
       { label: "Motion Scenes", run: tab("motion") },
+      null,
+      ...can.keyItems(),
       null,
       { label: "Make Captions from Speech", off: video(), run: click("captionBtn") },
       { label: "Cut the Pauses", off: video(), run: click("cutBtn") },

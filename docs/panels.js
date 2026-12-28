@@ -272,6 +272,8 @@ function render() {
   for (const b of $("rail").children) b.classList.toggle("on", front.has(b.dataset.tab));
   spaces();
 }
+/** The tabs of motion graphics that are open, beside the tab of the timeline; filled in app.js. */
+export const compSlot = Object.assign(document.createElement("span"), { className: "comp-open" });
 function tabFor(g, id) {
   const t = el("div", "dock-tab"), b = el("button", "dock-name", nameOf(id));
   b.dataset.dockTab = id;
@@ -292,6 +294,7 @@ function tabFor(g, id) {
   m.setAttribute("aria-label", `${PANELS[id].name} panel menu`);
   m.onclick = () => panelMenu(m, g, id);
   t.append(x, b, m);
+  if (id === "timeline") t.append(compSlot);
   if (id === "library") { // its own title, with this button, is hidden here
     const add = el("label", "dock-add", "+");
     add.htmlFor = "file";

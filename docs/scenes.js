@@ -1,5 +1,6 @@
 // Motion scenes: full-screen animated graphics that cover the video for a moment while the voice goes on.
 // A scene is a graphic { tpl, bg, color, back, text, sub, lines, icon, values, graph, image, tilt, y, size, start, end, behind }.
+import { moved } from "./keys.js?v=28";
 import { graphemes } from "./core.js?v=28";
 import { alpha, iconPath, isLight, setFont } from "./draw.js?v=28";
 
@@ -934,15 +935,19 @@ const DRAW = {
   },
 };
 
-/** A scene made from pasted code (see recipe.js). */
+/**
+ * A scene made from pasted code (see recipe.js). In the editor an item can also have keyframes, scale, off, and until: when it goes.
+ * g.only: draw just this one.
+ */
 function drawItems(ctx, { items }, g, th, u, age, image) {
   const paint = (c, other = "ink") => { const v = c || other; return v[0] === "#" ? v : { main: g.color, ink: th.ink, soft: th.soft, panel: th.panel, bg: th.base, on: th.on }[v]; };
   let nth = 0;
-  for (const o of items) {
-    const text = o.type === "text" ? g.texts?.[nth++] ?? o.text : "";
+  for (const [i, item] of items.entries()) {
+    const text = item.type === "text" ? g.texts?.[nth++] ?? item.text : "", o = moved(item, age);
+    if (o.off || age > (o.until ?? Infinity) || (g.only ?? i) !== i) continue;
     const p = o.enter === "none" ? 1 : (age - o.at) / o.time;
     if (p <= 0) continue;
-    const q = out(p), s = spring(p), beat = age * 2.2 + o.x * 7 + o.y * 5, size = (o.size || (o.type === "text" ? 0.1 : 0.2)) * u, w = (o.w || (o.type === "text" ? 0.9 : 0.3)) * u, h = (o.h || (o.type === "bar" ? 0.03 : 0.3)) * u;
+    const q = out(p), s = spring(p), beat = age * 2.2 + item.x * 7 + item.y * 5, size = (o.size || (o.type === "text" ? 0.1 : 0.2)) * u, w = (o.w || (o.type === "text" ? 0.9 : 0.3)) * u, h = (o.h || (o.type === "bar" ? 0.03 : 0.3)) * u;
     ctx.save();
     ctx.globalAlpha *= o.opacity * (["none", "type", "grow"].includes(o.enter) ? 1 : clamp(p * 1.6));
     ctx.translate(o.x * u, o.y * u);
@@ -955,6 +960,7 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
     else if (o.loop === "pulse") { const k = 1 + Math.sin(beat * 1.6) * 0.035; ctx.scale(k, k); } else if (o.loop === "spin") ctx.rotate(age * 1.2);
     else if (o.loop === "blink") ctx.globalAlpha *= Math.sin(beat * 2) > -0.2 ? 1 : 0.15;
     ctx.rotate((o.rotate * Math.PI) / 180);
+    if (o.scale !== undefined) ctx.scale(o.scale, o.scale);
     const main = paint(o.color, ["box", "image"].includes(o.type) ? "panel" : ["bar", "ring", "line", "circle"].includes(o.type) ? "main" : "ink");
     const high = o.type === "text" ? size : o.type === "box" || o.type === "bar" || o.type === "image" ? h : size;
     ctx.fillStyle = ctx.strokeStyle = main;
@@ -996,7 +1002,7 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo((o.x2 - o.x) * u * k, (o.y2 - o.y) * u * k);
+      ctx.lineTo((item.x2 - item.x) * u * k, (item.y2 - item.y) * u * k);
       ctx.stroke();
     } else if (o.type === "icon") icon(ctx, o.icon, 0, 0, size * (o.enter === "grow" ? q : 1), ctx.strokeStyle);
     else if (o.type === "image") {
@@ -1036,7 +1042,7 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
  * bare: without its background, to find out where its contents are.
  */
 export function drawScene(ctx, g, t, W, H, image, bare = false) {
-  const age = t - g.start, th = colours(g), u = Math.min(W, H), rise = out(age / 0.38), left = clamp((g.end - t) / 0.2);
+  const age = (t - g.start) * (g.speed || 1), th = colours(g), u = Math.min(W, H), rise = out(age / 0.38), left = clamp((g.end - t) / 0.2);
   ctx.save();
   ctx.globalAlpha = left;
   if (rise < 1) {
@@ -1049,6 +1055,7 @@ export function drawScene(ctx, g, t, W, H, image, bare = false) {
   ctx.save();
   ctx.translate(W * g.x, H * g.y);
   ctx.scale(g.size, g.size);
+  if (g.rotate) ctx.rotate((g.rotate * Math.PI) / 180);
   if (g.tilt) { // leans as if seen from the side, and drifts a little
     const a = g.tilt * (1 + 0.15 * Math.sin(age * 0.9));
     ctx.transform(1 - 0.1 * Math.abs(a), -0.13 * a, 0.05 * a, 1, 0, 0);

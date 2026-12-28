@@ -57,9 +57,21 @@ export function groupHead(name, id, key, open) {
   row.append(b, el("span", "what", name), reset);
   return row;
 }
-/** list: the numbers, as [{ id, k, by, min, max, unit, text }]. by: how many of what is shown make 1. */
-export function propHead(name, list) {
+/** keys: { id, ks: "x,y", on: it has keyframes, here: one at the playhead }. list: the numbers, as [{ id, k, by, min, max, unit, text }]. by: how many of what is shown make 1. */
+export function propHead(name, list, keys) {
   const row = el("div", "number"), box = el("span", "vals");
+  if (keys) { // the stopwatch, and once it runs the way to the keyframe before, one here, and the next
+    const { id, ks, on, here } = keys, nav = el("span", "keynav");
+    const act = (cls, what, title, text = "") => { const b = el("button", cls, text); Object.assign(b.dataset, { do: what, id, ks }); b.title = title; b.setAttribute("aria-label", `${name}: ${title}`); return b; };
+    if (on) {
+      const at = act(`kat${here ? " on" : ""}`, "keyhere", "Add or remove a keyframe here");
+      nav.append(act("kstep", "keyback", "To the keyframe before", "\u2039"), at, act("kstep", "keynext", "To the next keyframe", "\u203a"));
+    }
+    const watch = act(`watch${on ? " on" : ""}`, "watch", on ? "Take all its keyframes away" : "Animate it with keyframes");
+    watch.setAttribute("aria-pressed", on);
+    watch.append(icon("watch"));
+    row.append(nav, watch);
+  }
   list.forEach(({ id, k, by, min, max, unit, text }, i) => {
     const v = el("span", "val", text);
     Object.assign(v.dataset, { id, k, by, min, max });
