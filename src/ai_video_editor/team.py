@@ -15,14 +15,14 @@ from threading import Lock
 
 from .brain import MATERIAL, ask_json, lay_out, need_claude
 from .live import Agent, Live
-from .plan import SHAPE, TIMES, PlanError, check, details, shape
+from .plan import TIMES, PlanError, check, details, parts, shape
 
 LIGHT = "sonnet"  # Claude Code's name for the current smaller model
 AGENTS = {  # name: (its parts of the plan, the model or "" for the user's own, its job)
     "Cuts": (["cuts", "transitions"], LIGHT, "You make the cuts: tighten the speech and place the transitions."),
     "Captions": (["fixes", "key"], LIGHT, "You look after the captions: put right what was misheard and choose the words that stand out."),
     "Motion": (["scenes", "big_words"], "", "You make the motion graphics: animated scenes and big words. Only take the shots where the director wrote a note for motion."),
-    "B-roll": (["scenes", "icons"], "", "You choose the pictures: icons for what is said, and title3d scenes that show one of the user's photos. Only make a scene for a photo, and only in shots where the director wrote a note for broll."),
+    "B-roll": (["scenes", "icons", "broll"], "", "You choose the pictures: icons for what is said, video clips over the speech if you can have them, and title3d scenes that show one of the user's photos. Only make a scene for a photo, and only in shots where the director wrote a note for broll."),
 }
 SOUND = (["sounds"], LIGHT, "You make the sound: effects that land together with what appears on screen.")
 STOPPED = (PlanError, RuntimeError, subprocess.SubprocessError)  # wrong twice, the plan's limit reached, or too slow
@@ -63,7 +63,9 @@ def _merge(parts: list[dict]) -> dict:
 
 def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live: Live | None = None) -> tuple[dict, list[dict]]:
     """Returns the plan as check() takes it, and what each agent says it did: [{ who, note }, ...]."""
-    claude, photos = need_claude(), list(seen.get("photos") or {})
+    claude, photos, stock = need_claude(), list(seen.get("photos") or {}), bool(seen.get("stock"))
+    can = parts(photos, stock)
+    given, clips = [p for p in photos if not p.startswith("clip-")], [p for p in photos if p.startswith("clip-")]
     test = lambda plan: check(plan, seen["words"], seen["length"], photos)  # noqa: E731
     said = f"The user says: {wish.strip()}" if wish.strip() else ""
     team: list[dict] = []
@@ -76,7 +78,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
         on_status("Director: watching the video and planning the shots")
 
-        parts_of = [k for k in SHAPE if k not in ("about", "look")]
+        parts_of = [k for k in can if k not in ("about", "look")]
 
         def alone(plan: dict) -> bool:
             """Did the director do a small request without the team?"""
@@ -88,31 +90,44 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             test({"about": plan.get("about"), "look": plan.get("look")})
             _notes(plan)
 
+        pictures = [f"The user gave photos for broll: {', '.join(given)}. Describe in the notes what each shows and in which shot it belongs." if given else "There are no photos of the user."]
+        if clips:
+            pictures.append(f"The user gave video clips for broll: {', '.join(clips)}, each seen as one picture. Say in the notes what each shows and in which shot it belongs.")
+        if stock:
+            pictures.append("Broll can also lay a free stock clip of a common thing over the speech: say in its note what to show, in shots where only the speaker is seen.")
+        elif not given and not clips:
+            pictures.append("So broll can only add icons.")
         head = DIRECTOR % tuple(shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0] for k in ("about", "look"))
         lead = ask_json(claude, "\n\n".join([
-            head, SMALL % (shape(parts_of), details(["look", *parts_of], photos)) if said else details(["look"]),
-            f"The scenes motion can make: 3D titles, day tiles, tickets, moving text, numbers, charts, lists, chats and more. Themes: teal and pink (bright Miami pair, go with the pill captions), green, purple, blue, light. {'The user gave photos for broll: ' + ', '.join(photos) + '. Describe in the notes what each shows and in which shot it belongs.' if photos else 'There are no photos, so broll can only add icons.'}",
+            head, SMALL % (shape(parts_of), details(["look", *parts_of], photos, stock)) if said else details(["look"]),
+            f"The scenes motion can make: 3D titles, day tiles, tickets, moving text, numbers, charts, lists, chats and more. Themes: teal and pink (bright Miami pair, go with the pill captions), green, purple, blue, light. {' '.join(pictures)}",
             lay_out(seen, folder), seen["brief"], MATERIAL, said, "Answer with the JSON only.",
         ]), folder, test_director, agent=agents["Director"])
         if alone(lead):
             finish("Director", "did it alone, the team wasn't needed")
             for who in ORDER[1:]:
                 agents[who].state("skip")
-            return {k: lead[k] for k in SHAPE if k in lead}, team
+            return {k: lead[k] for k in can if k in lead}, team
         base = {"about": lead["about"], "look": lead["look"]}
         finish("Director", f"{len(lead['shots'])} shots planned")
         plan_of_shots = json.dumps({"look": lead["look"], "shots": lead["shots"]}, ensure_ascii=False)
 
-        working, lock = set(AGENTS), Lock()
+        # an agent without a single note has nothing to do, so it isn't asked: that saves a request
+        busy = [who for who in AGENTS if who in ("Cuts", "Captions") or any(s.get(NOTES[who]) for s in lead["shots"])]
+        for who in AGENTS:
+            if who not in busy:
+                agents[who].state("skip")
+        working, lock = set(busy), Lock()
 
         def tell() -> None:
             on_status(f"Working now: {', '.join(a for a in AGENTS if a in working)}")
 
         def run(who: str, job: tuple, more: str = "") -> dict:
             keys, model, task = job
+            keys = [k for k in keys if k in can]
             wanted = shape(keys).replace("{\n", '{\n  "note": "one short sentence for the user: what you did and why, in the language of the director\'s \\"about\\"",\n', 1)
             prompt = "\n\n".join([
-                f"You are one of a team of agents editing a video. {task} The others do the rest, so answer only with your own part.", TIMES, wanted, details(keys, photos),
+                f"You are one of a team of agents editing a video. {task} The others do the rest, so answer only with your own part.", TIMES, wanted, details(keys, photos, stock),
                 seen["brief"], f"What the director planned (\"seen\" tells you what is in the picture, your notes are under \"{NOTES[who]}\"):\n{plan_of_shots}",
                 f"The video is about: {lead['about']}", more, MATERIAL, said, "You were not given the pictures. An empty list is a good answer where nothing is needed. Answer with the JSON only.",
             ])
@@ -140,8 +155,8 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
 
         tell()
         with ThreadPoolExecutor(len(AGENTS)) as pool:
-            parts = dict(zip(AGENTS, pool.map(lambda a: run(a, AGENTS[a]), AGENTS)))
-        together = _merge(list(parts.values()))
+            made = dict(zip(busy, pool.map(lambda a: run(a, AGENTS[a]), busy)))
+        together = _merge(list(made.values()))
 
         on_status("Sound: placing the effects")
         sounds = run("Sound", SOUND, f"This is what the others made, with its times:\n{json.dumps(together, ensure_ascii=False)}")
@@ -156,7 +171,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
         keys = [k for k in plan if k not in ("about", "look")]
         review = "\n\n".join([
             "You review the edit that a team of agents made for a video. Look at it as a whole: does it tell the same story as the speech, do things crowd or repeat each other (a scene, an icon and a big word saying the same), does something important fall into a cut, do the scenes keep to one family of colours, does the pace fit? Change only what is wrong.",
-            TIMES, shape(keys), details(keys, photos), seen["brief"], f"The shots the director planned:\n{plan_of_shots}",
+            TIMES, shape(keys), details(keys, photos, stock), seen["brief"], f"The shots the director planned:\n{plan_of_shots}",
             f"The edit:\n{json.dumps(plan, ensure_ascii=False)}{problems}", MATERIAL, said,
             'Answer with JSON only: {"note": "one short sentence for the user: what you changed, or that it was fine, in the language of \\"about\\""} and, for every part that you change, that whole part as it should be, for example "icons": [...]. Leave out the parts that stay as they are.',
         ])
@@ -170,7 +185,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             finish("Reviewer", str(answer.get("note") or "checked"))
         except STOPPED:
             if problems:  # only the scenes of two agents can clash; each agent's own part was checked before
-                plan["scenes"] = parts["Motion"].get("scenes", [])
+                plan["scenes"] = made.get("Motion", {}).get("scenes", [])
                 test(plan)
             finish("Reviewer", "didn't finish, so the edit is as the team made it" + (", without the photo titles that clashed" if problems else ""), True)
     return plan, sorted(team, key=lambda a: ORDER.index(a["who"]))

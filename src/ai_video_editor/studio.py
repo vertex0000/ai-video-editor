@@ -17,9 +17,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import brain
+from . import brain, stock
 from .live import Live, Stopped
 from .plan import WEB, check
+from .shorts import make_shorts
 from .speech_model import is_here
 from .team import ORDER, make_team_plan
 from .transcribe import HINDI_MODEL
@@ -63,6 +64,7 @@ class Studio:
         self.jobs: dict[str, Job] = {}
         self.photos: dict[str, tuple[str, bytes]] = {}  # id -> name and a small copy, for Claude to look at
         self.words: dict[str, list[dict]] = {}  # id -> words that the page knows already
+        self.found: dict[str, dict] = {}  # stock clips by what was searched for
         self.server = None
         self.lock = threading.Lock()
 
@@ -80,9 +82,11 @@ class Studio:
                 threading.Thread(target=self.server.serve_forever, daemon=True).start()
             return f"http://127.0.0.1:{self.server.server_port}/"
 
-    def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None, team: list | None = None) -> str:
+    def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None, team: list | None = None, on_status=lambda text, value=None: None) -> str:
         """raw: the plan as Claude wrote it. Raises PlanError if something in it is wrong."""
         plan = check(raw, seen["words"], seen["length"], list(seen.get("photos", {})))
+        if trouble := stock.fill(plan, seen.get("upright", False), self.found, on_status):
+            team = [*(team or []), {"who": "Free clips", "note": trouble}]
         key = uuid.uuid4().hex
         self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or []}
         return key
@@ -92,16 +96,29 @@ class Studio:
         self.jobs[key] = Job(work, live)
         return key
 
-    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None) -> str:
+    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, free_clips: bool = False, upright: bool | None = None, shorts: tuple[int, int] | None = None) -> str:
+        """upright: the shape the edit will have, if it isn't the video's own. shorts: how many, and how long at most; the job then gives the ids of several edits."""
         live = Live()
 
         def work(say):
             seen = watch(str(path), model_size=model, language=language, words=words, on_status=say)
             seen["brief"] = seen["brief"].replace(path.name, name, 1)
             seen["photos"] = photos or {}
+            seen["stock"] = free_clips and bool(stock.key())
+            if upright is not None:
+                seen["upright"] = upright
+            if shorts:
+                live.heard(seen["words"], seen["length"], ["Claude"])
+                about, made = make_shorts(seen, *shorts, wish, say, live)
+                ids = []
+                for one in made:
+                    ids.append(self.add_edit(str(path), seen, one["raw"], name, on_status=say))
+                    self.edits[ids[-1]] |= {"short": {k: one[k] for k in ("title", "why", "start", "length")}, "about": about}
+                live.final({"shorts": [{"title": one["title"], "words": one["words"]} for one in made]})
+                return ids
             live.heard(seen["words"], seen["length"], ORDER if team else ["Claude"])
             raw, notes = make_team_plan(seen, wish, say, live) if team else (brain.make_plan(seen, wish, on_status=say, live=live), [])
-            edit = self.add_edit(str(path), seen, raw, name, notes)
+            edit = self.add_edit(str(path), seen, raw, name, notes, say)
             live.final(self.edits[edit]["plan"])
             return edit
 
@@ -113,7 +130,8 @@ class Studio:
 
         def work(say):
             raw = brain.make_plan(seen, wish, edit["raw"], say, live)
-            key = self.add_edit(edit["path"], seen, raw, edit["name"])
+            key = self.add_edit(edit["path"], seen, raw, edit["name"], on_status=say)
+            self.edits[key] |= {k: edit[k] for k in ("short", "about") if k in edit}
             live.final(self.edits[key]["plan"])
             return key
 
@@ -175,7 +193,7 @@ class _Handler(BaseHTTPRequestHandler):
             if path.is_file() and path.is_relative_to(WEB.resolve()) and path.suffix in TYPES:
                 return self._file(path, TYPES[path.suffix])
         elif parts[1:] == ["hello"]:
-            return self._json({"claude": brain.signed_in()})
+            return self._json({"claude": brain.signed_in(), "stock": bool(stock.key())})
         elif len(parts) == 3 and parts[1] == "jobs" and (job := self.studio.jobs.get(parts[2])):
             since = parse_qs(urlsplit(self.path).query).get("since", ["0"])[0]
             done = {"edit": job.result, "error": job.error}  # looked up first, so that a finished job comes with all its events
@@ -185,7 +203,9 @@ class _Handler(BaseHTTPRequestHandler):
                 if not Path(edit["path"]).is_file():
                     return self._json({"error": "The video was moved or deleted."}, 404)
                 return self._file(Path(edit["path"]), mimetypes.guess_type(edit["path"])[0] or "video/mp4")
-            return self._json({k: edit[k] for k in ("name", "words", "plan", "team")})
+            return self._json({k: edit[k] for k in ("name", "words", "plan", "team", "short", "about") if k in edit})
+        elif len(parts) == 3 and parts[1] == "stock" and (path := stock.path_of(parts[2])):
+            return self._file(path, "video/mp4")
         self._json({"error": "This edit isn't here any more. Ask Claude to make it again."}, 404)
 
     def do_POST(self):
@@ -210,11 +230,17 @@ class _Handler(BaseHTTPRequestHandler):
             key = uuid.uuid4().hex
             self.studio.words[key] = sorted(words, key=lambda w: w["start"])
             return self._json({"words": key})
+        if url.path == "/api/stock-key" and left < 1000:
+            try:
+                stock.save_key(self.rfile.read(left).decode("utf-8", "replace"))
+            except (RuntimeError, OSError) as err:
+                return self._json({"error": str(err)}, 400)
+            return self._json({"stock": bool(stock.key())})
         if url.path == "/api/connect" and not left:
             return self._json({"job": self.studio.connect()})
         if url.path == "/api/photos" and 0 < left < 4_000_000:
             name = parse_qs(url.query).get("name", [""])[0]
-            if re.fullmatch(r"photo-\d{1,4}", name):  # it becomes a file name
+            if re.fullmatch(r"(photo|clip)-\d{1,4}", name):  # it becomes a file name
                 key = uuid.uuid4().hex
                 self.studio.photos[key] = (name, self.rfile.read(left))
                 return self._json({"photo": key})
@@ -236,7 +262,10 @@ class _Handler(BaseHTTPRequestHandler):
         model = {"tiny": "base", "base": "small", "small": "medium", "large": HINDI_MODEL}.get(q.get("model", ""))
         if not model:  # the large one for Hindi is 1.6 GB: used by itself only once it is here, so that a first edit doesn't wait for it
             model = "auto" if is_here(HINDI_MODEL) else "small"
-        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words)})
+        shape = {"9:16": True, "1:1": False, "16:9": False}.get(q.get("shape", ""))
+        count, most = (int(q[k]) if q.get(k, "").isdigit() else 0 for k in ("shorts", "most"))
+        shorts = (min(count, 10), min(max(most, 20), 180)) if count else None
+        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, q.get("clips") == "1", shape, shorts)})
 
 
 studio = Studio()
