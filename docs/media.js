@@ -1,6 +1,6 @@
 // Loading videos: sound samples, thumbnails, and speech-to-text.
-import { chunksToWords, uid } from "./core.js?v=23";
-import { hinglishWords } from "./hinglish.js?v=23";
+import { chunksToWords, uid } from "./core.js?v=24";
+import { hinglishWords } from "./hinglish.js?v=24";
 
 export const once = (el, ev) => new Promise((r) => el.addEventListener(ev, r, { once: true }));
 
@@ -100,9 +100,11 @@ let worker = null;
 const OLD = !("structuredClone" in globalThis);
 /** What to say when Hindi was heard by one of the small speech AIs, which often get it wrong. */
 export let hindiTip = "";
+/** The speech AI sometimes gets stuck and writes one word over and over; three in a row can really be said. */
+const noLoops = (words) => words.filter((w, i) => i < 3 || [1, 2, 3].some((k) => words[i - k].word !== w.word));
 /** Speech to words. onStatus(text, 0..1 or null). */
 export function transcribe(m, model, language, onStatus) {
-  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=23" : "./whisper-worker.js?v=23", import.meta.url), { type: "module" });
+  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=24" : "./whisper-worker.js?v=24", import.meta.url), { type: "module" });
   const files = {};
   return new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => {
@@ -113,8 +115,8 @@ export function transcribe(m, model, language, onStatus) {
       } else if (data.type === "loaded") {
         onStatus(`Listening to ${m.name}`, null);
       } else if (data.type === "result") {
-        hindiTip = data.language === "hi" && model !== "small" ? " For Hindi, the quality \"Best\" hears much better." : "";
-        resolve(hinglishWords(chunksToWords(data.chunks, m.duration, data.wordLevel)));
+        hindiTip = data.language === "hi" && ["tiny", "base"].includes(data.size) ? " For Hindi, the quality \"Automatic\" hears much better." : "";
+        resolve(hinglishWords(noLoops(chunksToWords(data.chunks, m.duration, data.wordLevel))));
       } else if (data.type === "error") reject(new Error(data.message));
     };
     worker.onerror = (e) => {

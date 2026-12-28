@@ -26,7 +26,7 @@ def cut_silences(
     min_silence: float = 0.5,
     padding: float = 0.15,
     transcript_json: str | None = None,
-    model_size: str = "small",
+    model_size: str = "auto",
     language: str | None = None,
 ) -> dict:
     """Cut pauses. method="audio" listens for quiet parts; method="words" uses gaps between spoken words."""
@@ -70,7 +70,7 @@ def add_captions(
     font: str | None = None,
     max_words: int | None = None,
     highlight_color: str | None = None,
-    model_size: str = "small",
+    model_size: str = "auto",
     language: str | None = None,
     cut_times: list[float] | None = None,
 ) -> dict:
@@ -101,7 +101,7 @@ def edit_video(
     threshold_db: float = -35.0,
     captions: bool = True,
     transcript_json: str | None = None,
-    model_size: str = "small",
+    model_size: str = "auto",
     language: str | None = None,
     font: str | None = None,
     max_words: int | None = None,

@@ -10,6 +10,8 @@ from .hinglish import hinglish_words, to_hinglish
 
 HEARD_AS_HINDI = {"ur", "sa", "ne", "sd"}  # what Whisper often takes spoken Hindi for
 
+HINDI_MODEL = "large-v3-turbo"  # the smaller ones get a lot of Hindi wrong
+
 
 @lru_cache(maxsize=2)
 def _load_model(model_size: str, device: str, compute_type: str):
@@ -20,7 +22,7 @@ def _load_model(model_size: str, device: str, compute_type: str):
 
 def transcribe(
     video_path: str,
-    model_size: str = "small",
+    model_size: str = "auto",
     language: str | None = None,
     device: str = "auto",
     save_json: bool = True,
@@ -28,19 +30,22 @@ def transcribe(
     """Transcribe a video/audio file.
 
     Returns {"language", "duration", "text", "words": [{"word", "start", "end"}], "json_path"}.
-    model_size: tiny, base, small, medium, large-v3 (bigger = better but slower).
+    model_size: tiny, base, small, medium, large-v3-turbo, large-v3 (bigger = better but slower).
+        auto: small, and large-v3-turbo for Hindi.
     language: e.g. "en", "hi". None = auto-detect. Hindi is written in Hinglish.
     """
     compute_type = "int8" if device in ("auto", "cpu") else "float16"
-    model = _load_model(model_size, device, compute_type)
-    listen = lambda lang: model.transcribe(  # noqa: E731 - the words are only worked out when they are read below
+    size = {"auto": HINDI_MODEL if language == "hi" else "small"}.get(model_size, model_size)
+    listen = lambda lang: _load_model(size, device, compute_type).transcribe(  # noqa: E731 - the words are only worked out when they are read below
         str(video_path),
         language=lang,
         word_timestamps=True,
         vad_filter=False,  # keep real timings; we cut silences ourselves
+        condition_on_previous_text=lang != "hi",  # one wrong Hindi sentence would spoil the next ones
     )
     segments, info = listen(language or None)
-    if not language and info.language in HEARD_AS_HINDI:
+    if not language and (info.language in HEARD_AS_HINDI or (info.language == "hi" and model_size == "auto")):
+        size = HINDI_MODEL if model_size == "auto" else size
         segments, info = listen("hi")
     words = []
     text_parts = []

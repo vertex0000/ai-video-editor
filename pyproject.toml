@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
   "mcp>=1.10",
-  "faster-whisper>=1.0",
+  "faster-whisper>=1.1",
   "av>=12,<19",  # faster-whisper 1.2.1 cannot open files with 19
   "numpy",
   "pillow>=10.1",

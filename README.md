@@ -47,7 +47,7 @@ Claude Code needs a Pro plan or higher. Without it, the Claude app can still mak
 
 **In the Claude app:** say "Edit `C:\Users\you\Videos\reel1.mp4`". The finished edit opens in the editor.
 
-The first video takes longer, because the speech AI (about 500 MB) downloads once. Press **Export** to save the video. It records in real time, so a one-minute video takes about a minute.
+The first video takes longer, because the speech AI downloads once (about 500 MB, and 1.6 GB more for Hindi). Press **Export** to save the video. It records in real time, so a one-minute video takes about a minute.
 
 How it works: the tool writes down the words with their times (Whisper, on your computer), measures loudness, finds new shots, and puts still pictures on sheets. Claude reads all of that and writes an edit plan. The tool checks the plan before opening it: for example, a number that nobody said is sent back to Claude.
 
