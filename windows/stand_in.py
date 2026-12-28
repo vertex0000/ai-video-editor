@@ -1,0 +1,46 @@
+"""Takes the place of Claude Code in the test, where nobody is signed in: the same way of answering, with fixed answers."""
+
+import json
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).parent
+if sys.argv[1:3] == ["auth", "login"]:
+    (HERE / "signed-in").touch()
+if sys.argv[1] == "auth":
+    sys.exit(not (HERE / "signed-in").exists())
+
+for pipe in (sys.stdin, sys.stdout):
+    pipe.reconfigure(encoding="utf-8")
+prompt = sys.stdin.read()
+asked = HERE / "prompts"
+asked.mkdir(exist_ok=True)
+(asked / f"{time.time_ns()}.txt").write_text(prompt, encoding="utf-8")
+
+wish = prompt.rsplit("The user says:", 1)[-1][:300] if "The user says:" in prompt else ""
+plan = {"about": "A short test", "look": {"style": "clean"}, "cuts": [{"start": 0.5, "end": 1, "why": "pause"}], "sounds": [{"at": 2, "sound": "boom"}]}
+if "There is no picture this time" in prompt:
+    answer = {"kind": "text", "name": "Blue jump", "by": "letters", "ease": "back", "dur": 0.5, "each": 0.05, "from": {"y": 1, "opacity": 0}}
+elif "You are the director" in prompt:
+    answer = {"about": "A team test", "look": {"style": "clean"}, "shots": [{"start": 0, "end": 5, "seen": "a test picture", "cuts": "take the pause out"}]}
+elif "You are one of a team of agents" in prompt:
+    answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {})}
+elif "You review the edit" in prompt:
+    answer = {"note": "It was fine"}
+elif "This is a chat about the edit" in prompt and "kaunsa" in wish:
+    answer = {"reply": "Abhi clean style laga hai."}
+elif "This is a chat about the edit" in prompt and "naya" in wish:
+    answer = {"reply": "Naya text animation bana diya, 1 second par.", "looks": [{"kind": "text", "make": "letters jump in", "start": 1, "end": 3, "text": "NAMASTE", "color": "#3399ff"}]}
+elif "This is a chat about the edit" in prompt:
+    answer = {**plan, "look": {"style": "bold"}, "reply": "Captions ab bold hain."}
+else:
+    answer = plan
+if "ruko" in wish:
+    time.sleep(60)  # long enough to press Stop
+
+text = json.dumps(answer)
+for i in range(0, len(text), 20):
+    print(json.dumps({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text[i:i + 20]}}}), flush=True)
+    time.sleep(0.05)
+print(json.dumps({"type": "result", "is_error": False, "result": text}))
