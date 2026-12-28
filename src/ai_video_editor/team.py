@@ -1,7 +1,8 @@
 """A small team of Claude agents that makes one edit plan together.
 
 The director looks at the pictures and writes notes for every shot. Four agents then work at the same time, each on its own
-part of the plan. The sound agent follows, because it needs to know what appears when, and a reviewer checks the whole.
+part of the plan. The sound agent follows, because it needs to know what appears when. When the edit stands on the timeline,
+a reviewer looks at the finished pictures (review.py).
 Only the director is given the pictures, and the simpler jobs go to a smaller model, to spare the user's Claude plan.
 """
 
@@ -63,7 +64,7 @@ def _merge(parts: list[dict]) -> dict:
 
 
 def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live: Live | None = None) -> tuple[dict, list[dict]]:
-    """Returns the plan as check() takes it, and what each agent says it did: [{ who, note }, ...]."""
+    """Returns the plan as check() takes it, with the director's shots if there was a team, and what each agent says it did: [{ who, note }, ...]."""
     claude, photos, stock = need_claude(), list(seen.get("photos") or {}), bool(seen.get("stock"))
     can = parts(photos, stock)
     given, clips = [p for p in photos if not p.startswith("clip-")], [p for p in photos if p.startswith("clip-")]
@@ -169,30 +170,17 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
         sounds = run("Sound", SOUND, f"This is what the others made, with its times:\n{json.dumps(together, ensure_ascii=False)}")
 
         plan = {**base, **together, **sounds}
-        problems = ""
         try:
             test(plan)
-        except PlanError as err:
-            problems = f"\n\nThese mistakes have to go:\n{err}"
-        on_status("Reviewer: checking the whole edit")
-        keys = [k for k in plan if k not in ("about", "look", "skill")]
-        review = "\n\n".join([
-            "You review the edit that a team of agents made for a video. Look at it as a whole: does it tell the same story as the speech, do things crowd or repeat each other (a scene, an icon and a big word saying the same), does something important fall into a cut, do the scenes keep to one family of colours, does the pace fit? Change only what is wrong.",
-            TIMES, shape(keys), details(keys, photos, stock), seen["brief"], f"The shots the director planned:\n{plan_of_shots}",
-            f"The edit:\n{json.dumps(plan, ensure_ascii=False)}{problems}", MATERIAL, skills.brief(seen), said,
-            'Answer with JSON only: {"note": "one short sentence for the user: what you changed, or that it was fine, in the language of \\"about\\""} and, for every part that you change, that whole part as it should be, for example "icons": [...]. Leave out the parts that stay as they are.',
-        ])
-
-        def reviewed(answer: dict) -> dict:
-            return {**plan, **{k: answer[k] for k in keys if k in answer}}
-
-        try:
-            answer = ask_json(claude, review, folder, lambda a: test(reviewed(a)), agent=agents["Reviewer"])
-            plan = reviewed(answer)
-            finish("Reviewer", str(answer.get("note") or "checked"))
-        except STOPPED:
-            if problems:  # only the scenes of two agents can clash; each agent's own part was checked before
-                plan["scenes"] = made.get("Motion", {}).get("scenes", [])
-                test(plan)
-            finish("Reviewer", "didn't finish, so the edit is as the team made it" + (", without the photo titles that clashed" if problems else ""), True)
+        except PlanError:  # each part was checked by itself; only the scenes of two agents can clash, and then the photo titles give way
+            keep = list(made.get("Motion", {}).get("scenes", []))
+            for scene in made.get("B-roll", {}).get("scenes", []):
+                try:
+                    test({**plan, "scenes": [*keep, scene]})
+                    keep.append(scene)
+                except PlanError:
+                    pass
+            plan["scenes"] = keep
+            test(plan)
+        plan["shots"] = lead["shots"]  # for the reviewer, who looks at the finished edit (review.py)
     return plan | looks, sorted(team, key=lambda a: ORDER.index(a["who"]))

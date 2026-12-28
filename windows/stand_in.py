@@ -30,7 +30,7 @@ elif "You are the director" in prompt:
     answer = {"about": "A team test", "look": {"style": "clean"}, "shots": [{"start": 0, "end": 5, "seen": "a test picture", "cuts": "take the pause out"}]}
 elif "You are one of a team of agents" in prompt:
     answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {})}
-elif "You review the edit" in prompt:
+elif "You are the senior editor who checks" in prompt:
     answer = {"note": "It was fine"}
 elif "This is a chat about the edit" in prompt and "kaunsa" in wish:
     answer = {"reply": "Abhi clean style laga hai."}

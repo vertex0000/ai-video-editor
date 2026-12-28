@@ -16,11 +16,13 @@ import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=28";
 import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=28";
 import { chatId, goTo, hasFile, isOldChat, keepExport, keepWith, listChats, newFile, newFiles, openChat, openFile, saveSoon, showProject } from "./chats.js?v=28";
 import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=28";
-import { isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=28";
+import { isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, reviewEdit, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=28";
 import { hinglishWords } from "./hinglish.js?v=28";
 import { liveScreen } from "./live.js?v=28";
 import { JOBS } from "./templates.js?v=28";
 import { addRoll, addStock, hasRoll, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=28";
+import { follow, rise } from "./level.js?v=28";
+import { momentsOf, sheetsOf } from "./stills.js?v=28";
 import { review } from "./review.js?v=28";
 import { shortsPanel } from "./shorts.js?v=28";
 import { skillsBox } from "./skills.js?v=28";
@@ -60,6 +62,7 @@ let P = { // everything undo can bring back
   frontX: 0.5, frontY: 0.66, // the words of those captions that stay in front
   trLen: 0.4, trColor: "#ffffff", trSound: "whoosh", // for every transition; its type sits on the clip it brings in
   grade: null, // the colours of every clip that has no grade of its own (clip.grade)
+  levels: {}, evenVoice: true, // media id -> how loud its voice has to play, see level.js
   aspect: "original", focus: 0.5, // focus: what stays in view when a wide video is shown upright, from the left
   showCaptions: true, showGraphics: true, showSounds: true, sound: true,
 };
@@ -150,6 +153,8 @@ function drawFrame(to, video, zoom = 1) {
   to.drawImage(video, cx + (cw - cw / zoom) / 2, cy + (ch - ch / zoom) / 2, cw / zoom, ch / zoom, 0, 0, W, H);
 }
 const personFor = (picture, g) => (usesPerson(g) && personReady() ? findPerson(picture) : null);
+/** How close the picture is: the zoom on every other caption, and the one that hides a jump cut. */
+const closeness = (clip, t) => zoomAt(captions, t, P.zoom) * (clip?.near || 1);
 /** Give the picture on a canvas the colours of its clip. */
 function colourIn(to, clip, src, zoom, look = {}) {
   const g = gradeOf(clip), G = isActive(g) && grader("video");
@@ -160,10 +165,10 @@ function colourIn(to, clip, src, zoom, look = {}) {
 // the last picture of the clip before a transition
 const still = document.createElement("canvas"), stillCtx = still.getContext("2d");
 let stillKey = null;
-const keyOf = (clip) => `${clip.mediaId}:${clip.e}:${view.width}x${view.height}:${P.zoom}:${P.focus}:${JSON.stringify(gradeOf(clip))}`;
+const keyOf = (clip) => `${clip.mediaId}:${clip.e}:${clip.near || 1}:${view.width}x${view.height}:${P.zoom}:${P.focus}:${JSON.stringify(gradeOf(clip))}`;
 function keepStill(clip, t) {
   if (still.width !== view.width || still.height !== view.height) { still.width = view.width; still.height = view.height; }
-  const { video } = media.get(clip.mediaId), zoom = zoomAt(captions, t, P.zoom);
+  const { video } = media.get(clip.mediaId), zoom = closeness(clip, t);
   drawFrame(stillCtx, video, zoom);
   colourIn(stillCtx, clip, video.currentTime, zoom);
   stillKey = keyOf(clip);
@@ -216,7 +221,7 @@ function moveOf(g) {
 }
 const sized = (style, cap) => (cap.chunk.size ? { ...style, scale: style.scale * cap.chunk.size } : style);
 function paint(video, t, clip) {
-  const W = view.width, H = view.height, zoom = zoomAt(captions, t, P.zoom);
+  const W = view.width, H = view.height, zoom = closeness(clip, t);
   drawFrame(ctx, video, zoom);
   colourIn(ctx, clip, video.currentTime, zoom, colour.view());
   if (!exporting) colour.see(view, !!run);
@@ -371,7 +376,8 @@ function connectSound() {
   for (const m of media.values()) {
     if (m.node) continue;
     m.node = ac.createMediaElementSource(m.video);
-    m.node.connect(connectSound.voice);
+    m.level = ac.createGain();
+    m.node.connect(m.level).connect(connectSound.voice);
     // iPhone only lets a video play later if it was started once during a tap
     m.video.play().then(() => { if (!run || run.video !== m.video) m.video.pause(); }, () => {});
   }
@@ -406,7 +412,8 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
   let offset = from.offset, prev = null;
   await fetchStill(t);
   for (let i = from.i; i < P.clips.length && live(); i++) {
-    const c = P.clips[i], v = media.get(c.mediaId).video;
+    const c = P.clips[i], { video: v, level: sound } = media.get(c.mediaId), volume = P.evenVoice ? P.levels[c.mediaId] : null, after = P.clips[i + 1];
+    const goesOn = after && after.mediaId === c.mediaId && Math.abs(c.e - after.s) < 0.02;
     const smooth = prev && prev.mediaId === c.mediaId && Math.abs(prev.e - c.s) < 0.02 && !v.paused;
     if (!smooth) {
       hush(); // a jump takes a moment; what still sounds goes on after it
@@ -418,6 +425,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
       paint(v, offset + v.currentTime - c.s, c);
       onRoll();
       if (prev) cutSound(c);
+      if (sound) rise(sound, volume, v.currentTime);
       await v.play();
     } else if (c.tr) cutSound(c);
     await new Promise((done) => {
@@ -435,6 +443,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
         // keep the last picture before the cut; by the time the cut is noticed, the next shot may already show
         if (P.clips[i + 1]?.tr && src > c.e - 0.3 && src < c.e - 0.02) keepStill(c, T);
         ring(T);
+        if (sound) follow(sound, volume, src, goesOn ? Infinity : c.e - 0.02 - src);
         if (P.showGraphics) runRolls(P.graphics, T);
         movePlayhead(true);
         if (src >= c.e - 0.02 || v.ended) return done();
@@ -983,6 +992,16 @@ function zoomEffect() {
     reset: () => rebuild(() => { P.zoom = STYLES[P.style].zoom; }),
   }, slider("Amount", P.zoom, (v) => change(() => { P.zoom = v; }, "zoom"), 1, 1.3));
 }
+/** Only when something was measured that isn't even. */
+function voiceEffect() {
+  if (!P.clips.some((c) => P.levels[c.mediaId]?.length)) return [];
+  return [effect({ id: "voice", name: "Even voice", note: "Quiet sentences play louder and loud ones softer.", on: P.evenVoice, toggle: (v) => rebuild(() => { P.evenVoice = v; }) })];
+}
+function nearEffect(clip) {
+  const set = (v) => { P.clips = P.clips.map((c) => (c.id === clip.id ? { ...c, near: v } : c)); };
+  return effect({ id: "near", name: "Closer", note: "A clip that is a little closer than the one before hides a jump at the cut.", reset: () => rebuild(() => set(1)) },
+    slider("Amount", clip.near || 1, (v) => change(() => set(v), "near"), 1, 1.4));
+}
 /** Which part of a wide video an upright picture shows. */
 function frameEffect() {
   const { video } = media.get(P.clips[0].mediaId);
@@ -1043,7 +1062,7 @@ function renderProps() {
   if (!s && !whole) return box.replaceChildren();
 
   if (whole) {
-    box.replaceChildren(el("h2", "", "Whole video"), captionEffect(), zoomEffect(), ...frameEffect(), colourEffect());
+    box.replaceChildren(el("h2", "", "Whole video"), captionEffect(), zoomEffect(), ...voiceEffect(), ...frameEffect(), colourEffect());
   } else if (selected.type === "clip") {
     const i = P.clips.indexOf(s);
     const swap = (to) => change(() => {
@@ -1060,7 +1079,7 @@ function renderProps() {
       pair(button("Split here", split), button("Delete", removeSelected)),
       el("p"), pair(earlier, later),
       ...(i ? [transitionEffect(s, i)] : []),
-      colourEffect(s), zoomEffect(),
+      nearEffect(s), colourEffect(s), zoomEffect(),
     );
   } else if (s.roll) {
     rollProps(box, s);
@@ -1794,7 +1813,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   const kept = (...keys) => last && keys.every((k) => same(last[k], edits[0].plan[k]));
   const keepWords = kept("fixes", "key"), keepClips = kept("cuts", "transitions") || (last && off.has("cuts"));
   const look = { ...edits[0].plan.look, maxWords: String(edits[0].plan.look.maxWords || "") };
-  const built = edits.map(({ m, plan, words: heard }) => ({ m, heard, ...buildEdit(off.has("cuts") ? { ...plan, cuts: [], transitions: [] } : plan, heard, m.id, m.duration, keepClips && P.clips) }));
+  const built = edits.map(({ m, plan, words: heard, jumps, levels }) => ({ m, heard, levels, ...buildEdit(off.has("cuts") ? { ...plan, cuts: [], transitions: [] } : plan, heard, m.id, m.duration, keepClips && P.clips, jumps) }));
   let offset = 0;
   const items = { scenes: [], big: [], broll: [], icons: [], sounds: [] }, leftOut = [];
   for (const e of built) {
@@ -1815,6 +1834,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
     if (!keepClips) setClips(built.flatMap((e) => e.clips));
     for (const e of built) {
       e.m.words = e.heard.map(({ word, start, end }) => ({ word, start, end }));
+      if (e.levels) P.levels = { ...P.levels, [e.m.id]: e.levels };
       if (!keepWords) P.words[e.m.id] = e.words;
     }
     if (!keepWords) P.edited = [];
@@ -1911,6 +1931,34 @@ async function watchClaude(m, status, ask) {
 }
 const sayStop = (text, value = null) => say(text, { value, canStop: true });
 
+/** Is the agent that checks the finished edit switched on? */
+const reviewerOn = () => true;
+/** Put a new edit of the team on the timeline for a moment, take pictures of it, and let the reviewer put it right. Gives the id to go on with. */
+async function reviewed(m, id, aspect, status, events) {
+  const edit = await getEdit(id);
+  if (!edit.review || !reviewerOn()) return id;
+  let sheets;
+  const was = take(), undo = [...undoStack], redo = [...redoStack];
+  try {
+    status("Reviewer: taking pictures of the finished edit");
+    made.clear();
+    P.graphics = [];
+    P.gone = [];
+    await putEdits([{ m, id, ...edit }], { aspect });
+    await rested();
+    sheets = await sheetsOf(momentsOf(P, captions, edit.jumps || []), view, async (t) => { await show(Math.min(t, total - 0.05)); await rested(); }, (t) => locate(P.clips, t)?.src ?? 0);
+  } catch (err) { // the edit is good without it
+    console.error(err);
+  } finally {
+    give(was);
+    undoStack = undo;
+    redoStack = redo;
+  }
+  return sheets?.length ? reviewEdit(id, sheets, status, events) : id;
+}
+/** The picture that was asked for last is on the canvas. */
+const rested = async () => { while (showing) await new Promise((r) => setTimeout(r, 10)); };
+
 /** Let Claude edit every video on the timeline, or change the edits it made. fresh: make them anew. aspect: the shape they get. */
 async function claudeEdit(wish = "", { fresh = false, aspect } = {}) {
   if (!canAskClaude) { openTab("auto"); return; }
@@ -1924,7 +1972,7 @@ async function claudeEdit(wish = "", { fresh = false, aspect } = {}) {
   for (const m of list) {
     const id = await watchClaude(m, status, (both, events) => (again
       ? changeEdit(made.get(m.id).id, { wish, ai: chosenAi(), skill: skills.id(), ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, events)
-      : editWithClaude(m.file, forClaude(m, aspect && { shape: aspect }), both, events)));
+      : editWithClaude(m.file, forClaude(m, aspect && { shape: aspect }), both, events).then((made) => reviewed(m, made, aspect, both, events))));
     edits.push({ m, id, ...(await getEdit(id)) });
   }
   if (edits.every((e) => e.same)) for (const { m, id, plan, like } of edits) made.set(m.id, { id, plan, like });
@@ -2626,8 +2674,8 @@ const colour = colourPanel($("colour"), {
   P: () => P, change, input, choice, button, field, say, task, repaint, picture, view, drag, offered, gone,
   busy: () => busy, exporting: () => exporting, free: () => { busy = false; }, // a task hands over to a change that can be undone
   clip: () => locate(P.clips, T)?.clip,
-  moment: () => { const at = locate(P.clips, T); return at && { mediaId: at.clip.mediaId, src: at.src, zoom: zoomAt(captions, T, P.zoom) }; },
-  plain: () => cleanFrame(zoomAt(captions, T, P.zoom)),
+  moment: () => { const at = locate(P.clips, T); return at && { mediaId: at.clip.mediaId, src: at.src, zoom: closeness(at.clip, T) }; },
+  plain: () => cleanFrame(closeness(locate(P.clips, T)?.clip, T)),
   time: () => ({ t: T, total, text: `${clock(T)} / ${clock(total)}` }),
   seek: (t) => { stop(); show(t); },
   toClip: (id) => { stop(); show(clipStart(P.clips, P.clips.findIndex((c) => c.id === id)) + 0.01).then(() => colour.render(true)); },
