@@ -23,6 +23,7 @@ import { JOBS } from "./templates.js?v=26";
 import { addRoll, addStock, hasRoll, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=26";
 import { review } from "./review.js?v=26";
 import { shortsPanel } from "./shorts.js?v=26";
+import { likedBox, likedGrade, linkIn } from "./reference.js?v=26";
 import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=26";
 
 const $ = (id) => document.getElementById(id);
@@ -1775,8 +1776,22 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
       }
     } catch (err) { console.error(err); }
   }
+  // an edit like another video: its colours, and what the plan has no word for
+  const { like } = edits.at(-1), likeNew = like && !same(like, last && made.get(edits[0].m.id)?.like);
+  let grade = null, gradeNew = likeNew && (!P.grade || P.grade.liked);
+  if (gradeNew) {
+    try {
+      const frames = [], spots = P.clips.length > 11 ? P.clips.filter((_, i) => i % Math.ceil(P.clips.length / 12) === 0).map((c) => [c.mediaId, (c.s + c.e) / 2])
+        : P.clips.flatMap((c) => [0.2, 0.5, 0.8].map((k) => [c.mediaId, c.s + (c.e - c.s) * k]));
+      for (const [id, src] of spots) frames.push(await frameAt(id, src, 160));
+      grade = await likedGrade(like, frames);
+    } catch (err) { console.error(err); gradeNew = false; }
+  }
   const color = P.highlight;
   change(() => {
+    if (gradeNew) P.grade = grade;
+    if (likeNew && like.caps != null) P.caps = like.caps;
+    if (likeNew && like.glow != null) P.glow = like.glow;
     if (P.behind) P.behindY = y;
     P.graphics = [
       ...P.graphics,
@@ -1790,7 +1805,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   });
   undoStack.length = Math.min(depth, undoStack.length);
   undoStack.push(before);
-  for (const { m, id, plan } of edits) made.set(m.id, { id, plan });
+  for (const { m, id, plan, like } of edits) made.set(m.id, { id, plan, like });
   setScale(fitScale());
   show(0);
 
@@ -1808,6 +1823,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
     if (edits.some((e) => e.reply)) return notes.forEach((t) => addMessage(t)); // the answer comes after the looks
     addMessage(edits.map((e) => e.plan.about).join("\n\n"));
     notes.forEach((t) => addMessage(t));
+    if (likeNew) addMessage([`Like the video you chose: ${like.same}`, like.different && `Not the same: ${like.different}`, grade && "Its colours are matched too. Colour has a strength for them."].filter(Boolean).join("\n\n"));
     if (found.length) addMessage(`On the timeline now: ${found.join(", ")}. Press play. Tap anything to change it${canAskClaude ? ", or tell me what to change" : ""}.`);
   };
 }
@@ -1822,7 +1838,7 @@ async function fetchRolls(edits) {
 
 /** What Claude gets to know about a video for a new edit. */
 const forClaude = (m, more = {}) => ({
-  model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), ai: chosenAi(), team: $("autoTeam").checked && chosenAi() === "claude", photos, speech: $("autoSpeech").checked, clips: $("autoClips").checked, shape: P.aspect, ready: readyLooks(),
+  model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), ai: chosenAi(), team: $("autoTeam").checked && chosenAi() === "claude", photos, speech: $("autoSpeech").checked, liked: liked.id(), clips: $("autoClips").checked, shape: P.aspect, ready: readyLooks(),
   words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })), ...more,
 });
 /** Run one request with the live screen. ask(status, events) gives the id of the edit, or several. */
@@ -1839,6 +1855,7 @@ const sayStop = (text, value = null) => say(text, { value, canStop: true });
 /** Let Claude edit every video on the timeline, or change the edits it made. fresh: make them anew. aspect: the shape they get. */
 async function claudeEdit(wish = "", { fresh = false, aspect } = {}) {
   if (!canAskClaude) { openTab("auto"); return; }
+  $("likedBox").open = false; // the room is for the chat
   for (const p of photos) photoIds.set(p.name, p.id);
   const list = usedMedia(), again = !fresh && wish && list.every((m) => made.has(m.id));
   if (!again && wish && !asked.includes(wish)) asked.push(wish);
@@ -1850,7 +1867,7 @@ async function claudeEdit(wish = "", { fresh = false, aspect } = {}) {
       : editWithClaude(m.file, forClaude(m, aspect && { shape: aspect }), both, events)));
     edits.push({ m, id, ...(await getEdit(id)) });
   }
-  if (edits.every((e) => e.same)) for (const { m, id, plan } of edits) made.set(m.id, { id, plan });
+  if (edits.every((e) => e.same)) for (const { m, id, plan, like } of edits) made.set(m.id, { id, plan, like });
   else if (!(await applyEdits(edits, { look: true, fresh: !again, aspect }))) return;
   for (const e of edits) {
     for (const o of e.looks || []) await useLook(o, e.m, status);
@@ -1980,7 +1997,7 @@ function everything() {
     title: title.slice(0, 80), messages, project: P, asked, edits: [...[...made.values()].map((e) => e.id), ...shorts.ids()], shorts: kept, rolls: [...new Set(rolls)].map((id) => ({ id, name: rollFile(id).name, type: rollFile(id).type })), made: [...made],
     media: [...media.values()].map((m) => ({ id: m.id, name: m.name, type: m.file.type, words: m.words })),
     pictures: [...photoFiles].filter(([id]) => files.has(id)).map(([id, f]) => ({ id, name: f.name, type: f.type, how: photoWays.get(id) || "cut" })),
-    photos: photos.map(({ name, id }) => ({ name, id })), photoIds: [...photoIds], sounds: sounds.map(([id, f]) => ({ id, name: f.name, type: f.type })),
+    photos: photos.map(({ name, id }) => ({ name, id })), photoIds: [...photoIds], liked: liked.id(), sounds: sounds.map(([id, f]) => ({ id, name: f.name, type: f.type })),
   } };
 }
 const lostFiles = []; // of this chat; they stay on the computer, in case they open next time
@@ -2020,6 +2037,7 @@ async function openKept() {
   for (const [k, v] of c.photoIds) photoIds.set(k, v);
   for (const [k, v] of c.made) made.set(k, v);
   asked.push(...c.asked);
+  if (c.liked) await liked.restore(c.liked);
   shorts.bring(c.shorts);
   Object.assign(P, c.project);
   for (const k of ["clips"]) P[k] = P[k].filter((o) => media.has(o.mediaId)); // a video that didn't arrive
@@ -2065,6 +2083,26 @@ function startChats() {
 
 $("stopBtn").onclick = () => { stopClaude(); $("stopBtn").hidden = true; };
 
+/** The edit from zero, in the manner of the video in the "liked" box. */
+const editLike = () => {
+  if (P.clips.length) return claudeEdit("", { fresh: true });
+  addMessage("I know how that video is edited now. Now add your own video.");
+};
+const liked = likedBox($("likedBox"), { task, say, begin: () => stopClaude(false), edit: editLike, ready: () => P.clips.length > 0 });
+/** Do what was written. A link to a video in it means: edit mine like that one. */
+async function todo(text) {
+  const [link, rest] = linkIn(text);
+  if (!link) return claudeEdit(text);
+  if (shorts.isOpen()) return addMessage("Go back to the whole video first. Then I can edit it like another one.");
+  try { await liked.use(link); } catch (err) {
+    if (err.name === "Stopped") throw err;
+    console.error(err);
+    return addMessage(err.message);
+  }
+  if (P.clips.length) return claudeEdit(rest, { fresh: true });
+  if (rest) asked.push(rest);
+  return editLike();
+}
 let canAskClaude = false;
 const asked = []; // what was typed before there was a video
 function send() {
@@ -2082,7 +2120,7 @@ function order(text) {
     next.push(text);
     return addMessage("Got it. I'll do that right after this.");
   }
-  if (P.clips.length) return task(() => claudeEdit(text));
+  if (P.clips.length || (canAskClaude && linkIn(text)[0])) return task(() => todo(text));
   asked.push(text);
   addMessage("Got it. Now add the video.");
 }
@@ -2090,7 +2128,7 @@ function order(text) {
 function goOn(failed) {
   const text = next.splice(0).filter(Boolean).join("\n");
   if (!text) return;
-  if (!failed && P.clips.length) return task(() => claudeEdit(text));
+  if (!failed && P.clips.length) return task(() => todo(text));
   $("wish").value = text;
   sizeWish();
 }
@@ -2188,7 +2226,7 @@ async function addFiles(files) {
     for (const f of videos) await addVideo(f);
     const how = waiting || {};
     waiting = null;
-    return fresh && canAskClaude && ($("autoStart").checked || asked.length) ? claudeEdit("", how) : "";
+    return fresh && canAskClaude && ($("autoStart").checked || asked.length || liked.id()) ? claudeEdit("", how) : "";
   });
 }
 async function addVideo(file) {
@@ -2501,6 +2539,15 @@ for (const [kind, label] of Object.entries(KINDS)) {
   $("scriptKinds").append(b);
 }
 const gone = new Map(); // looks taken off the shelf that this video may still use
+/** One picture of a video, small and without a grade. */
+async function frameAt(id, src, size) {
+  const { video, duration } = media.get(id), c = document.createElement("canvas"), k = size / Math.max(view.width, view.height), [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, view.width, view.height, P.focus);
+  c.width = Math.round(view.width * k);
+  c.height = Math.round(view.height * k);
+  await seek(video, Math.max(0, Math.min(src, duration - 0.03)));
+  c.getContext("2d", { willReadFrequently: true }).drawImage(video, cx, cy, cw, ch, 0, 0, c.width, c.height);
+  return c;
+}
 const colour = colourPanel($("colour"), {
   P: () => P, change, input, choice, button, field, say, task, repaint, picture, view, drag, offered, gone,
   busy: () => busy, exporting: () => exporting, free: () => { busy = false; }, // a task hands over to a change that can be undone
@@ -2514,15 +2561,7 @@ const colour = colourPanel($("colour"), {
   thumb: (c) => { const m = media.get(c.mediaId); return m.thumbs[Math.min(m.thumbs.length - 1, Math.floor((c.s + c.e) / 2 / m.thumbEvery))]; },
   leave: () => { closeColour(); openTab("library"); },
   mask: personFor, person: () => { if (!personReady()) startPerson(); },
-  /** One picture of a video, small and without a grade. */
-  async frameAt(id, src, size) {
-    const { video, duration } = media.get(id), c = document.createElement("canvas"), k = size / Math.max(view.width, view.height), [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, view.width, view.height, P.focus);
-    c.width = Math.round(view.width * k);
-    c.height = Math.round(view.height * k);
-    await seek(video, Math.max(0, Math.min(src, duration - 0.03)));
-    c.getContext("2d", { willReadFrequently: true }).drawImage(video, cx, cy, cw, ch, 0, 0, c.width, c.height);
-    return c;
-  },
+  frameAt,
   back: () => show(T),
   saveLook: (code) => openScript("grade", null, code),
 });
@@ -2557,7 +2596,8 @@ function renderControls() {
   $("empty").hidden = !none && canAskClaude;
   $("ask").hidden = !canAskClaude;
   $("quick").hidden = none || canAskClaude;
-  $("autoBtn").hidden = none || !canAskClaude || busy || made.size > 0;
+  $("likedBox").hidden = !canAskClaude || shorts.isOpen();
+  $("autoBtn").hidden = none || !!liked.id() || !canAskClaude || busy || made.size > 0;
   $("againBtn").hidden = !made.size || shorts.isOpen(); // that would put the whole video in place of the Short
   $("jobs").hidden = !canAskClaude;
   for (const b of $("jobs").children) { b.disabled = busy; b.hidden = shorts.isOpen() && b.id !== "shortsBtn"; } // a template is for the whole video

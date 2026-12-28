@@ -173,6 +173,20 @@ def use(page: Page, data: Path) -> None:
     page.locator("#geminiKey").wait_for()
     page.select_option("#aiList", "claude")
 
+    step("Like another video")
+    new_chat(page)
+    add(page, "music.mp4", team=False, speech=False)
+    assert "Instagram doesn't let apps" in say(page, "aisa banao https://www.instagram.com/reel/abc/"), "a link that can't be read must say so"
+    page.locator("#likedBox").evaluate("(box) => { box.open = true; }")
+    page.set_input_files("#likedFile", OUT / "hindi.mp4")
+    page.get_by_role("button", name="Edit mine like this").click(timeout=60_000)
+    page.locator("#reviewKeep").wait_for(timeout=60_000)
+    keep(page)
+    page.get_by_text("Like the video you chose").wait_for(timeout=60_000)
+    idle(page)
+    assert "colours are matched" in page.locator("#talk").inner_text(), "the colours of the liked video were not taken over"
+    picture("4-liked")
+
     step("Back to the first chat")
     open_oldest(page)
     talk = page.locator("#talk").inner_text()

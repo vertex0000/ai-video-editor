@@ -38,6 +38,8 @@ elif "This is a chat about the edit" in prompt:
     answer = {**plan, "look": {"style": "bold"}, "reply": "Captions ab bold hain."}
 else:
     answer = plan
+if '"like": {' in prompt and "look" in answer:  # the edit follows a video that the user likes
+    answer = {**answer, "like": {"same": "The quick cuts", "different": "The font", "caps": True, "glow": 0, "colour": 0.7}}
 if "ruko" in wish:
     time.sleep(60)  # long enough to press Stop
 

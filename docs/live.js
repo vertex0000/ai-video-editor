@@ -179,7 +179,7 @@ export function liveScreen({ file, photoOf, onStop }) {
       if (e.doing === "think") note(a, e.t, "is thinking");
       if (["start", "done", "failed", "skip"].includes(e.doing)) { a.target = null; rest(a); }
     } else if (e.kind === "read") {
-      note(a, e.t, `looks at ${e.file.startsWith("photo") ? "your photo" : "pictures from the video"} (${e.file})`);
+      note(a, e.t, `looks at ${e.file.startsWith("photo") ? "your photo" : e.file.startsWith("liked") ? "the video you liked" : "pictures from the video"} (${e.file})`);
       a.target = ui.view;
       point(a, ui.view);
     } else if (e.kind === "again") {

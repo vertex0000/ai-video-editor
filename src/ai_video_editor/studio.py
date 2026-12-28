@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import brain, gemini, outside, stock
+from . import brain, gemini, outside, reference, stock
 from .chats import Chats
 from .live import Live, Stopped
 from .plan import WEB, check
@@ -67,6 +67,7 @@ class Studio:
         self.photos: dict[str, tuple[str, bytes]] = {}  # id -> name and a small copy, for Claude to look at
         self.known: dict[str, tuple[list[dict] | None, dict]] = {}  # id -> the words, if the page has them, and its looks
         self.outside = outside.Outside(self)
+        self.liked: dict[str, dict] = {}  # id -> what reference.study() found in a video that the user likes
         self.found: dict[str, dict] = {}  # stock clips by what was searched for
         self.server = None
         self.lock = threading.Lock()
@@ -91,7 +92,8 @@ class Studio:
         if trouble := stock.fill(plan, seen.get("upright", False), self.found, on_status):
             team = [*(team or []), {"who": "Free clips", "note": trouble}]
         key = uuid.uuid4().hex
-        self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or []}
+        self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or [],
+                           "like": reference.check(raw) | {"id": seen["reference"]["id"]} if seen.get("reference") else None}
         return key
 
     def _job(self, work, live: Live | None = None) -> str:
@@ -99,13 +101,15 @@ class Studio:
         self.jobs[key] = Job(work, live)
         return key
 
-    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, ready: dict | None = None, ai: str = "claude", free_clips: bool = False, upright: bool | None = None, shorts: tuple[int, int] | None = None) -> str:
-        """upright: the shape the edit will have, if it isn't the video's own. shorts: how many, and how long at most; the job then gives the ids of several edits."""
-        live, team = Live(), team and ai != "gemini"  # Gemini's free use is too small for a team
+    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, ready: dict | None = None, ai: str = "claude", free_clips: bool = False, upright: bool | None = None, shorts: tuple[int, int] | None = None, liked: dict | None = None) -> str:
+        """upright: the shape the edit will have, if it isn't the video's own. shorts: how many, and how long at most; the job then gives the ids of several edits.
+        liked: another video to take the manner of the edit from. Then one Claude does it all, because only who sees that video can follow it."""
+        live, team = Live(), team and not liked and ai != "gemini"  # Gemini's free use is too small for a team
 
         def work(say):
             seen = self.look(path, name, model, language, words, say)
             seen["photos"], seen["ready"] = photos or {}, ready or {}
+            seen["reference"] = None if shorts else liked
             seen["stock"] = free_clips and bool(stock.key())
             if upright is not None:
                 seen["upright"] = upright
@@ -149,6 +153,22 @@ class Studio:
 
         return self._job(work, live)
 
+    def study(self, path: Path | None, name: str, link: str = "") -> str:
+        """Look at a video that the user likes, a file or a link to one. The job's result is its id in liked."""
+        def work(say):
+            with tempfile.TemporaryDirectory(dir=self.folder) as folder:
+                try:
+                    file, title = reference.fetch(link, Path(folder), say) if link else (path, name)
+                    found = reference.study(str(file), title, say)
+                finally:
+                    if path:
+                        path.unlink(missing_ok=True)
+            key = uuid.uuid4().hex
+            self.liked[key] = found | {"id": key}
+            return key
+
+        return self._job(work)
+
     def hear(self, sound: bytes, language: str | None) -> str:
         """What the user said into the microphone, as text."""
         def work(say):
@@ -163,7 +183,9 @@ class Studio:
 
     def open_chat(self, key: str) -> dict:
         chat = self.chats.read(key)
-        self.edits.update(self.chats.read_edits(key))
+        kept = self.chats.read_edits(key)
+        self.edits.update(kept)
+        self.liked.update({ref["id"]: ref for e in kept.values() if (ref := e["seen"].get("reference"))})
         return chat
 
     def save_chat(self, key: str, chat: dict) -> None:
@@ -251,7 +273,13 @@ class _Handler(BaseHTTPRequestHandler):
                 if not Path(edit["path"]).is_file():
                     return self._json({"error": "The video was moved or deleted."}, 404)
                 return self._file(Path(edit["path"]), mimetypes.guess_type(edit["path"])[0] or "video/mp4")
-            return self._json({k: edit[k] for k in ("name", "words", "plan", "team", "reply", "looks", "same", "short", "about") if k in edit})
+            return self._json({k: edit[k] for k in ("name", "words", "plan", "team", "like", "reply", "looks", "same", "short", "about") if k in edit})
+        elif len(parts) >= 3 and parts[1] == "liked" and (liked := self.studio.liked.get(parts[2])):
+            if parts[3:] == ["colours"]:
+                return self._bytes(liked["colours"], "image/jpeg")
+            if parts[3:] == ["picture"]:
+                return self._bytes(liked["sheets"][0], "image/jpeg")
+            return self._json({k: liked[k] for k in ("name", "short")})
         elif len(parts) == 3 and parts[1] == "stock" and (path := stock.path_of(parts[2])):
             return self._file(path, "video/mp4")
         self._json({"error": "This edit isn't here any more. Ask Claude to make it again."}, 404)
@@ -328,7 +356,9 @@ class _Handler(BaseHTTPRequestHandler):
                 key = uuid.uuid4().hex
                 self.studio.photos[key] = (name, self.rfile.read(left))
                 return self._json({"photo": key})
-        if url.path not in ("/api/videos", "/api/outside/video"):
+        if url.path == "/api/liked" and not left and (link := parse_qs(url.query).get("link", [""])[0]):
+            return self._json({"job": self.studio.study(None, "", link)})
+        if url.path not in ("/api/videos", "/api/liked", "/api/outside/video"):
             self.close_connection = True
             return self._json({"error": "This edit isn't here any more. Add the video again."}, 404)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -336,6 +366,8 @@ class _Handler(BaseHTTPRequestHandler):
         path = self.studio.folder / f"{uuid.uuid4().hex}{Path(name).suffix}"
         if not self._receive(path, left):
             return None
+        if url.path == "/api/liked":
+            return self._json({"job": self.studio.study(path, name)})
         photos = dict(self.studio.photos[k] for k in q.get("photos", "").split(",") if k in self.studio.photos)
         words, ready = self.studio.known.pop(q.get("words", ""), (None, {}))
         if q.get("speech") == "0":
@@ -350,7 +382,7 @@ class _Handler(BaseHTTPRequestHandler):
         shape = {"9:16": True, "1:1": False, "16:9": False}.get(q.get("shape", ""))
         count, most = (int(q[k]) if q.get(k, "").isdigit() else 0 for k in ("shorts", "most"))
         shorts = (min(count, 10), min(max(most, 20), 180)) if count else None
-        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, ready, q.get("ai", "claude"), q.get("clips") == "1", shape, shorts)})
+        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, ready, q.get("ai", "claude"), q.get("clips") == "1", shape, shorts, self.studio.liked.get(q.get("liked", "")))})
 
     def _other_ai(self, parts: list[str], body: str):
         """/api/ai: which AI answers here. /api/outside: other AI programs, see outside.py."""

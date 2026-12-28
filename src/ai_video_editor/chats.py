@@ -70,6 +70,8 @@ class Chats:
             return
         seen = {**edit["seen"], "sheets": [base64.b64encode(s).decode() for s in edit["seen"]["sheets"]],
                 "photos": {k: base64.b64encode(v).decode() for k, v in edit["seen"].get("photos", {}).items()}}
+        if ref := seen.get("reference"):  # a video that the user likes, see reference.py
+            seen["reference"] = {**ref, "sheets": [base64.b64encode(s).decode() for s in ref["sheets"]], "colours": base64.b64encode(ref["colours"]).decode()}
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({**edit, "seen": seen}, ensure_ascii=False), encoding="utf-8")
 
@@ -80,6 +82,8 @@ class Chats:
             seen = edit["seen"]
             seen["sheets"] = [base64.b64decode(s) for s in seen["sheets"]]
             seen["photos"] = {k: base64.b64decode(v) for k, v in seen["photos"].items()}
+            if ref := seen.get("reference"):
+                ref.update(sheets=[base64.b64decode(s) for s in ref["sheets"]], colours=base64.b64decode(ref["colours"]))
             out[path.stem] = edit
         return out
 
