@@ -1609,6 +1609,7 @@ function addMessage(text, mine = false) {
   $("talk").append(b);
   b.scrollIntoView({ block: "nearest" });
 }
+new ResizeObserver(() => { $("talk").scrollTop = $("talk").scrollHeight; }).observe($("talk")); // the newest stays in view
 function greet() {
   if (messages.length) return;
   greeting = true;

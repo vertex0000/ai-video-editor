@@ -53,7 +53,7 @@ const stack = (tabs, open, size) => ({ ...group(tabs.filter((id) => PANELS[id]),
 const project = () => split("col", [group(["library"], fr(1)), group(["chat"], fr(1))], left());
 const main = (...kids) => split("col", [split("row", kids, fr(1)), group(["timeline"], px(TIMELINE))], fr(1));
 const BUILT_IN = {
-  Default: () => LOCAL ? split("row", [split("col", [split("row", [group(["library"], left()), group(["stage"], fr(1))], fr(1)), group(["timeline"], px(TIMELINE))], fr(1)), stack(["chat", "auto", "props", "presets", "captions", "word", "pauses"], ["chat", "props"], px(narrow() ? 280 : 360))]) : split("row", [main(project(), group(["stage"], fr(1))), stack(["props", "presets", "captions", "word", "pauses"], ["props", "presets"], right())]),
+  Default: () => LOCAL ? split("row", [split("col", [split("row", [group(["library"], left()), group(["stage"], fr(1))], fr(1)), group(["timeline"], px(TIMELINE))], fr(1)), stack(["chat", "auto", "props", "presets", "captions", "word", "pauses"], ["chat"], px(narrow() ? 280 : 360))]) : split("row", [main(project(), group(["stage"], fr(1))), stack(["props", "presets", "captions", "word", "pauses"], ["props", "presets"], right())]),
   Standard: () => main(project(), group(["stage"], fr(1)), split("col", [group(["presets", "captions", "word", "pauses"], fr(1)), group(["props"], fr(1))], right())),
   Animation: () => main(group(["presets", "library"], right()), group(["stage"], fr(1)), group(["props"], right())),
   Minimal: () => main(group(["stage"], fr(1))),

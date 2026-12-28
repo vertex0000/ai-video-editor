@@ -210,3 +210,9 @@
 .ws.colour-page .tool.t-warper > .line { max-width: 250px; }
 .ws.colour-page .tool > .hint { font-size: 12px; }
 .ws.colour-page .tool select { padding: 4px 8px; }
+/* the chat keeps room for what is said and for writing, also when it is low */
+.ws #chat.shown { container: chat / size; }
+.ws #chat.shown > :not(.talk) { flex: none; }
+.ws #chat.shown > .talk { flex: 1 1 60px; min-height: 40px; }
+.ws #chat .composer #empty { display: none; } /* the video's own place says the same */
+@container chat (max-height: 380px) { .jobs, #likedBox:not([open]) { display: none !important; } }
