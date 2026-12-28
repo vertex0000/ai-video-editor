@@ -186,19 +186,25 @@ def need_claude() -> str:
 LOOKS = {"caption": "a caption style", "text": "a text animation", "scene": "a full-screen motion scene", "transition": "a transition", "grade": "a colour look for the whole video"}
 
 
+def more_looks(ready: dict[str, dict[str, str]]) -> str:
+    """How to ask for a look that a plan can't describe."""
+    lines = "\n".join(f"- {kind}, {what}. Ready ones: {', '.join(f'{k} ({v})' for k, v in ready.get(kind, {}).items()) or 'none'}" for kind, what in LOOKS.items())
+    return f"""Some looks are not part of a plan. Ask for them with "looks", up to 3, next to the other parts of your answer: "looks": [{{"kind": "caption", "use": the name of a ready one}}] or, when no ready one comes close to what the user asks for, [{{"kind": "caption", "make": "a precise description in English of the new look: shapes, colours, movement"}}]. A new one costs another call to you, so prefer a ready one, and leave "looks" out when the user doesn't ask for a special look. "text" and "scene" also take "start" and "end" in seconds of the original video, and "text": the words to show; "text" also takes "x" and "y" from 0 to 1 and "color".
+{lines}"""
+
+
 def _chat(ready: dict[str, dict[str, str]], talk: list[dict]) -> str:
-    """How to answer in the chat, where the user may also ask something, or want a look that a plan can't describe."""
-    lines = [f"- {kind}, {what}. Ready ones: {', '.join(f'{k} ({v})' for k, v in ready.get(kind, {}).items()) or 'none'}" for kind, what in LOOKS.items()]
+    """How to answer in the chat, where the user may also only ask something."""
     said = "\n".join(f"{'User' if m['mine'] else 'You'}: {m['text']}" for m in talk)
     return f"""This is a chat about the edit. {f"What was said before:{chr(10)}{said}{chr(10)}{chr(10)}" if said else ""}Answer the user like a helpful colleague, in "reply": their language and way of writing (Hindi in Roman letters unless they write in Hindi letters), one to four short sentences, plain words. Say what you did and where it is in the video. If a part of what they ask can't be done in this editor, say so plainly and what you did instead; never claim something that isn't in your answer.
 
 If they only ask or tell you something, answer {{"reply": "..."}} and nothing else. To change the edit, answer with the whole plan and "reply" in it.
 
-Some looks are not part of a plan. Ask for them with "looks", up to 3, with or without a plan: "looks": [{{"kind": "caption", "use": the name of a ready one}}] or, when no ready one comes close to what they want, [{{"kind": "caption", "make": "a precise description in English of the new look: shapes, colours, movement"}}]. A new one costs another call to you, so prefer a ready one. "text" and "scene" also take "start" and "end" in seconds of the original video, and "text": the words to show; "text" also takes "x" and "y" from 0 to 1 and "color".
-{chr(10).join(lines)}"""
+{more_looks(ready)} "looks" can also come with only "reply", without a plan."""
 
 
-def _looks(answer: dict, ready: dict[str, dict[str, str]]) -> list[dict]:
+def check_looks(answer: dict, ready: dict[str, dict[str, str]]) -> list[dict]:
+    """The looks it asks for. Raises PlanError if they can't be used."""
     looks = answer.get("looks") or []
     if not isinstance(looks, list) or len(looks) > 3:
         raise PlanError("looks must be a list of up to 3")
@@ -226,7 +232,7 @@ def make_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dic
     def test(answer: dict) -> None:
         if not isinstance(answer.get("reply"), str) or not answer["reply"].strip():
             raise PlanError('"reply" is missing')
-        _looks(answer, ready)
+        check_looks(answer, ready)
         if "look" in answer:
             check({"about": answer["reply"], **answer}, seen["words"], seen["length"], photos)
 
@@ -246,8 +252,14 @@ def make_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dic
 
 
 def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=lambda text: None, live: Live | None = None) -> dict:
-    """seen: what watch() returned. before: an earlier plan that the wish is about. Gives back the plan as Claude wrote it."""
-    claude, photos = need_claude(), list(seen.get("photos") or {})
+    """seen: what watch() returned, and "ready" with the looks the page has; then the plan may hold "looks" too. before: an earlier plan that the wish is about. Gives back the plan as Claude wrote it."""
+    claude, photos, ready = need_claude(), list(seen.get("photos") or {}), seen.get("ready") if wish.strip() else None
+
+    def test(plan: dict) -> None:
+        if ready:
+            check_looks(plan, ready)
+        check(plan, seen["words"], seen["length"], photos)
+
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
         prompt = "\n\n".join([
             guide(photos),
@@ -255,11 +267,12 @@ def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=
             seen["brief"],
             MATERIAL,
             f"This is the plan you made before:\n{json.dumps(before, ensure_ascii=False)}\n\nChange only what the user asks for and copy everything else exactly. This time \"about\" is your short answer to the user: what you changed." if before else "",
+            more_looks(ready) if ready else "",
             f"The user says: {wish.strip()}" if wish.strip() else "",
             "Answer with the JSON plan only.",
         ])
         on_status("Claude is changing the edit" if before else "Claude is watching the video and planning the edit")
         agent = Agent(live, "Claude")
-        plan = ask_json(claude, prompt, folder, lambda plan: check(plan, seen["words"], seen["length"], photos), on_retry=lambda: on_status("Claude is correcting its plan"), agent=agent)
+        plan = ask_json(claude, prompt, folder, test, on_retry=lambda: on_status("Claude is correcting its plan"), agent=agent)
         agent.done("Edit ready")
         return plan

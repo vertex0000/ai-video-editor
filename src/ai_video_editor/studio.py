@@ -64,7 +64,7 @@ class Studio:
         self.edits: dict[str, dict] = {}  # id -> { name, path, words, plan, and for changes: seen, raw }
         self.jobs: dict[str, Job] = {}
         self.photos: dict[str, tuple[str, bytes]] = {}  # id -> name and a small copy, for Claude to look at
-        self.words: dict[str, list[dict]] = {}  # id -> words that the page knows already
+        self.known: dict[str, tuple[list[dict] | None, dict]] = {}  # id -> the words, if the page has them, and its looks
         self.server = None
         self.lock = threading.Lock()
 
@@ -94,16 +94,18 @@ class Studio:
         self.jobs[key] = Job(work, live)
         return key
 
-    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None) -> str:
+    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, ready: dict | None = None) -> str:
         live = Live()
 
         def work(say):
             seen = watch(str(path), model_size=model, language=language, words=words, on_status=say)
             seen["brief"] = seen["brief"].replace(path.name, name, 1)
-            seen["photos"] = photos or {}
+            seen["photos"], seen["ready"] = photos or {}, ready or {}
             live.heard(seen["words"], seen["length"], ORDER if team else ["Claude"])
             raw, notes = make_team_plan(seen, wish, say, live) if team else (brain.make_plan(seen, wish, on_status=say, live=live), [])
+            looks = raw.pop("looks", None) or []
             edit = self.add_edit(str(path), seen, raw, name, notes)
+            self.edits[edit]["looks"] = looks
             live.final(self.edits[edit]["plan"])
             return edit
 
@@ -269,18 +271,21 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json({"job": self.studio.hear(self.rfile.read(left), parse_qs(url.query).get("language", [None])[0])})
         if url.path == "/api/look" and 0 < left < 100_000:
             prompt = self.rfile.read(left).decode("utf-8", "replace")
-            return self._json({"job": self.studio._job(lambda say: {"text": brain.make_look(prompt, say)})})
+            live = Live()
+            return self._json({"job": self.studio._job(lambda say: {"text": brain.make_look(prompt, say, live)}, live)})
         if len(parts) == 4 and parts[1] == "jobs" and parts[3] == "stop" and not left and (job := self.studio.jobs.get(parts[2])):
             job.stopped = True
             job.live.stop()
             return self._json({})
         if url.path == "/api/words" and 0 < left < 8_000_000:
             try:
-                words = [{"word": str(w["word"]), "start": float(w["start"]), "end": float(w["end"])} for w in json.loads(self.rfile.read(left))]
-            except (ValueError, TypeError, KeyError):
+                sent = json.loads(self.rfile.read(left))
+                words = [{"word": str(w["word"]), "start": float(w["start"]), "end": float(w["end"])} for w in sent.get("words") or []]
+                ready = {str(kind): {str(k): str(v) for k, v in looks.items()} for kind, looks in sent["ready"].items()}
+            except (ValueError, TypeError, KeyError, AttributeError):
                 return self._json({"error": "These words could not be read."}, 400)
             key = uuid.uuid4().hex
-            self.studio.words[key] = sorted(words, key=lambda w: w["start"])
+            self.studio.known[key] = (sorted(words, key=lambda w: w["start"]) or None, ready)
             return self._json({"words": key})
         if url.path == "/api/connect" and not left:
             return self._json({"job": self.studio.connect()})
@@ -299,12 +304,14 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._receive(path, left):
             return None
         photos = dict(self.studio.photos[k] for k in q.get("photos", "").split(",") if k in self.studio.photos)
-        words = [] if q.get("speech") == "0" else self.studio.words.pop(q.get("words", ""), None)
+        words, ready = self.studio.known.pop(q.get("words", ""), (None, {}))
+        if q.get("speech") == "0":
+            words = []
         # the page offers the small models for browsers; this computer can do better
         model = {"tiny": "base", "base": "small", "small": "medium", "large": HINDI_MODEL}.get(q.get("model", ""))
         if not model:  # the large one for Hindi is 1.6 GB: used by itself only once it is here, so that a first edit doesn't wait for it
             model = "auto" if is_here(HINDI_MODEL) else "small"
-        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words)})
+        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, ready)})
 
 
 studio = Studio()

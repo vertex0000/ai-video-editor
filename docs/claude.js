@@ -54,14 +54,14 @@ async function finish(job, onStatus, onEvents = null) {
 }
 const post = async (path, body) => (await (await ask(path, { method: "POST", headers: { "X-Editor": "1" }, body })).json()).job;
 
-/** Hand a video to the desktop tool, which lets Claude look at it. words: what is said, if known. speech: false to leave it out. onStatus(text, value) says how far it is. */
-export async function editWithClaude(file, { model, language, wish, team, photos, words, speech }, onStatus, onEvents) {
+/** Hand a video to the desktop tool, which lets Claude look at it. words: what is said, if known. ready: the looks Claude may choose by name. speech: false to leave it out. onStatus(text, value) says how far it is. */
+export async function editWithClaude(file, { model, language, wish, team, photos, words, ready, speech }, onStatus, onEvents) {
   onStatus("Passing the video to the desktop tool");
   const sent = [];
   for (const { name, preview } of photos) {
     sent.push((await (await ask(`/api/photos?${new URLSearchParams({ name })}`, { method: "POST", headers: { "X-Editor": "1" }, body: preview })).json()).photo);
   }
-  const known = words?.length ? (await (await ask("/api/words", { method: "POST", headers: { "X-Editor": "1" }, body: JSON.stringify(words) })).json()).words : "";
+  const known = (await (await ask("/api/words", { method: "POST", headers: { "X-Editor": "1" }, body: JSON.stringify({ words, ready }) })).json()).words;
   return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, team: team ? "1" : "", photos: sent.join(","), words: known, speech: speech ? "1" : "0" })}`, file), onStatus, onEvents);
 }
 
