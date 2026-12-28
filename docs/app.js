@@ -46,7 +46,7 @@ import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe,
 import { startPanels, openPanel, placePanels, menu } from "./panels.js?v=28";
 import { startLook, showFolder, zoomComp, panComp } from "./aelook.js?v=28";
 import { startMenus, prefs } from "./menu.js?v=28";
-import { FPS, timecode, layerHead, propHead, startNavigator } from "./layers.js?v=28";
+import { FPS, timecode, layerHead, groupHead, propHead, startNavigator } from "./layers.js?v=28";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -616,6 +616,12 @@ function numbersOf(g) {
   if (typeof g.tilt === "number") out.push(["3D Tilt", [{ k: "tilt", by: 100, min: -1, max: 1, unit: "%" }]]);
   return out;
 }
+/** Where a layer starts out, for the Reset next to its numbers. */
+function startOf(g) {
+  if (g.sound) return { vol: 0.5 };
+  const o = g.tpl ? makeScene({ tpl: g.tpl }) : g.move ? { x: 0.5, y: 0.3, size: 1 } : g.icon ? makeCard({}) : { x: 0.5, y: 0.3, size: 1 };
+  return Object.fromEntries(["x", "y", "size", "tilt"].filter((k) => typeof g[k] === "number" && typeof o[k] === "number").map((k) => [k, o[k]]));
+}
 function renderLayers() {
   const heads = { cap: [], gfx: [], vid: [] }, bars = { cap: [], gfx: [], vid: [] };
   const lane = (kind, cls, item) => { const d = el("div", `lane layer ${cls}`); if (item) d.append(item); bars[kind].push(d); };
@@ -632,7 +638,12 @@ function renderLayers() {
       [g.sound ? "sound" : "eye"]: !g.off, lock: !!g.lock, open: numbers.length ? open : null, fx: !!g.move, ...(!g.sound && !g.roll && { behind: !!g.behind }), dim: g.sound ? !P.showSounds : !P.showGraphics,
     }));
     lane("gfx", (hot ? "hot" : "") + ((g.sound ? P.showSounds : P.showGraphics) ? "" : " dim"), graphicItem(g));
-    if (open) for (const [name, list] of numbers) {
+    const inner = `${g.id}/folded`, shown = !unfolded.has(inner);
+    if (open) {
+      heads.gfx.push(groupHead(g.sound ? "Audio" : "Transform", g.id, inner, shown));
+      lane("gfx", "prop");
+    }
+    if (open && shown) for (const [name, list] of numbers) {
       heads.gfx.push(propHead(name, list.map((o) => ({ ...o, id: g.id, text: Math.round(g[o.k] * o.by * 10) / 10 }))));
       lane("gfx", "prop");
     }
@@ -714,7 +725,7 @@ function drawStrips() {
 
   const h = $("laneVid").clientHeight, film = prep($("film"), h);
   let offset = 0;
-  for (const c of P.clips) {
+  if (h >= 30) for (const c of P.clips) { // a low row shows plain bars instead
     const a = x(offset) - left, b = a + x(c.e - c.s);
     offset += c.e - c.s;
     if (b < 0 || a > w) continue;
@@ -900,6 +911,7 @@ heads.addEventListener("click", (e) => {
   const flip = (key) => { const list = along({ type: "graphic", id: row.dataset.graphic }), to = !list.find((g) => g.id === row.dataset.graphic)[key]; change(() => list.forEach((g) => { g[key] = to; })); };
   const fold = (key) => { if (unfolded.has(key)) unfolded.delete(key); else unfolded.add(key); renderTimeline(); };
   const act = {
+    reset: () => change(() => { const g = P.graphics.find((o) => o.id === b.dataset.id); Object.assign(g, startOf(g), { auto: false }); }),
     fold: () => fold(b.dataset.key || row.dataset.graphic), off: () => flip("off"), behind: () => flip("behind"),
     lock: () => change(() => {
       if (!row.dataset.graphic && !row.dataset.clip) P.capLock = !P.capLock;
@@ -2074,31 +2086,23 @@ function greet() {
   greetings();
   greeting = false;
 }
+/** An empty chat stays empty; it only speaks when the AI still has to be connected. */
 function greetings() {
   $("talk").replaceChildren();
-  if (canAskClaude) {
-    addMessage("Hi! Add a video and tell me what to make. Write or speak, in Hindi, Hinglish or English.");
-    addMessage("For example:\n\u2022 Pause kaat do aur Hinglish captions lagao\n\u2022 Gaane ki beat par transitions daalo\n\u2022 Make the captions glow in blue");
-    addMessage("I get still pictures from the video and the words said in it. The video file stays on this computer.");
-  } else if (isLocal && chosenAi() === "gemini") {
-    addMessage("Hi! To let Gemini edit your videos, add your free key once in AI settings.");
+  if (canAskClaude || !isLocal) return;
+  if (chosenAi() === "gemini") {
+    addMessage("To let Gemini edit your videos, add your free key once in AI settings.");
     const b = el("button", "btn primary", "Open AI settings");
     b.onclick = () => openPanel("auto", showFolder);
     $("talk").append(b);
-    addMessage("You can also add a video now and edit it yourself.");
-  } else if (isLocal) {
-    addMessage("Hi! To let me edit your videos, connect your Claude account once. You need a Claude plan (Pro or higher). Or use Google Gemini, which is free with a daily limit.");
-    const b = el("button", "btn primary", "Connect Claude");
-    b.onclick = connect;
-    const free = el("button", "btn", "Use Gemini for free");
-    free.onclick = () => { chooseAi("gemini"); openPanel("auto", showFolder); lookForClaude().catch(console.error); };
-    $("talk").append(b, free);
-    addMessage("You can also add a video now and edit it yourself.");
-  } else {
-    addMessage("Hi! Add a video and make it yours:\n1. Captions, word by word\n2. Cuts and transitions\n3. Motion scenes and icon cards");
-    addMessage("Your video stays on this device.");
-    addMessage("Want Claude to watch the video and make the whole edit? That works in the desktop version.");
+    return;
   }
+  addMessage("To let Claude edit your videos, connect your Claude account once. You need a Claude plan (Pro or higher). Google Gemini is free, with a daily limit.");
+  const b = el("button", "btn primary", "Connect Claude");
+  b.onclick = connect;
+  const free = el("button", "btn", "Use Gemini for free");
+  free.onclick = () => { chooseAi("gemini"); openPanel("auto", showFolder); lookForClaude().catch(console.error); };
+  $("talk").append(b, free);
 }
 
 // ---------- Claude's edit (see claude.js) ----------
@@ -2383,13 +2387,18 @@ function useJob(name) {
   $("file").click();
 }
 let waiting = null; // how to edit the video that was asked for with a template
-for (const [k, job] of Object.entries(JOBS)) {
-  const b = el("button", "btn", job.name);
-  b.type = "button";
-  b.title = job.note;
-  b.dataset.job = k;
-  b.onclick = () => useJob(k);
-  $("jobs").insertBefore(b, $("shortsBtn"));
+/** The ready requests, for the Composition menu. */
+function jobItems() {
+  if (!canAskClaude) return [];
+  const none = !P.clips.length, one = shorts.isOpen(); // a template is for the whole video, not for one Short
+  const inChat = (run) => () => { openPanel("chat", showFolder); run(); };
+  return [
+    { label: `Edit with ${aiName()}` },
+    { label: "The Way It Thinks Is Best", off: none || busy || one, run: inChat(() => task(() => claudeEdit())) },
+    ...Object.entries(JOBS).map(([k, job]) => ({ label: job.name, off: busy || one, run: inChat(() => useJob(k)) })),
+    { label: "Many Shorts\u2026", off: none || busy, run: inChat(shorts.ask) },
+    null,
+  ];
 }
 
 // ---------- a long video into Shorts (see shorts.js) ----------
@@ -3111,10 +3120,7 @@ function renderControls() {
   $("quick").hidden = none || canAskClaude;
   $("skillsBox").hidden = !canAskClaude;
   $("likedBox").hidden = !canAskClaude || shorts.isOpen();
-  $("autoBtn").hidden = none || !!liked.id() || !canAskClaude || busy || made.size > 0;
   $("againBtn").hidden = !made.size || shorts.isOpen(); // that would put the whole video in place of the Short
-  $("jobs").hidden = !canAskClaude;
-  for (const b of $("jobs").children) { b.disabled = busy; b.hidden = shorts.isOpen() && b.id !== "shortsBtn"; } // a template is for the whole video
   for (const b of $("shorts").children) b.disabled = busy;
   $("wish").placeholder = `Tell ${aiName()} what ${made.size && !none ? "to change" : "you want"}`;
   $("facts").hidden = none;
@@ -3239,7 +3245,6 @@ $("minSilence").oninput = $("padding").oninput = sliders;
 $("file").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
 $("captionBtn").onclick = $("quickCaptions").onclick = () => task(makeCaptions);
 $("cutBtn").onclick = $("quickCut").onclick = () => task(cutPauses);
-$("autoBtn").onclick = () => task(() => claudeEdit());
 $("againBtn").onclick = () => task(() => claudeEdit("", { fresh: true }));
 $("composer").onsubmit = (e) => { e.preventDefault(); send(); };
 $("wish").oninput = sizeWish;
@@ -3413,7 +3418,7 @@ async function saveFrame() {
 }
 $("frameBtn").onclick = saveFrame;
 startMenus({
-  layerItems, selectAll, saveFrame, openTab, addTitle: () => addTitle("rise"), selectNone: () => select(null), video, busy: () => busy,
+  redraw: renderTimeline, jobItems, layerItems, selectAll, saveFrame, openTab, addTitle: () => addTitle("rise"), selectNone: () => select(null), video, busy: () => busy,
   zoom: (by) => setScale(scale * by), fit: () => setScale(fitScale()), zoomComp, say,
   shape: (v) => { if (v === undefined) return P.aspect; change(() => { P.aspect = v; }); },
   hasProject: () => hasProject && media.size > 0, newProject: () => (isLocal ? goTo("") : location.reload()), chats: () => { openPanel("chat"); $("chatsBtn").click(); }, showProject, hasChats: () => hasProject,

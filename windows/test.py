@@ -71,6 +71,12 @@ def panel(page: Page, name: str, inside: str) -> None:
         page.locator(inside).wait_for()
 
 
+def menu(page: Page, name: str, item: str) -> None:
+    """Choose something from the menu bar."""
+    page.locator("#menus button", has_text=re.compile(f"^{name}$")).click()
+    page.locator(".dock-list button", has_text=re.compile(f"^{item}$")).click()
+
+
 def keep(page: Page) -> None:
     """A big edit is shown first; keep it."""
     if page.locator("#reviewKeep").count():
@@ -214,13 +220,13 @@ def use(page: Page, data: Path) -> None:
     new_chat(page)
     add(page, "talk.mp4", team=False, speech=True)
     assert "Without a key" in page.locator("#clipKeyState").text_content() and page.locator("#autoClips").is_checked()
-    page.click("[data-job=reel]")
+    menu(page, "Composition", "Reel")
     page.locator("#reviewKeep").wait_for(timeout=300_000)
     keep(page)
     page.get_by_text("On the timeline now").first.wait_for(timeout=60_000)
     idle(page)
     print(page.locator("#facts").inner_text().replace("\n", " "))
-    page.click("#shortsBtn")
+    menu(page, "Composition", "Many Shorts…")
     page.click("#shortsMake")
     page.locator("[data-short='1']").wait_for(timeout=60_000)
     idle(page)
@@ -259,7 +265,7 @@ def use(page: Page, data: Path) -> None:
     page.wait_for_timeout(2500)
     newest = max(PROJECTS.glob("music*"), key=lambda p: p.stat().st_ctime)
     shutil.copy(OUT / "hindi.mp4", newest / "Ref" / "reel.mp4")
-    page.click("#autoBtn")
+    menu(page, "Composition", "The Way It Thinks Is Best")
     page.locator("#reviewKeep").wait_for(timeout=60_000)
     keep(page)
     page.get_by_text("Like the video you chose").wait_for(timeout=60_000)

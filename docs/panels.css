@@ -215,4 +215,4 @@
 .ws #chat.shown > :not(.talk) { flex: none; }
 .ws #chat.shown > .talk { flex: 1 1 60px; min-height: 40px; }
 .ws #chat .composer #empty { display: none; } /* the video's own place says the same */
-@container chat (max-height: 380px) { .jobs, #likedBox:not([open]) { display: none !important; } }
+@container chat (max-height: 380px) { #likedBox:not([open]) { display: none !important; } }
