@@ -225,7 +225,12 @@ input[type=checkbox]:disabled { opacity: .4; }
 .caps .item { background: var(--cap); }
 .gfx .item { background: var(--gfx); cursor: grab; touch-action: none; padding: 0 10px; }
 .clip { position: absolute; top: 3px; bottom: 3px; border-radius: 6px; border: 1.5px solid var(--panel); outline: 1px solid var(--vid); outline-offset: -2px; }
-.item.on { box-shadow: inset 0 0 0 2px #fff; }
+.item.on { box-shadow: inset 0 0 0 2px #fff; z-index: 1; }
+.caps .item { cursor: grab; padding: 0 10px; }
+.caps .item.on { touch-action: none; }
+.item.tiny { padding: 0 3px; }
+.item.tiny .grip { width: 5px; }
+.content.moving .clip.on { cursor: grabbing; opacity: .75; }
 .clip.on { border-color: var(--accent); outline: 1px solid var(--accent); z-index: 1; }
 .grip { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; touch-action: none; }
 .grip.l { left: 0; } .grip.r { right: 0; }

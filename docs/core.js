@@ -297,6 +297,7 @@ export function chunkWords(words, maxWords, maxGap = 0.6) {
   const chunks = [];
   let cur = [];
   for (const w of words) {
+    if (w.cap) continue; // a caption changed by hand keeps its own words, see below
     if (cur.length && (cur.length >= maxWords || w.start - cur[cur.length - 1].end > maxGap)) {
       chunks.push(cur);
       cur = [];
@@ -308,12 +309,16 @@ export function chunkWords(words, maxWords, maxGap = 0.6) {
     }
   }
   if (cur.length) chunks.push(cur);
+  const own = Map.groupBy(words.filter((w) => w.cap), (w) => w.cap);
+  if (own.size) chunks.push(...own.values());
+  if (own.size) chunks.sort((a, b) => a[0].start - b[0].start);
   // when each chunk is shown and which word is active
   return chunks.map((c, i) => {
     const next = chunks[i + 1];
-    let end = c[c.length - 1].end + 0.25;
+    const { cap: id, capEnd, size } = c[0];
+    let end = capEnd ?? c[c.length - 1].end + 0.25;
     if (next) end = Math.min(end, next[0].start);
-    return { words: c, start: c[0].start, end: Math.max(end, c[0].start + 0.1) };
+    return { words: c, start: c[0].start, end: Math.max(end, c[0].start + 0.1), ...(id && { id }), ...(size && { size }) };
   });
 }
 
