@@ -1,5 +1,6 @@
 // Runs Whisper speech-to-text in the browser (Transformers.js), off the main thread.
-import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1";
+import { pipeline, env, Tensor } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1";
+import { spokenLanguage } from "./whisper-language.js?v=20";
 
 env.allowLocalModels = false;
 
@@ -43,8 +44,7 @@ self.onmessage = async (e) => {
       loadedKey = model;
     }
     self.postMessage({ type: "status", text: "Transcribing…" });
-    const opts = { chunk_length_s: 30, stride_length_s: 5, task: "transcribe" };
-    if (language) opts.language = language;
+    const opts = { chunk_length_s: 30, stride_length_s: 5, task: "transcribe", language: language || await spokenLanguage(asr, audio, Tensor) };
     let out;
     let wordLevel = true;
     try {
@@ -53,7 +53,7 @@ self.onmessage = async (e) => {
       wordLevel = false; // model without word timings: fall back to sentence timings
       out = await asr(audio, { ...opts, return_timestamps: true });
     }
-    self.postMessage({ type: "result", text: out.text, chunks: out.chunks || [], wordLevel });
+    self.postMessage({ type: "result", text: out.text, chunks: out.chunks || [], wordLevel, language: opts.language });
   } catch (err) {
     self.postMessage({ type: "error", message: String((err && err.message) || err) });
   }

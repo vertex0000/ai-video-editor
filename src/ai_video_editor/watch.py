@@ -10,7 +10,7 @@ import av
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from .transcribe import transcribe
+from .transcribe import load_transcript, transcribe
 
 RATE = 16000
 MAX_PICTURES = 40
@@ -121,7 +121,7 @@ def _brief(name: str, words: list[dict], sound: np.ndarray, shots: list[float], 
         f"VIDEO: {name}, {length:.2f} s, {'upright' if size[1] > size[0] else 'wide'} ({size[0]}x{size[1]} pictures), language heard: {language}",
         f"NEW SHOTS START AT: {', '.join(f'{t}' for t in shots) or 'none, it is one shot'}",
         "",
-        "WORDS (position.word; the speech AI can mishear, above all names, numbers and Hindi):" if words else "WORDS: none heard",
+        "WORDS (position.word; the speech AI can mishear, above all names, numbers and Hindi; Hindi is written in Hinglish, so keep every fix in Roman letters):" if words else "WORDS: none heard",
     ]
     end = 0.0
     for (a, b), loud in zip(phrases, levels):
@@ -145,7 +145,7 @@ def watch(path: str, model_size: str = "small", language: str | None = None, tra
     sound = _sound(path)
     heard = {"words": [], "language": "no speech"}
     if transcript_json:
-        heard = json.loads(Path(transcript_json).read_text(encoding="utf-8"))
+        heard = load_transcript(transcript_json)
     elif len(sound):
         on_status("Listening to what is said. The first time, the speech AI downloads (about 500 MB)")
         heard = transcribe(path, model_size=model_size, language=language, save_json=False)

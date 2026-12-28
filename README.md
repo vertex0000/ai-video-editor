@@ -123,7 +123,7 @@ Tip: copy the file path with **Shift + right-click → Copy as path** (Windows) 
 | `font` | Any font installed on your computer, e.g. `"Montserrat ExtraBold"` |
 | `max_words` | Words per caption line |
 | `model_size` | `tiny`, `base`, `small` (default), `medium`, `large-v3`. Bigger = more accurate, slower |
-| `language` | `en`, `hi`, … Empty = auto-detect. For Hinglish in Roman letters try `en`; `hi` gives Devanagari |
+| `language` | `en`, `hi`, … Empty = auto-detect. Hindi is written in Hinglish: `aaj hum baat karenge` |
 
 ---
 

@@ -14,7 +14,8 @@ import { buildEdit } from "./auto.js?v=20";
 import { grader, isActive, usesPerson } from "./grade.js?v=20";
 import { colourPanel, windowAt } from "./colour.js?v=20";
 import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=20";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=20";
+import { hinglishWords } from "./hinglish.js?v=20";
+import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=20";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -1018,7 +1019,7 @@ async function makeCaptions() {
     }
     P.showCaptions = true;
   });
-  return n ? `Captions are ready: ${n} words. Tap one on the timeline to fix its text.` : "The speech AI heard no words in this video.";
+  return n ? `Captions are ready: ${n} words. Tap one on the timeline to fix its text.${hindiTip}` : "The speech AI heard no words in this video.";
 }
 
 async function cutPauses() {
@@ -1905,7 +1906,7 @@ $("transcriptFile").onchange = async (e) => {
     try { data = JSON.parse(await f.text()); } catch { data = {}; }
     const ok = Array.isArray(data.words) && data.words.every((w) => typeof w.word === "string" && w.end >= w.start);
     if (!ok) throw new Error("That file isn't a transcript from this tool.");
-    m.words = data.words.map(({ word, start, end }) => ({ word: word.trim(), start, end }));
+    m.words = hinglishWords(data.words.map(({ word, start, end }) => ({ word: word.trim(), start, end })));
     change(() => { P.words[m.id] = structuredClone(m.words); });
     return `Captions loaded: ${m.words.length} words.`;
   });

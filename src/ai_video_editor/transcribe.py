@@ -6,6 +6,10 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
+from .hinglish import hinglish_words, to_hinglish
+
+HEARD_AS_HINDI = {"ur", "sa", "ne", "sd"}  # what Whisper often takes spoken Hindi for
+
 
 @lru_cache(maxsize=2)
 def _load_model(model_size: str, device: str, compute_type: str):
@@ -25,16 +29,19 @@ def transcribe(
 
     Returns {"language", "duration", "text", "words": [{"word", "start", "end"}], "json_path"}.
     model_size: tiny, base, small, medium, large-v3 (bigger = better but slower).
-    language: e.g. "en", "hi". None = auto-detect.
+    language: e.g. "en", "hi". None = auto-detect. Hindi is written in Hinglish.
     """
     compute_type = "int8" if device in ("auto", "cpu") else "float16"
     model = _load_model(model_size, device, compute_type)
-    segments, info = model.transcribe(
+    listen = lambda lang: model.transcribe(  # noqa: E731 - the words are only worked out when they are read below
         str(video_path),
-        language=language or None,
+        language=lang,
         word_timestamps=True,
         vad_filter=False,  # keep real timings; we cut silences ourselves
     )
+    segments, info = listen(language or None)
+    if not language and info.language in HEARD_AS_HINDI:
+        segments, info = listen("hi")
     words = []
     text_parts = []
     for seg in segments:
@@ -48,8 +55,8 @@ def transcribe(
     result = {
         "language": info.language,
         "duration": round(info.duration, 3),
-        "text": " ".join(text_parts).strip(),
-        "words": words,
+        "text": to_hinglish(" ".join(text_parts).strip()),
+        "words": hinglish_words(words),
     }
     if save_json:
         json_path = str(Path(video_path).with_suffix(".transcript.json"))
@@ -61,4 +68,5 @@ def transcribe(
 
 def load_transcript(json_path: str) -> dict:
     with open(json_path, encoding="utf-8") as f:
-        return json.load(f)
+        data = json.load(f)
+    return {**data, "words": hinglish_words(data["words"])}  # files from before were in Hindi letters
