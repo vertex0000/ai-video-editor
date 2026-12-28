@@ -49,10 +49,10 @@ export function saveNow() {
 /** What was put into its B-Roll or Ref folder and isn't in the editor yet: [{ part, name, size, video }]. */
 export const newFiles = async () => (await (await get(`/${chatId}/new`)).json()).files;
 export const newFile = async (o) => new File([await (await get(`/${chatId}/new/${encodeURIComponent(o.part)}/${encodeURIComponent(o.name)}`)).blob()], o.name, { type: o.video ? "video/mp4" : "" });
-/** Open it on the screen. Gives its path. */
-export async function showProject() {
+/** Open it on the screen, or with a name: make a folder in it and open that. Needs a video in the chat. Gives the path. */
+export async function showProject(name = "") {
   await saveNow(); // the folder gets its name from the video
-  return (await (await post(`${chatId}/folder`)).json()).path;
+  return (await (await post(`${chatId}/folder?${new URLSearchParams({ name })}`)).json()).path;
 }
 /** Keep a finished video in its Export folder. Gives the path. */
 export async function keepExport(blob, name) {

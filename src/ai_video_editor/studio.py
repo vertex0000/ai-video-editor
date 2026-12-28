@@ -366,7 +366,7 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._json({})
                 return None
             if parts[3:] in (["folder"], ["export"]):
-                return self._project(parts[2], parts[3], parse_qs(url.query).get("name", ["video.mp4"])[0], left)
+                return self._project(parts[2], parts[3], parse_qs(url.query).get("name", [""])[0], left)
         if parts[:2] == ["api", "skills"] and left < 60_000_000:
             try:
                 if len(parts) == 2:
@@ -450,8 +450,8 @@ class _Handler(BaseHTTPRequestHandler):
         """Open the project folder of a chat, or keep a finished video in it."""
         try:
             if what == "folder":
-                return self._json({"path": self.studio.projects.show(key)})
-            path = self.studio.projects.export_path(key, name)
+                return self._json({"path": self.studio.projects.show(key, name)})
+            path = self.studio.projects.export_path(key, name or "video.mp4")
             part = path.with_name(f"{path.name}.part")
             if self._receive(part, left):
                 part.replace(path)

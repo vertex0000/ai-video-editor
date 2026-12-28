@@ -181,9 +181,12 @@ class Projects:
     def export_path(self, key: str, name: str) -> Path:
         return _free(self.folder(key) / "Export", clean_file(name))
 
-    def show(self, key: str) -> str:
-        """Open the folder on the screen."""
+    def show(self, key: str, new: str = "") -> str:
+        """Open the folder on the screen. new: a folder of the user's own to make in it first."""
         path = self.folder(key)
+        if new.strip():
+            path = path / clean(new)
+            path.mkdir(exist_ok=True)
         if os.name == "nt":
             os.startfile(path)  # noqa: S606 - a folder of ours
         else:
