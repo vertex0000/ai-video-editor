@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 
 from .brain import MATERIAL, ask_json, lay_out, need_claude
+from .live import Agent, Live
 from .plan import TIMES, PlanError, check, details, shape
 
 LIGHT = "sonnet"  # Claude Code's name for the current smaller model
@@ -25,6 +26,7 @@ AGENTS = {  # name: (its parts of the plan, the model or "" for the user's own, 
 }
 SOUND = (["sounds"], LIGHT, "You make the sound: effects that land together with what appears on screen.")
 STOPPED = (PlanError, RuntimeError, subprocess.SubprocessError)  # wrong twice, the plan's limit reached, or too slow
+ORDER = ["Director", *AGENTS, "Sound", "Reviewer"]
 NOTES = {"Cuts": "cuts", "Captions": "captions", "Motion": "motion", "B-roll": "broll", "Sound": "sound"}
 
 DIRECTOR = """You are the director of this video's edit and lead a team of agents. First understand the video: who is in it, what they say and mean, what happens in the picture, what the mood is, where it gets interesting. Then decide the look and give the team notes. They read the words but cannot see the pictures, so they depend on what you write.
@@ -53,12 +55,17 @@ def _merge(parts: list[dict]) -> dict:
     return out
 
 
-def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None) -> tuple[dict, list[dict]]:
+def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live: Live | None = None) -> tuple[dict, list[dict]]:
     """Returns the plan as check() takes it, and what each agent says it did: [{ who, note }, ...]."""
     claude, photos = need_claude(), list(seen.get("photos") or {})
     test = lambda plan: check(plan, seen["words"], seen["length"], photos)  # noqa: E731
     said = f"The user says: {wish.strip()}" if wish.strip() else ""
     team: list[dict] = []
+    agents = {who: Agent(live, who) for who in ORDER}
+
+    def finish(who: str, note: str, failed: bool = False) -> None:
+        team.append({"who": who, "note": note})
+        agents[who].done(note, failed)
 
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
         on_status("Director: watching the video and planning the shots")
@@ -72,9 +79,9 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None) -> t
             head, details(["look"]),
             f"The scenes motion can make: 3D titles, day tiles, tickets, moving text, numbers, charts, lists, chats and more. Themes: teal and pink (bright Miami pair, go with the pill captions), green, purple, blue, light. {'The user gave photos for broll: ' + ', '.join(photos) + '. Describe in the notes what each shows and in which shot it belongs.' if photos else 'There are no photos, so broll can only add icons.'}",
             lay_out(seen, folder), seen["brief"], MATERIAL, said, "Answer with the JSON only.",
-        ]), folder, test_director)
+        ]), folder, test_director, agent=agents["Director"])
         base = {"about": lead["about"], "look": lead["look"]}
-        team.append({"who": "Director", "note": f"{len(lead['shots'])} shots planned"})
+        finish("Director", f"{len(lead['shots'])} shots planned")
         plan_of_shots = json.dumps({"look": lead["look"], "shots": lead["shots"]}, ensure_ascii=False)
 
         working, lock = set(AGENTS), Lock()
@@ -100,16 +107,16 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None) -> t
                 return part
 
             try:
-                answer = ask_json(claude, prompt, folder, lambda a: test({**base, **own(a)}), model)
+                answer = ask_json(claude, prompt, folder, lambda a: test({**base, **own(a)}), model, agent=agents[who])
             except STOPPED:  # the edit goes on without this part, and the user is told
-                team.append({"who": who, "note": "didn't finish its part, so it is missing"})
+                finish(who, "didn't finish its part, so it is missing", True)
                 return {}
             finally:
                 with lock:
                     working.discard(who)
                     if working:
                         tell()
-            team.append({"who": who, "note": str(answer.get("note") or "done")})
+            finish(who, str(answer.get("note") or "done"))
             return own(answer)
 
         tell()
@@ -139,13 +146,12 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None) -> t
             return {**plan, **{k: answer[k] for k in keys if k in answer}}
 
         try:
-            answer = ask_json(claude, review, folder, lambda a: test(reviewed(a)))
+            answer = ask_json(claude, review, folder, lambda a: test(reviewed(a)), agent=agents["Reviewer"])
             plan = reviewed(answer)
-            team.append({"who": "Reviewer", "note": str(answer.get("note") or "checked")})
+            finish("Reviewer", str(answer.get("note") or "checked"))
         except STOPPED:
             if problems:  # only the scenes of two agents can clash; each agent's own part was checked before
                 plan["scenes"] = parts["Motion"].get("scenes", [])
                 test(plan)
-            team.append({"who": "Reviewer", "note": "didn't finish, so the edit is as the team made it" + (", without the photo titles that clashed" if problems else "")})
-    order = ["Director", *AGENTS, "Sound", "Reviewer"]
-    return plan, sorted(team, key=lambda a: order.index(a["who"]))
+            finish("Reviewer", "didn't finish, so the edit is as the team made it" + (", without the photo titles that clashed" if problems else ""), True)
+    return plan, sorted(team, key=lambda a: ORDER.index(a["who"]))

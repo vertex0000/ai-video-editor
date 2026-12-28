@@ -27,29 +27,32 @@ export async function openEdit(id) {
 }
 
 /** Wait for the desktop tool to finish a job. Returns the id of the new edit. */
-async function finish(job, onStatus) {
+async function finish(job, onStatus, onEvents = null) {
+  let seen = 0;
   for (;;) {
-    const state = await (await ask(`/api/jobs/${job}`)).json();
+    const state = await (await ask(`/api/jobs/${job}?since=${seen}`)).json(), events = state.events || [];
+    seen += events.length;
+    if (events.length) onEvents?.(events);
     if (state.error) throw new Error(state.error);
     if (state.edit) return state.edit;
     onStatus(state.status);
-    await wait(1000);
+    await wait(onEvents ? 400 : 1000);
   }
 }
 const post = async (path, body) => (await (await ask(path, { method: "POST", headers: { "X-Editor": "1" }, body })).json()).job;
 
 /** Hand a video to the desktop tool, which lets Claude look at it. onStatus(text) says how far it is. */
-export async function editWithClaude(file, { model, language, wish, team, photos }, onStatus) {
+export async function editWithClaude(file, { model, language, wish, team, photos }, onStatus, onEvents) {
   onStatus("Passing the video to the desktop tool");
   const sent = [];
   for (const { name, preview } of photos) {
     sent.push((await (await ask(`/api/photos?${new URLSearchParams({ name })}`, { method: "POST", headers: { "X-Editor": "1" }, body: preview })).json()).photo);
   }
-  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, team: team ? "1" : "", photos: sent.join(",") })}`, file), onStatus);
+  return finish(await post(`/api/videos?${new URLSearchParams({ name: file.name, model, language, wish, team: team ? "1" : "", photos: sent.join(",") })}`, file), onStatus, onEvents);
 }
 
 /** Ask Claude to change an edit it made. */
-export async function changeEdit(id, wish, onStatus) {
+export async function changeEdit(id, wish, onStatus, onEvents) {
   onStatus("Asking Claude");
-  return finish(await post(`/api/edits/${id}/change`, wish), onStatus);
+  return finish(await post(`/api/edits/${id}/change`, wish), onStatus, onEvents);
 }

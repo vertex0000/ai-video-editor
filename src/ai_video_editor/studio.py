@@ -17,8 +17,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import brain
+from .live import Live
 from .plan import WEB, check
-from .team import make_team_plan
+from .team import ORDER, make_team_plan
 from .transcribe import HINDI_MODEL
 from .watch import watch
 
@@ -29,7 +30,8 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 class Job:
     """Work that takes minutes, done in the background while somebody asks how far it is."""
 
-    def __init__(self, work):
+    def __init__(self, work, live: Live | None = None):
+        self.live = live or Live()
         self.status, self.result, self.error = "Starting", None, None
         self.thread = threading.Thread(target=self._run, args=(work,), daemon=True)
         self.thread.start()
@@ -75,25 +77,37 @@ class Studio:
         self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or []}
         return key
 
-    def _job(self, work) -> str:
+    def _job(self, work, live: Live | None = None) -> str:
         key = uuid.uuid4().hex
-        self.jobs[key] = Job(work)
+        self.jobs[key] = Job(work, live)
         return key
 
     def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None) -> str:
+        live = Live()
+
         def work(say):
             seen = watch(str(path), model_size=model, language=language, on_status=say)
             seen["brief"] = seen["brief"].replace(path.name, name, 1)
             seen["photos"] = photos or {}
-            if team:
-                raw, notes = make_team_plan(seen, wish, say)
-                return self.add_edit(str(path), seen, raw, name, notes)
-            return self.add_edit(str(path), seen, brain.make_plan(seen, wish, on_status=say), name)
+            live.heard(seen["words"], seen["length"], ORDER if team else ["Claude"])
+            raw, notes = make_team_plan(seen, wish, say, live) if team else (brain.make_plan(seen, wish, on_status=say, live=live), [])
+            edit = self.add_edit(str(path), seen, raw, name, notes)
+            live.final(raw)
+            return edit
 
-        return self._job(work)
+        return self._job(work, live)
 
     def change(self, edit: dict, wish: str) -> str:
-        return self._job(lambda say: self.add_edit(edit["path"], edit["seen"], brain.make_plan(edit["seen"], wish, edit["raw"], say), edit["name"]))
+        live, seen = Live(), edit["seen"]
+        live.heard(seen["words"], seen["length"], ["Claude"])
+
+        def work(say):
+            raw = brain.make_plan(seen, wish, edit["raw"], say, live)
+            key = self.add_edit(edit["path"], seen, raw, edit["name"])
+            live.final(raw)
+            return key
+
+        return self._job(work, live)
 
     def connect(self) -> str:
         return self._job(brain.connect)
@@ -153,7 +167,9 @@ class _Handler(BaseHTTPRequestHandler):
         elif parts[1:] == ["hello"]:
             return self._json({"claude": brain.signed_in()})
         elif len(parts) == 3 and parts[1] == "jobs" and (job := self.studio.jobs.get(parts[2])):
-            return self._json({"status": job.status, "edit": job.result, "error": job.error})
+            since = parse_qs(urlsplit(self.path).query).get("since", ["0"])[0]
+            done = {"edit": job.result, "error": job.error}  # looked up first, so that a finished job comes with all its events
+            return self._json({"status": job.status, **done, "events": job.live.since(int(since) if since.isdigit() else 0)})
         elif len(parts) >= 3 and parts[1] == "edits" and (edit := self.studio.edits.get(parts[2])):
             if parts[3:] == ["video"]:
                 if not Path(edit["path"]).is_file():
