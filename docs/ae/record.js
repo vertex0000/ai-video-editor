@@ -378,4 +378,6 @@ function layer(all, fps, end) {
   return out;
 }
 
+/** An icon's outline as cubic curves. */
+export function svgPath(d) { const pen = new Pen(); svg(d, pen); return pen.subs; }
 export { Recorder, thin, r2, r4, parts, apply };

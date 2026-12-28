@@ -1,4 +1,4 @@
-# Builds the Windows app, installs it on a clean Windows and edits a small talking video with it.
+# Builds the Windows app, installs it on a clean Windows and over an older version, and edits small videos with it.
 # Claude itself is replaced by a stand-in, because nobody is signed in there. A release gets the installer attached.
 name: Windows app
 on:
@@ -9,10 +9,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: read # for the older installer
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,22 +25,27 @@ jobs:
       - name: Build
         shell: pwsh
         run: windows/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*.exe
       - name: Install and try it
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD_INSTALLER: 18026015705 # the first one that was handed out (0.5)
         run: windows/test.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-pictures
-          path: build/test
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer
-          path: dist/*.exe
+          path: |
+            build/test/*.png
+            build/test/*.txt
       - name: Attach to the release
         if: github.event_name == 'release'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload $env:TAG dist/AI-Video-Editor-Setup.exe build/test/1-first-start.png build/test/2-edited.png --clobber
+        run: gh release upload $env:TAG dist/AI-Video-Editor-Setup.exe build/test/1-first-start.png build/test/3-chat.png --clobber

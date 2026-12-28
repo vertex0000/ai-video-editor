@@ -10,7 +10,7 @@ There are two ways to use it:
 | Claude makes the edit | Yes | No, you edit by hand |
 | Setup | Once, below | None |
 
-**What leaves your computer:** the desktop version sends still pictures from the video (up to 40, small) and the words said in it to Claude, through your own Claude account. This counts towards your plan. The video file stays on your computer. There is no API key and no other paid service. The web page sends nothing.
+**What leaves your computer:** the desktop version sends still pictures from the video (up to 40, small) and the words said in it to Claude, through your own Claude account. This counts towards your plan. The video file stays on your computer. There is no API key and no other paid service. If you choose Google Gemini or connect another AI program (section 2), the pictures and words go to that company instead. The web page sends nothing.
 
 ---
 
@@ -39,15 +39,27 @@ Claude Code needs a Pro plan or higher. Without it, the Claude app can still mak
 
 ## 2. Edit a video
 
-**In the editor:** double-click **AI Video Editor** and add a video. Claude starts by itself. Afterwards, tell it in the chat what to change, or change it yourself.
+**In the editor:** open **AI Video Editor**, add a video, and write in the chat what you want, for example "Pause kaat do aur Hinglish captions lagao". Hindi, Hinglish and English all work, and with the microphone button you can say it instead. *Edit it the way you think is best* leaves the choice to Claude. When the work is done, the chat says what was changed; go on from there, or change anything by hand.
+
+**The chat:** *New* starts another one, *Chats* opens or deletes earlier ones. Each chat keeps its video and its edit on your computer. You can also just ask something: a question doesn't change the edit. Ask for a caption style, text animation, scene, transition or colour look that doesn't exist yet, and Claude makes it; it stays in Effects & Presets.
+
+**A video with music:** Claude gets the beats of the song and can put cuts and effects on them. If nobody speaks in it, switch off *Somebody speaks in the video* in the settings (the gear in the chat); then the speech AI isn't needed at all.
 
 **The team:** in the editor a small team of Claude agents makes the edit. A director watches the video and plans every shot; then separate agents do the cuts, captions, motion, pictures (b-roll) and sounds, and a reviewer checks the whole. The chat shows what each one did. This asks Claude 7 times or a few more, so it uses more of your plan; switch off *Work as a team of agents* in the Claude panel to let one Claude do everything. Later changes in the chat are always made by one Claude, and so are edits from the Claude app.
 
-**Photos:** *Add photos for the edit* in the Claude panel, before you press *Let Claude edit it*. Small copies go to Claude, and the photos can appear under 3D titles. People are cut out by themselves. For things and animals use a PNG with a see-through background; any other photo is shown whole. For the bright pink and teal look, tell Claude "GTA style: 3D titles, pill captions, teal and pink".
+**The live screen:** while Claude works, a screen shows each agent with its own cursor, a log, what it is writing, and the timeline filling up. All of it is their real work: a cursor goes to what its agent has just written and stands still while the agent thinks. *Hide* brings back the editor while they go on; *Stop* ends the work at once. It asks Claude nothing extra.
+
+**Like a video you liked:** open *Make it like a video you liked* in the chat and choose that video's file or a screen recording of it. The computer measures its cuts, beat, kinds of transitions and colours for free; Claude sees pictures of it in the same single request that makes your edit. The chat says what was taken over and what this editor can't do. A link works only if it leads straight to a video file: Instagram, YouTube, Pinterest, TikTok and similar sites don't let apps read their videos. Footage, music and words of the other video are never copied.
+
+**Photos:** you don't need any. If you want your own in the edit, add them in the settings before you ask for the edit. Small copies go to Claude, and the photos can appear under 3D titles. People are cut out by themselves. For things and animals use a PNG with a see-through background; any other photo is shown whole. For the bright pink and teal look, tell Claude "GTA style: 3D titles, pill captions, teal and pink".
+
+**Another AI, for free:** press *Settings* in the chat. Under *Who makes the edit?* choose **Google Gemini**, press *Get a free key from Google* and paste the key. It is kept only on your computer (`gemini-key.txt` in `%LOCALAPPDATA%\AI Video Editor data`). Google limits the free use per day and may use what it gets to improve its products. One Gemini makes the whole edit, without the team. Don't turn on billing for the key, or Google can charge you.
+
+**From Antigravity, Cursor or VS Code (Copilot):** connect the program once in the same panel, open it again, add your video in the editor, and write in that program's chat "Edit the video that is open in AI Video Editor". It uses its own account and its own free limit. Any other AI program that can start a local MCP server works too: the command is the editor's `python.exe` with `-m ai_video_editor.server`.
 
 **In the Claude app:** say "Edit `C:\Users\you\Videos\reel1.mp4`". The finished edit opens in the editor.
 
-The first video takes longer, because the speech AI downloads once (about 500 MB, and 1.6 GB more for Hindi). Press **Export** to save the video. It records in real time, so a one-minute video takes about a minute.
+The first video takes longer, because the speech AI downloads once (about 500 MB; the 1.6 GB one that hears Hindi best only if you choose it under Quality). Press **Export** to save the video. It records in real time, so a one-minute video takes about a minute.
 
 How it works: the tool writes down the words with their times (Whisper, on your computer), measures loudness, finds new shots, and puts still pictures on sheets. Claude reads all of that and writes an edit plan. The tool checks the plan before opening it: for example, a number that nobody said is sent back to Claude.
 
@@ -99,7 +111,7 @@ Tip: copy the file path with **Shift + right-click → Copy as path** (Windows) 
 
 | Tool | What it does |
 |---|---|
-| `watch_video` | Shows Claude the words, times and pictures of a video |
+| `watch_video` | Shows Claude the words, times and pictures of a video; without a file, of the one that is open in the editor |
 | `open_edit` | Checks Claude's edit plan and opens it in the editor |
 | `edit_video` | Direct edit in one go: transcript → cut pauses → captions → `_edited.mp4` |
 | `cut_silences` | Only removes pauses. `method="audio"` (fast) or `"words"` (uses the transcript, ignores background noise) |

@@ -10,7 +10,7 @@ New-Item -ItemType Directory $app | Out-Null
 
 Invoke-WebRequest "https://www.python.org/ftp/python/$python/python-$python-embed-amd64.zip" -OutFile build\python.zip
 Expand-Archive build\python.zip $app
-Set-Content "$app\python312._pth" "python312.zip`n.`nLib\site-packages"
+Set-Content "$app\python312._pth" "python312.zip`n.`nLib\site-packages`nLib\site-packages\win32`nLib\site-packages\win32\lib"  # the last two for pywin32, whose .pth file is not read here
 
 python -m pip install --disable-pip-version-check --target "$app\Lib\site-packages" ".[app]"
 Remove-Item "$app\Lib\site-packages\bin" -Recurse -ErrorAction SilentlyContinue

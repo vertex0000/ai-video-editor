@@ -1,6 +1,6 @@
 // Loading videos: sound samples, thumbnails, and speech-to-text.
-import { chunksToWords, uid } from "./core.js?v=25";
-import { hinglishWords } from "./hinglish.js?v=25";
+import { chunksToWords, uid } from "./core.js?v=27";
+import { hinglishWords } from "./hinglish.js?v=27";
 
 export const once = (el, ev) => new Promise((r) => el.addEventListener(ev, r, { once: true }));
 
@@ -66,7 +66,9 @@ export async function loadMedia(file, holder, onUpdate) {
     samples: null, sampleRate: RATE, peaks: null, thumbs: [], thumbEvery: 1, poster: null,
     words: null, // words exactly as heard; edited captions live in the project
   };
-  m.sound = readSound(file).then((s) => { m.samples = s; m.peaks = loudness(s); onUpdate(); }, () => {});
+  // the whole sound of a very long video wouldn't fit in memory; the desktop tool listens to it by itself
+  const long = m.duration > 1800 && location.hostname === "127.0.0.1";
+  m.sound = (long ? Promise.reject(new Error("long")) : readSound(file)).then((s) => { m.samples = s; m.peaks = loudness(s); onUpdate(); }, () => {});
   makeThumbs(m, url, onUpdate).catch((err) => console.warn("thumbnails", err));
   return m;
 }
@@ -104,7 +106,7 @@ export let hindiTip = "";
 const noLoops = (words) => words.filter((w, i) => i < 3 || [1, 2, 3].some((k) => words[i - k].word !== w.word));
 /** Speech to words. onStatus(text, 0..1 or null). */
 export function transcribe(m, model, language, onStatus) {
-  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=25" : "./whisper-worker.js?v=25", import.meta.url), { type: "module" });
+  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=27" : "./whisper-worker.js?v=27", import.meta.url), { type: "module" });
   const files = {};
   return new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => {

@@ -1,6 +1,6 @@
 // Sound effects. The built-in ones are made by the page itself, so there is nothing to download or license.
-import { audio } from "./media.js?v=25";
-import { uid } from "./core.js?v=25";
+import { audio } from "./media.js?v=27";
+import { uid } from "./core.js?v=27";
 
 const RATE = 44100;
 
@@ -80,10 +80,24 @@ export function loadSound(name) {
 }
 export const loadSounds = () => Promise.all(Object.keys(SOUNDS).map(loadSound));
 
+/** A built-in sound as a WAV file in base64, for After Effects. */
+export async function soundFile(name) {
+  await loadSound(name);
+  const d = ready.get(name).getChannelData(0), out = new DataView(new ArrayBuffer(44 + d.length * 2)), put = (at, text) => [...text].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
+  put(0, "RIFF"); out.setUint32(4, 36 + d.length * 2, true); put(8, "WAVEfmt "); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, RATE, true); out.setUint32(28, RATE * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); put(36, "data"); out.setUint32(40, d.length * 2, true);
+  for (let i = 0; i < d.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i])) * 32767, true);
+  const bytes = new Uint8Array(out.buffer);
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(text);
+}
+
 /** Add a sound file of the person. It stays until the page is closed, like their videos. */
-export async function addSoundFile(file) {
+export const soundFiles = new Map(); // name -> its file, to keep it with a chat
+export async function addSoundFile(file, name = `file-${uid()}`) {
   const buf = await audio().decodeAudioData(await file.arrayBuffer());
-  const name = `file-${uid()}`;
+  soundFiles.set(name, file);
   SOUNDS[name] = { label: file.name.replace(/\.[^.]+$/, "").slice(0, 60), len: buf.duration };
   ready.set(name, buf);
   return name;

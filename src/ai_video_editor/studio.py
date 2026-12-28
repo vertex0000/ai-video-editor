@@ -6,20 +6,26 @@ import atexit
 import json
 import mimetypes
 import re
+import secrets
 import shutil
 import sys
 import tempfile
 import threading
+import time
 import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import brain
+from . import ae, brain, gemini, outside, reference, stock
+from .chats import Chats
+from .live import Live, Stopped
 from .plan import WEB, check
-from .team import make_team_plan
-from .transcribe import HINDI_MODEL
+from .shorts import make_shorts
+from .speech_model import home, is_here
+from .team import ORDER, make_team_plan
+from .transcribe import HINDI_MODEL, transcribe
 from .watch import watch
 
 PORT = 8765
@@ -29,28 +35,42 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 class Job:
     """Work that takes minutes, done in the background while somebody asks how far it is."""
 
-    def __init__(self, work):
-        self.status, self.result, self.error = "Starting", None, None
+    def __init__(self, work, live: Live | None = None):
+        self.live = live or Live()
+        self.status, self.progress, self.result, self.error, self.stopped = "Starting", None, None, None, False
         self.thread = threading.Thread(target=self._run, args=(work,), daemon=True)
         self.thread.start()
 
     def _run(self, work):
         try:
             self.result = work(self._say)
+        except Stopped:
+            self.error = "Stopped"
         except Exception as err:  # noqa: BLE001 - shown to the user
             print(f"{type(err).__name__}: {err}", file=sys.stderr)
             self.error = str(err) or type(err).__name__
 
-    def _say(self, text: str):
-        self.status = text
+    def _say(self, text: str, value: float | None = None):
+        """value: how far it is, 0 to 1, where that is known."""
+        if self.stopped:
+            raise Stopped
+        if not value:  # for the log; not every percent
+            print(f"{time.strftime('%H:%M:%S')} {text}", file=sys.stderr)
+        self.status, self.progress = text, value
 
 
 class Studio:
     def __init__(self, port: int = PORT):
         self.port = port
+        self.chats = Chats(home() / "chats")
         self.edits: dict[str, dict] = {}  # id -> { name, path, words, plan, and for changes: seen, raw }
         self.jobs: dict[str, Job] = {}
         self.photos: dict[str, tuple[str, bytes]] = {}  # id -> name and a small copy, for Claude to look at
+        self.known: dict[str, tuple[list[dict] | None, dict]] = {}  # id -> the words, if the page has them, and its looks
+        self.outside = outside.Outside(self)
+        self.panel, self.panel_key = ae.Panel(self), secrets.token_hex(24)
+        self.liked: dict[str, dict] = {}  # id -> what reference.study() found in a video that the user likes
+        self.found: dict[str, dict] = {}  # stock clips by what was searched for
         self.server = None
         self.lock = threading.Lock()
 
@@ -68,32 +88,120 @@ class Studio:
                 threading.Thread(target=self.server.serve_forever, daemon=True).start()
             return f"http://127.0.0.1:{self.server.server_port}/"
 
-    def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None, team: list | None = None) -> str:
+    def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None, team: list | None = None, on_status=lambda text, value=None: None) -> str:
         """raw: the plan as Claude wrote it. Raises PlanError if something in it is wrong."""
         plan = check(raw, seen["words"], seen["length"], list(seen.get("photos", {})))
+        if trouble := stock.fill(plan, seen.get("upright", False), self.found, on_status):
+            team = [*(team or []), {"who": "Free clips", "note": trouble}]
         key = uuid.uuid4().hex
-        self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or []}
+        self.edits[key] = {"name": name or Path(path).name, "path": path, "words": seen["words"], "plan": plan, "seen": seen, "raw": raw, "team": team or [],
+                           "like": reference.check(raw) | {"id": seen["reference"]["id"]} if seen.get("reference") else None}
         return key
 
-    def _job(self, work) -> str:
+    def _job(self, work, live: Live | None = None) -> str:
         key = uuid.uuid4().hex
-        self.jobs[key] = Job(work)
+        self.jobs[key] = Job(work, live)
         return key
 
-    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None) -> str:
+    def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, ready: dict | None = None, ai: str = "claude", free_clips: bool = False, upright: bool | None = None, shorts: tuple[int, int] | None = None, liked: dict | None = None) -> str:
+        """upright: the shape the edit will have, if it isn't the video's own. shorts: how many, and how long at most; the job then gives the ids of several edits.
+        liked: another video to take the manner of the edit from. Then one Claude does it all, because only who sees that video can follow it."""
+        live, team = Live(), team and not liked and ai != "gemini"  # Gemini's free use is too small for a team
+
         def work(say):
-            seen = watch(str(path), model_size=model, language=language, on_status=say)
-            seen["brief"] = seen["brief"].replace(path.name, name, 1)
-            seen["photos"] = photos or {}
-            if team:
-                raw, notes = make_team_plan(seen, wish, say)
-                return self.add_edit(str(path), seen, raw, name, notes)
-            return self.add_edit(str(path), seen, brain.make_plan(seen, wish, on_status=say), name)
+            seen = self.look(path, name, model, language, words, say)
+            seen["photos"], seen["ready"] = photos or {}, ready or {}
+            seen["reference"] = None if shorts else liked
+            seen["stock"] = free_clips and bool(stock.key())
+            if upright is not None:
+                seen["upright"] = upright
+            if shorts:
+                live.heard(seen["words"], seen["length"], [brain.name_of(ai)])
+                about, made = make_shorts(seen, *shorts, wish, say, live, ai)
+                ids = []
+                for one in made:
+                    ids.append(self.add_edit(str(path), seen, one["raw"], name, on_status=say))
+                    self.edits[ids[-1]] |= {"short": {k: one[k] for k in ("title", "why", "start", "length")}, "about": about}
+                live.final({"shorts": [{"title": one["title"], "words": one["words"]} for one in made]})
+                return ids
+            live.heard(seen["words"], seen["length"], ORDER if team else [brain.name_of(ai)])
+            raw, notes = make_team_plan(seen, wish, say, live) if team else (brain.make_plan(seen, wish, on_status=say, live=live, ai=ai), [])
+            looks = raw.pop("looks", None) or []
+            edit = self.add_edit(str(path), seen, raw, name, notes, say)
+            self.edits[edit]["looks"] = looks
+            live.final(self.edits[edit]["plan"])
+            return edit
+
+        return self._job(work, live)
+
+    @staticmethod
+    def hearing() -> str:
+        """Which speech AI. The large one for Hindi is 1.6 GB: used by itself only once it is here, so that a first edit doesn't wait for it."""
+        return "auto" if is_here(HINDI_MODEL) else "small"
+
+    @staticmethod
+    def look(path: Path, name: str, model: str, language: str | None, words: list[dict] | None, say) -> dict:
+        """What watch() returns, with the name the user knows instead of the copy's."""
+        seen = watch(str(path), model_size=model, language=language, words=words, on_status=say)
+        return {**seen, "brief": seen["brief"].replace(path.name, name, 1), "path": str(path), "name": name}
+
+    def change(self, edit: dict, wish: str, ready: dict, talk: list[dict], ai: str = "claude") -> str:
+        """A request from the chat. The answer is an edit too; "same" says that only its reply or looks are new."""
+        live, seen = Live(), edit["seen"]
+        live.wait(seen["words"], seen["length"], [brain.name_of(ai)])
+
+        def work(say):
+            answer = brain.make_change(seen, wish, edit["raw"], ready, talk, say, live, ai)
+            key = self.add_edit(edit["path"], seen, answer["plan"] or edit["raw"], edit["name"], on_status=say)
+            self.edits[key].update(reply=answer["reply"], looks=answer["looks"], same=not answer["plan"], **{k: edit[k] for k in ("short", "about") if k in edit})
+            if answer["plan"]:
+                live.final(self.edits[key]["plan"])
+            return key
+
+        return self._job(work, live)
+
+    def study(self, path: Path | None, name: str, link: str = "") -> str:
+        """Look at a video that the user likes, a file or a link to one. The job's result is its id in liked."""
+        def work(say):
+            with tempfile.TemporaryDirectory(dir=self.folder) as folder:
+                try:
+                    file, title = reference.fetch(link, Path(folder), say) if link else (path, name)
+                    found = reference.study(str(file), title, say)
+                finally:
+                    if path:
+                        path.unlink(missing_ok=True)
+            key = uuid.uuid4().hex
+            self.liked[key] = found | {"id": key}
+            return key
 
         return self._job(work)
 
-    def change(self, edit: dict, wish: str) -> str:
-        return self._job(lambda say: self.add_edit(edit["path"], edit["seen"], brain.make_plan(edit["seen"], wish, edit["raw"], say), edit["name"]))
+    def hear(self, sound: bytes, language: str | None) -> str:
+        """What the user said into the microphone, as text."""
+        def work(say):
+            path = self.folder / f"{uuid.uuid4().hex}.webm"
+            path.write_bytes(sound)
+            try:
+                return {"text": transcribe(str(path), model_size="small", language=language, save_json=False, on_status=say)["text"]}
+            finally:
+                path.unlink(missing_ok=True)
+
+        return self._job(work)
+
+    def open_chat(self, key: str) -> dict:
+        chat = self.chats.read(key)
+        kept = self.chats.read_edits(key)
+        self.edits.update(kept)
+        self.liked.update({ref["id"]: ref for e in kept.values() if (ref := e["seen"].get("reference"))})
+        return chat
+
+    def save_chat(self, key: str, chat: dict) -> None:
+        used = [str(e) for e in chat.get("edits", [])]
+        for e in used:
+            if e in self.edits:
+                self.chats.write_edit(key, e, self.edits[e])
+        self.chats.write(key, chat)
+        self.chats.drop_unused(key, [str(f) for f in chat.get("files", [])], used)
 
     def connect(self) -> str:
         return self._job(brain.connect)
@@ -125,8 +233,10 @@ class _Handler(BaseHTTPRequestHandler):
     def _json(self, data: dict, code: int = 200):
         self._bytes(json.dumps(data, ensure_ascii=False).encode(), "application/json", code)
 
-    def _bytes(self, body: bytes, kind: str, code: int = 200):
+    def _bytes(self, body: bytes, kind: str, code: int = 200, more: dict | None = None):
         self.send_response(code)
+        for name, value in (more or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -151,51 +261,180 @@ class _Handler(BaseHTTPRequestHandler):
             if path.is_file() and path.is_relative_to(WEB.resolve()) and path.suffix in TYPES:
                 return self._file(path, TYPES[path.suffix])
         elif parts[1:] == ["hello"]:
-            return self._json({"claude": brain.signed_in()})
+            return self._json({"claude": brain.signed_in(), "gemini": bool(gemini.key()), "stock": bool(stock.key())})
+        elif parts[1:] == ["chats"]:
+            return self._json({"chats": self.studio.chats.list()})
+        elif parts[1] == "chats":
+            try:
+                if len(parts) == 3:
+                    return self._json(self.studio.open_chat(parts[2]))
+                if len(parts) == 5 and parts[3] == "files" and (path := self.studio.chats.file(parts[2], parts[4])).is_file():
+                    return self._file(path, "application/octet-stream")
+            except (OSError, ValueError, KeyError) as err:
+                print(f"Chat {parts[2]}: {type(err).__name__}: {err}", file=sys.stderr)
+            return self._json({"error": "This chat could not be opened."}, 404)
         elif len(parts) == 3 and parts[1] == "jobs" and (job := self.studio.jobs.get(parts[2])):
-            return self._json({"status": job.status, "edit": job.result, "error": job.error})
+            since = parse_qs(urlsplit(self.path).query).get("since", ["0"])[0]
+            done = {"edit": job.result, "error": job.error}  # looked up first, so that a finished job comes with all its events
+            return self._json({"status": job.status, "progress": job.progress, **done, "events": job.live.since(int(since) if since.isdigit() else 0)})
         elif len(parts) >= 3 and parts[1] == "edits" and (edit := self.studio.edits.get(parts[2])):
             if parts[3:] == ["video"]:
                 if not Path(edit["path"]).is_file():
                     return self._json({"error": "The video was moved or deleted."}, 404)
                 return self._file(Path(edit["path"]), mimetypes.guess_type(edit["path"])[0] or "video/mp4")
-            return self._json({k: edit[k] for k in ("name", "words", "plan", "team")})
+            return self._json({k: edit[k] for k in ("name", "words", "plan", "team", "like", "reply", "looks", "same", "short", "about") if k in edit})
+        elif len(parts) >= 3 and parts[1] == "liked" and (liked := self.studio.liked.get(parts[2])):
+            if parts[3:] == ["colours"]:
+                return self._bytes(liked["colours"], "image/jpeg")
+            if parts[3:] == ["picture"]:
+                return self._bytes(liked["sheets"][0], "image/jpeg")
+            return self._json({k: liked[k] for k in ("name", "short")})
+        elif len(parts) == 3 and parts[1] == "stock" and (path := stock.path_of(parts[2])):
+            return self._file(path, "video/mp4")
         self._json({"error": "This edit isn't here any more. Ask Claude to make it again."}, 404)
+
+    def _receive(self, path: Path, left: int) -> bool:
+        """Write what the page sends into a file. False if it broke off; then nothing stays."""
+        with path.open("wb") as f:
+            while left and (part := self.rfile.read(min(left, 1 << 20))):
+                f.write(part)
+                left -= len(part)
+        if left:
+            path.unlink()
+        return not left
+
+    def _panel(self, what: str, key: str):
+        """The After Effects panel. It is not a page of ours, so it shows the key that the app wrote into the user's folder."""
+        left = int(self.headers.get("Content-Length", 0))
+        if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}" or not secrets.compare_digest(key.encode(), self.studio.panel_key.encode()) or left > 200_000:
+            self.close_connection = True
+            return self._json({"error": "Not allowed"}, 403)
+        try:
+            out, code = self.studio.panel.answer(what, json.loads(self.rfile.read(left) or b"{}")), 200
+        except (RuntimeError, ValueError, KeyError, TypeError, OSError) as err:
+            print(f"Panel, {what}: {type(err).__name__}: {err}", file=sys.stderr)
+            out, code = {"error": str(err)}, 400
+        self._bytes(json.dumps(out, ensure_ascii=False).encode(), "application/json", code, {"Access-Control-Allow-Origin": "*"})
 
     def do_POST(self):
         url = urlsplit(self.path)
+        if url.path.startswith("/api/panel/"):
+            return self._panel(url.path.removeprefix("/api/panel/"), parse_qs(url.query).get("key", [""])[0])
         # a page from elsewhere can't send this header without asking first, and we never say yes
         if not self._own() or self.headers.get("X-Editor") != "1":
             self.close_connection = True
             return self._json({"error": "Not allowed"}, 403)
         left = int(self.headers.get("Content-Length", 0))
         parts = url.path.strip("/").split("/")
-        if len(parts) == 4 and parts[3] == "change" and (edit := self.studio.edits.get(parts[2])) and left < 20_000:
-            return self._json({"job": self.studio.change(edit, self.rfile.read(left).decode("utf-8", "replace"))})
+        if len(parts) == 4 and parts[3] == "change" and (edit := self.studio.edits.get(parts[2])) and left < 200_000:
+            ask = json.loads(self.rfile.read(left))
+            return self._json({"job": self.studio.change(edit, str(ask["wish"]), ask.get("ready", {}), ask.get("talk", []), ask.get("ai", "claude"))})
+        if len(parts) >= 3 and parts[1] == "chats" and self.studio.chats.known(parts[2]):
+            if len(parts) == 3 and 0 < left < 50_000_000:
+                self.studio.save_chat(parts[2], json.loads(self.rfile.read(left)))
+                return self._json({})
+            if parts[3:] == ["delete"] and not left:
+                self.studio.chats.delete(parts[2])
+                return self._json({})
+            if len(parts) == 5 and parts[3] == "files" and self.studio.chats.known(parts[4]):
+                path = self.studio.chats.file(parts[2], parts[4])
+                path.parent.mkdir(parents=True, exist_ok=True)
+                part = path.with_name(f"{path.name}-new")
+                if self._receive(part, left):
+                    part.replace(path)
+                    return self._json({})
+                return None
+        if url.path == "/api/voice" and 0 < left < 50_000_000:
+            return self._json({"job": self.studio.hear(self.rfile.read(left), parse_qs(url.query).get("language", [None])[0])})
+        if url.path == "/api/look" and 0 < left < 100_000:
+            prompt, ai = self.rfile.read(left).decode("utf-8", "replace"), parse_qs(url.query).get("ai", ["claude"])[0]
+            live = Live()
+            return self._json({"job": self.studio._job(lambda say: {"text": brain.make_look(prompt, say, live, ai)}, live)})
+        if len(parts) == 4 and parts[1] == "jobs" and parts[3] == "stop" and not left and (job := self.studio.jobs.get(parts[2])):
+            job.stopped = True
+            job.live.stop()
+            return self._json({})
+        if url.path == "/api/words" and 0 < left < 8_000_000:
+            try:
+                sent = json.loads(self.rfile.read(left))
+                words = [{"word": str(w["word"]), "start": float(w["start"]), "end": float(w["end"])} for w in sent.get("words") or []]
+                ready = {str(kind): {str(k): str(v) for k, v in looks.items()} for kind, looks in sent["ready"].items()}
+            except (ValueError, TypeError, KeyError, AttributeError):
+                return self._json({"error": "These words could not be read."}, 400)
+            key = uuid.uuid4().hex
+            self.studio.known[key] = (sorted(words, key=lambda w: w["start"]) or None, ready)
+            return self._json({"words": key})
+        if parts[:2] in (["api", "ai"], ["api", "outside"]) and url.path != "/api/outside/video" and left < 2_000_000:
+            return self._other_ai(parts[1:], self.rfile.read(left).decode("utf-8", "replace"))
+        if url.path == "/api/stock-key" and left < 1000:
+            try:
+                stock.save_key(self.rfile.read(left).decode("utf-8", "replace"))
+            except (RuntimeError, OSError) as err:
+                return self._json({"error": str(err)}, 400)
+            return self._json({"stock": bool(stock.key())})
         if url.path == "/api/connect" and not left:
             return self._json({"job": self.studio.connect()})
         if url.path == "/api/photos" and 0 < left < 4_000_000:
             name = parse_qs(url.query).get("name", [""])[0]
-            if re.fullmatch(r"photo-\d{1,4}", name):  # it becomes a file name
+            if re.fullmatch(r"(photo|clip)-\d{1,4}", name):  # it becomes a file name
                 key = uuid.uuid4().hex
                 self.studio.photos[key] = (name, self.rfile.read(left))
                 return self._json({"photo": key})
-        if url.path != "/api/videos":
+        if url.path == "/api/liked" and not left and (link := parse_qs(url.query).get("link", [""])[0]):
+            return self._json({"job": self.studio.study(None, "", link)})
+        if url.path not in ("/api/videos", "/api/liked", "/api/outside/video"):
             self.close_connection = True
             return self._json({"error": "This edit isn't here any more. Add the video again."}, 404)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         name = Path(q.get("name", "video.mp4").replace("\\", "/")).name
         path = self.studio.folder / f"{uuid.uuid4().hex}{Path(name).suffix}"
-        with path.open("wb") as f:
-            while left and (part := self.rfile.read(min(left, 1 << 20))):
-                f.write(part)
-                left -= len(part)
-        if left:
-            return path.unlink()
+        if not self._receive(path, left):
+            return None
+        if url.path == "/api/liked":
+            return self._json({"job": self.studio.study(path, name)})
         photos = dict(self.studio.photos[k] for k in q.get("photos", "").split(",") if k in self.studio.photos)
+        words, ready = self.studio.known.pop(q.get("words", ""), (None, {}))
+        if q.get("speech") == "0":
+            words = []
         # the page offers the small models for browsers; this computer can do better
-        model = {"tiny": "base", "base": "small", "small": "medium", "large": HINDI_MODEL}.get(q.get("model", ""), "auto")
-        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos)})
+        model = {"tiny": "base", "base": "small", "small": "medium", "large": HINDI_MODEL}.get(q.get("model", ""))
+        if not model:
+            model = self.studio.hearing()
+        if url.path == "/api/outside/video":
+            self.studio.outside.look(Job(lambda say: self.studio.look(path, name, model, q.get("language"), words, say)))
+            return self._json({})
+        shape = {"9:16": True, "1:1": False, "16:9": False}.get(q.get("shape", ""))
+        count, most = (int(q[k]) if q.get(k, "").isdigit() else 0 for k in ("shorts", "most"))
+        shorts = (min(count, 10), min(max(most, 20), 180)) if count else None
+        self._json({"job": self.studio.edit_upload(path, name, model, q.get("language"), q.get("wish", ""), q.get("team") == "1", photos, words, ready, q.get("ai", "claude"), q.get("clips") == "1", shape, shorts, self.studio.liked.get(q.get("liked", "")))})
+
+    def _other_ai(self, parts: list[str], body: str):
+        """/api/ai: which AI answers here. /api/outside: other AI programs, see outside.py."""
+        out = self.studio.outside
+        try:
+            if parts == ["ai", "gemini"]:
+                gemini.save_key(body)
+                return self._json({"gemini": bool(gemini.key())})
+            if parts == ["ai", "tools"]:
+                return self._json({"tools": outside.tools()})
+            if parts == ["ai", "connect"]:
+                outside.connect(body)
+                return self._json({"tools": outside.tools()})
+            if parts == ["outside", "next"]:
+                return self._json(out.next())
+            if parts == ["outside", "no"]:
+                out.refuse(body or "The editor has no video to give.")
+                return self._json({})
+            if parts == ["outside", "watch"]:
+                return self._json(out.watch())
+            if parts == ["outside", "edit"]:
+                return self._json(out.edit(json.loads(body)))
+        except ConnectionError:  # the page was closed while it waited
+            self.close_connection = True
+            return
+        except (RuntimeError, ValueError, KeyError, OSError) as err:
+            return self._json({"error": str(err)}, 400)
+        self._json({"error": "Not found"}, 404)
 
 
 studio = Studio()

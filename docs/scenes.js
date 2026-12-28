@@ -1,7 +1,7 @@
 // Motion scenes: full-screen animated graphics that cover the video for a moment while the voice goes on.
 // A scene is a graphic { tpl, bg, color, back, text, sub, lines, icon, values, graph, image, tilt, y, size, start, end, behind }.
-import { graphemes } from "./core.js?v=25";
-import { alpha, iconPath, isLight, setFont } from "./draw.js?v=25";
+import { graphemes } from "./core.js?v=27";
+import { alpha, iconPath, isLight, setFont } from "./draw.js?v=27";
 
 /** Looks that Claude can name; the editor turns them into the colours of the scene. */
 export const THEMES = {

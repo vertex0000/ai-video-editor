@@ -101,6 +101,8 @@ export function keepSegments(silences, duration, padding = 0.15, minKeep = 0.2) 
 
 let nextId = 1;
 export const uid = () => `i${nextId++}`;
+/** After opening a kept project: new ids must not repeat the ones in it. */
+export const skipIds = (json) => { for (const [, n] of json.matchAll(/"i(\d+)\\*"/g)) nextId = Math.max(nextId, +n + 1); };
 
 export const clipsLength = (clips) => clips.reduce((n, c) => n + (c.e - c.s), 0);
 export const clipStart = (clips, i) => clipsLength(clips.slice(0, i));
@@ -352,13 +354,13 @@ export function buildSrt(words, maxWords = 4) {
     .join("\n");
 }
 
-/** Source crop rectangle for a target aspect (centre crop). */
-export function cropRect(vw, vh, targetW, targetH) {
+/** Source crop rectangle for a target aspect. focus: what stays in the middle, 0 to 1 from the left, as far as the picture reaches. */
+export function cropRect(vw, vh, targetW, targetH, focus = 0.5) {
   const want = targetW / targetH;
   const have = vw / vh;
   if (have > want) {
     const w = vh * want;
-    return [(vw - w) / 2, 0, w, vh];
+    return [Math.max(0, Math.min(vw - w, vw * focus - w / 2)), 0, w, vh];
   }
   const h = vw / want;
   return [0, (vh - h) / 2, vw, h];

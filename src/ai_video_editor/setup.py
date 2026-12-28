@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import os
-import shutil
 import sys
 from pathlib import Path
+
+from .outside import add_server
 
 
 def _claude_config() -> Path:
@@ -21,15 +21,10 @@ def connect_claude_desktop() -> str:
     path = _claude_config()
     if not path.parent.is_dir():
         return "Claude Desktop isn't installed, so it was not connected. Install it and run this again if you want to use it."
-    config = {}
-    if path.is_file() and (text := path.read_text(encoding="utf-8-sig")).strip():
-        try:
-            config = json.loads(text)
-        except ValueError:
-            return f"Claude Desktop's settings file could not be read, so it was left alone: {path}"
-        shutil.copy2(path, path.with_suffix(".backup.json"))
-    config.setdefault("mcpServers", {})["ai-video-editor"] = {"command": sys.executable, "args": ["-m", "ai_video_editor.server"]}
-    path.write_text(json.dumps(config, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        add_server(path)
+    except ValueError:
+        return f"Claude Desktop's settings file could not be read, so it was left alone: {path}"
     return "Claude Desktop is connected. Quit it fully and open it again."
 
 
