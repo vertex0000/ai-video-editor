@@ -1,5 +1,6 @@
 // Loading videos: sound samples, thumbnails, and speech-to-text.
-import { chunksToWords, uid } from "./core.js?v=21";
+import { chunksToWords, uid } from "./core.js?v=22";
+import { hinglishWords } from "./hinglish.js?v=22";
 
 export const once = (el, ev) => new Promise((r) => el.addEventListener(ev, r, { once: true }));
 
@@ -97,9 +98,11 @@ let worker = null;
 
 // The new speech library needs a browser from 2022 or later; After Effects 2024 has an older one.
 const OLD = !("structuredClone" in globalThis);
+/** What to say when Hindi was heard by one of the small speech AIs, which often get it wrong. */
+export let hindiTip = "";
 /** Speech to words. onStatus(text, 0..1 or null). */
 export function transcribe(m, model, language, onStatus) {
-  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=21" : "./whisper-worker.js?v=21", import.meta.url), { type: "module" });
+  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=22" : "./whisper-worker.js?v=22", import.meta.url), { type: "module" });
   const files = {};
   return new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => {
@@ -110,7 +113,8 @@ export function transcribe(m, model, language, onStatus) {
       } else if (data.type === "loaded") {
         onStatus(`Listening to ${m.name}`, null);
       } else if (data.type === "result") {
-        resolve(chunksToWords(data.chunks, m.duration, data.wordLevel));
+        hindiTip = data.language === "hi" && model !== "small" ? " For Hindi, the quality \"Best\" hears much better." : "";
+        resolve(hinglishWords(chunksToWords(data.chunks, m.duration, data.wordLevel)));
       } else if (data.type === "error") reject(new Error(data.message));
     };
     worker.onerror = (e) => {

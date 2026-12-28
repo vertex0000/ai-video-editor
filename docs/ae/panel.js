@@ -1,18 +1,19 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=21";
-import { drawCaption, isLight, loadFonts } from "../draw.js?v=21";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=21";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=21";
-import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=21";
-import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=21";
-import { ICONS } from "../icons.js?v=21";
-import { transcribe } from "../media.js?v=21";
-import { place } from "../place.js?v=21";
-import { MOVES, drawMove } from "../moves.js?v=21";
-import { drawTry } from "../tryout.js?v=21";
-import { findBeats } from "./beats.js?v=21";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=21";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=22";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=22";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=22";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=22";
+import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=22";
+import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=22";
+import { ICONS } from "../icons.js?v=22";
+import { hinglishWords } from "../hinglish.js?v=22";
+import { transcribe, hindiTip } from "../media.js?v=22";
+import { place } from "../place.js?v=22";
+import { MOVES, drawMove } from "../moves.js?v=22";
+import { drawTry } from "../tryout.js?v=22";
+import { findBeats } from "./beats.js?v=22";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=22";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -251,18 +252,18 @@ function captionSheet(id) {
     let data = null;
     try { data = JSON.parse(await pick.files[0].text()); } catch { /* told below */ }
     if (!Array.isArray(data?.words) || !data.words.every((w) => typeof w.word === "string" && w.end >= w.start)) throw new Error("That is not a words file. In the editor: Captions, Speech and language, Save the words.");
-    got(data.words.map(({ word, start, end, key }) => ({ word: word.trim(), start, end, ...(key && { key }) })), "Times from the words file. It starts at the beginning of the comp.");
+    got(hinglishWords(data.words.map(({ word, start, end, key }) => ({ word: word.trim(), start, end, ...(key && { key }) }))), "Times from the words file. It starts at the beginning of the comp.");
     return `${data.words.length} words read. Now add the captions.`;
   });
   file.append(pick);
   return [
-    row(field("Language", choice([["", "Auto detect"], ["en", "English"], ["hi", "Hindi"]], language, (v) => { language = v; })), field("Quality", choice([["tiny", "Fast"], ["base", "Better"], ["small", "Best, slow"]], quality, (v) => { quality = v; }))),
+    row(field("Language", choice([["", "Auto detect"], ["en", "English"], ["hi", "Hindi, in Hinglish"]], language, (v) => { language = v; })), field("Quality", choice([["tiny", "Fast"], ["base", "Better"], ["small", "Best, slow"]], quality, (v) => { quality = v; }))),
     button("Listen to the selected layer", () => job("Reading the sound of the layer...", async () => {
       const heard = await ask("listen"), length = heard.samples.length / 16000;
       const list = await transcribe({ samples: heard.samples, duration: length, name: "the layer" }, quality, language, (t) => say(`${t}...`));
       const at = (t) => heard.start + t * heard.stretch;
       got(list.map((w) => ({ ...w, start: at(w.start), end: at(w.end) })).filter((w) => w.start >= heard.from - 0.05 && w.start < heard.to), "Times from the layer you selected.");
-      return `${words.length} words heard. Check them, then add the captions.`;
+      return `${words.length} words heard. Check them, then add the captions.${hindiTip}`;
     })),
     file,
     field("Words", text), from,

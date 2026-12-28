@@ -1,13 +1,13 @@
 // The template library: a public table in Supabase, so that every browser offers the same looks (see library/templates.sql).
 // A row either changes the settings of a look the editor can draw itself (builtin), or holds a whole recipe.
-import { STYLES } from "./core.js?v=21";
-import { FONTS } from "./draw.js?v=21";
-import { ICONS } from "./icons.js?v=21";
-import { TRANSITIONS } from "./transitions.js?v=21";
-import { TEMPLATES, BACKS } from "./scenes.js?v=21";
-import { MOVES } from "./moves.js?v=21";
-import { GRADES } from "./grade.js?v=21";
-import { readRecipe, register } from "./recipe.js?v=21";
+import { STYLES } from "./core.js?v=22";
+import { FONTS } from "./draw.js?v=22";
+import { ICONS } from "./icons.js?v=22";
+import { TRANSITIONS } from "./transitions.js?v=22";
+import { TEMPLATES, BACKS } from "./scenes.js?v=22";
+import { MOVES } from "./moves.js?v=22";
+import { GRADES } from "./grade.js?v=22";
+import { readRecipe, register } from "./recipe.js?v=22";
 
 // This key is meant to be public: with it alone the table can be read, never changed. Changing takes the owner's login (library/owner.sql).
 const SITE = "https://fvvqwyjipqucqupwmqkz.supabase.co", TABLE = `${SITE}/rest/v1/templates`;

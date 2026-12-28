@@ -1,20 +1,21 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=21";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=21";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=21";
-import { ICONS } from "./icons.js?v=21";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=21";
-import { place as scenery } from "./place.js?v=21";
-import { preparePhoto, previewOf } from "./photo.js?v=21";
-import { drawTry } from "./tryout.js?v=21";
-import { MOVES, drawMove } from "./moves.js?v=21";
-import { buildEdit } from "./auto.js?v=21";
-import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=21";
-import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=21";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude } from "./claude.js?v=21";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=21";
+} from "./core.js?v=22";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=22";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=22";
+import { ICONS } from "./icons.js?v=22";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=22";
+import { place as scenery } from "./place.js?v=22";
+import { preparePhoto, previewOf } from "./photo.js?v=22";
+import { drawTry } from "./tryout.js?v=22";
+import { MOVES, drawMove } from "./moves.js?v=22";
+import { buildEdit } from "./auto.js?v=22";
+import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=22";
+import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=22";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude } from "./claude.js?v=22";
+import { hinglishWords } from "./hinglish.js?v=22";
+import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=22";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -26,11 +27,11 @@ const photoFiles = new Map(); // id of a title's photo -> its file, to prepare i
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=21";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=21";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=21";
-import { startPanels, openPanel, placePanels } from "./panels.js?v=21";
-import { startLook, showFolder } from "./aelook.js?v=21";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=22";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=22";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=22";
+import { startPanels, openPanel, placePanels } from "./panels.js?v=22";
+import { startLook, showFolder } from "./aelook.js?v=22";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -1115,7 +1116,7 @@ async function makeCaptions() {
     }
     P.showCaptions = true;
   });
-  return n ? `Captions are ready: ${n} words. Tap one on the timeline to fix its text.` : "The speech AI heard no words in this video.";
+  return n ? `Captions are ready: ${n} words. Tap one on the timeline to fix its text.${hindiTip}` : "The speech AI heard no words in this video.";
 }
 
 async function cutPauses() {
@@ -2029,7 +2030,7 @@ $("transcriptFile").onchange = async (e) => {
     try { data = JSON.parse(await f.text()); } catch { data = {}; }
     const ok = Array.isArray(data.words) && data.words.every((w) => typeof w.word === "string" && w.end >= w.start);
     if (!ok) throw new Error("That file isn't a transcript from this tool.");
-    m.words = data.words.map(({ word, start, end }) => ({ word: word.trim(), start, end }));
+    m.words = hinglishWords(data.words.map(({ word, start, end }) => ({ word: word.trim(), start, end })));
     change(() => { P.words[m.id] = structuredClone(m.words); });
     return `Captions loaded: ${m.words.length} words.`;
   });

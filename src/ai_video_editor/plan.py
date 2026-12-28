@@ -85,7 +85,7 @@ def _lists() -> list[tuple[set, str]]:
 
 RULES = [  # (the parts of a plan it is about, or nothing for all of them; the rule)
     (set(), "Read the pictures. Keep captions, icons and big words off faces and off text that is already in the video. x and y are the middle of an icon, scene or big word, 0 to 1 from the left and the top; leave them out of scenes and big words unless something is in the way."),
-    ({"fixes", "key"}, 'Captions show the words by themselves; do not write them again. Use "fixes" for misheard words, names, spelling and full stops (a full stop also ends a caption). Keep the speaker\'s language and meaning.'),
+    ({"fixes", "key"}, 'Captions show the words by themselves; do not write them again. Use "fixes" for misheard words, names, spelling and full stops (a full stop also ends a caption). Keep the speaker\'s language and meaning; Hindi stays Hinglish in Roman letters, with English words in their usual English spelling.'),
     ({"cuts"}, "Cut long pauses, false starts and repeats. Leave about 0.1 s around words, and never cut into a word you keep. Leave pauses that carry feeling or show something."),
     ({"transitions"}, "Transitions belong where the subject, place or shot changes, not on every cut. Use one or two kinds."),
     ({"icons"}, '"icons": when a word names something that can be pictured (money, time, phone, a place, a feeling), show it as that word is said. Choose by meaning in the sentence, not by the word alone. Leave at least a second between them, and none during a scene.'),
