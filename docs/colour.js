@@ -1,9 +1,17 @@
-// The Colour section: the controls for a grade (see grade.js), the scopes, and the windows on the preview.
-import { GRADES, ZONES, SLIDERS, FINISH, balance, curve, grader, hueOf, isActive, luts, matchTo, measure, readCube, toCube, val } from "./grade.js?v=20";
-import { place as scenery } from "./place.js?v=20";
-import { uid } from "./core.js?v=20";
+// The Colour page: a page of its own with the video, its nodes, the tools and the scopes, as in a colour grading program. grade.js does the colours,
+// nodes.js says how the nodes are connected, nodeview.js draws them. On a phone it is a section under the video like the others.
+import { GRADES, LOGS, SLICES, ZONES, SLIDERS, FINISH, balance, curve, grader, hueOf, isActive, luts, masked, matchTo, measure, outline, readCube, toCube, val } from "./grade.js?v=21";
+import { KEYS, MODES, MOST, PENS, TYPES, WINDOWS, addBranch, addFirst, addKeyMixer, addOutside, addSerial, addSplit, remove, settle, wire } from "./nodes.js?v=21";
+import { EFFECTS, FX_MOST, argOf } from "./gradefx.js?v=21";
+import { nodeView } from "./nodeview.js?v=21";
+import { place as scenery } from "./place.js?v=21";
+import { uid } from "./core.js?v=21";
 
-const TOOLS = { wheels: "Wheels", bars: "Bars", log: "Log", zones: "Zones", curves: "Curves", hue: "Hue curves", warper: "Warper", mixer: "Mixer", key: "Qualifier", window: "Window", detail: "Detail", finish: "Finish", lut: "LUT" };
+const LEFT = { wheels: "Wheels", bars: "Bars", log: "Log", zones: "Zones", mixer: "RGB mixer", detail: "Detail", camera: "Camera" };
+const MIDDLE = { curves: "Curves", hue: "Hue curves", slices: "Colour slice", warper: "Warper", effects: "Effects", finish: "Finish", lut: "LUT" };
+const MASKS = { window: "Windows", key: "Qualifier", person: "Person", tracker: "Tracker", mask: "Combine" };
+const SHAPES = { circle: "Circle", box: "Box", gradient: "Gradient", pen: "Pen" }, JOINS = { add: "Add", subtract: "Take away", overlap: "Only the overlap" };
+const DETAILS = ["midDetail", "sharpen", "blur", "denoise"];
 const CURVES = { curve: ["All", "#e3e3e3"], curveR: ["Red", "#ff5c5c"], curveG: ["Green", "#4fd06a"], curveB: ["Blue", "#5c9dff"] };
 const HUES = { hueHue: "Hue vs hue", hueSat: "Hue vs saturation", hueLum: "Hue vs brightness", lumSat: "Brightness vs saturation", satSat: "Saturation vs saturation" };
 const RINGS = [0.3, 0.7]; // the warper has handles at these saturations, every 30 degrees
@@ -16,18 +24,20 @@ export const gradeFrom = (id) => {
   const { nodes, name: _, kind: __, label: ___, ...rest } = structuredClone(GRADES[id].recipe || GRADES[id]);
   return { look: id, strength: 1, ...rest, nodes };
 };
-/** Where a window is at one moment: moved along with what was tracked, and with the zoom of the video. */
-export function windowAt(w, node, { mediaId, src, zoom = 1 }) {
-  let { x, y } = w;
-  const path = node.track?.[mediaId];
+/** Where a window is at one moment: moved, turned and sized along with what was tracked, and with the zoom of the video. */
+export function windowAt(w, { mediaId, src, zoom = 1 }) {
+  let { x, y } = w, k = zoom, turn = 0;
+  const path = w.track?.[mediaId];
   if (path?.length) {
     let i = path.findIndex((p) => p[0] >= src);
     if (i < 0) i = path.length - 1;
-    const b = path[i], a = path[Math.max(0, i - 1)], t = b[0] > a[0] ? clamp((src - a[0]) / (b[0] - a[0])) : 1;
-    x = a[1] + (b[1] - a[1]) * t;
-    y = a[2] + (b[2] - a[2]) * t;
+    const b = path[i], a = path[Math.max(0, i - 1)], t = b[0] > a[0] ? clamp((src - a[0]) / (b[0] - a[0])) : 1, mix = (n, plain) => (a[n] ?? plain) + ((b[n] ?? plain) - (a[n] ?? plain)) * t;
+    x = mix(1);
+    y = mix(2);
+    k *= mix(3, 1);
+    turn = mix(4, 0);
   }
-  return { ...w, x: 0.5 + (x - 0.5) * zoom, y: 0.5 + (y - 0.5) * zoom, w: w.w * zoom, h: w.h * zoom };
+  return { ...w, x: 0.5 + (x - 0.5) * zoom, y: 0.5 + (y - 0.5) * zoom, w: w.w * k, h: w.h * k, rotate: (w.rotate || 0) + turn };
 }
 
 // Every round picture of colours is turned as on a vectorscope: red at the top left, yellow at the left, blue at the right.
@@ -45,25 +55,33 @@ function disc(g, R, light, strong = 1) {
 
 /**
  * h, what the editor offers: P() the project, change(fn, key), clip() the one at the playhead, moment() { mediaId, src, zoom }, media() used videos,
- * plain() the frame without a grade, frameAt(mediaId, src, width), input, choice, button, field, say, task, repaint, picture(), view, drag, saveLook(text), share, offered(looks), gone.
+ * time() { t, total }, seek(t), thumb(clip) a small picture of it, leave() back to the editor, plain() the frame without a grade, frameAt(mediaId, src, width), input, choice, button, field, say, task, repaint, picture(), view, drag, saveLook(text), share, offered(looks), gone.
  */
 export function colourPanel(box, h) {
   const el = (tag, cls, text) => { const o = document.createElement(tag); if (cls) o.className = cls; if (text != null) o.textContent = text; return o; };
-  const ui = { node: 0, tool: "wheels", curve: "curve", hue: "hueHue", clip: false, scope: "wave", split: false, mask: false, picking: false };
-  let syncs = [], built = null, seen = null, seenAt = 0;
+  const ui = { node: "1", left: "wheels", mid: "curves", win: 0, curve: "curve", hue: "hueHue", slice: "skin", clip: false, scope: "wave", split: false, show: 0, picking: false, pen: null, still: null, wipe: false };
+  let syncs = [], built = null, seen = null, seenAt = 0, kept = null; // kept: a copied grade
+  const stills = []; // { id, name, canvas, grade }: they stay until the page is closed
 
   // ---------- the grade that is being changed ----------
+  const BLANK = { strength: 1, nodes: [{ id: "1", from: "source" }] };
   const mine = () => ui.clip || !!h.clip()?.grade;
   const now = () => h.clip()?.grade || h.P().grade || null;
-  const blank = () => ({ strength: 1, nodes: [{}] });
-  const node = () => now()?.nodes[ui.node] || {};
+  const graph = () => { const g = now(); return wire(g?.nodes.length ? g : BLANK); };
+  const node = () => { const o = graph().all.get(ui.node); return o && !o.type ? o : {}; };
+  const mixer = () => { const o = graph().all.get(ui.node); return o?.type ? o : null; };
+  const windows = () => node().windows || [];
+  const win = () => windows()[ui.win];
+  const mediaNow = () => h.moment()?.mediaId;
+  /** fn gets the grade, and the picked node if it is not a mixer. */
   function edit(fn, key = "") {
     if (h.busy() || !h.clip()) return;
     h.change(() => {
-      const g = structuredClone(now()) || blank();
+      const g = structuredClone(now()) || structuredClone(BLANK);
       if (!g.nodes.length) g.nodes.push({});
-      ui.node = Math.min(ui.node, g.nodes.length - 1);
-      fn(g, g.nodes[ui.node]);
+      settle(g);
+      const next = fn(g, g.nodes.find((o) => o.id === ui.node && !o.type) || g.nodes.find((o) => !o.type));
+      if (typeof next === "string") ui.node = next;
       put(g);
     }, key && `colour${key}`);
   }
@@ -72,9 +90,10 @@ export function colourPanel(box, h) {
     if (mine()) P.clips = P.clips.map((c) => { if (c.id !== id) return c; const { grade, ...rest } = c; return g ? { ...rest, grade: g } : rest; });
     else P.grade = g;
   }
+  const pick = (id) => { ui.node = id; ui.win = 0; ui.show = 0; ui.picking = false; ui.pen = null; render(true); h.repaint(); };
   /** Change one setting of the node; what is back at its start is taken out again. */
   const set = (k, v, plain) => edit((g, o) => { if (v === plain || v == null) delete o[k]; else o[k] = v; }, `${ui.node}${k}`);
-  const inside = (k, part, v, key = part) => edit((g, o) => { o[k] = { ...o[k], [part]: v }; if (!v && !["w", "h", "soft", "rotate", "x", "y"].includes(part) && k !== "qualifier") delete o[k][part]; if (!Object.keys(o[k]).length) delete o[k]; }, `${ui.node}${k}${key}`);
+  const inside = (k, part, v, key = part) => edit((g, o) => { o[k] = { ...o[k], [part]: v }; if (!v) delete o[k][part]; if (!Object.keys(o[k]).length) delete o[k]; }, `${ui.node}${k}${key}`);
 
   // ---------- parts of the panel ----------
   const chips = (names, on, pick) => {
@@ -286,39 +305,114 @@ export function colourPanel(box, h) {
     },
     key() {
       const q = () => node().qualifier, put = (k, v) => edit((g, o) => { o.qualifier = { ...o.qualifier, [k]: v }; if (v == null) delete o.qualifier[k]; }, `${ui.node}key${k}`);
-      const pick = h.button(ui.picking ? "Now click the colour in the video" : "Pick a colour in the video", () => { ui.picking = !ui.picking; render(true); }, "btn primary block");
+      const pick = h.button(ui.picking === true ? "Now click the colour in the video" : "Pick a colour in the video", () => { ui.picking = !ui.picking; render(true); }, "btn primary block");
       const range = (k, i, label) => slide(label, () => (q()?.[k] || [0, 1])[i], (v) => { const r = [...(q()?.[k] || [0, 1])]; r[i] = v; if (r[0] > r[1]) r[1 - i] = v; put(k, r[0] <= 0 && r[1] >= 1 ? null : r); }, 0, 1, i);
       if (!q()) return [pick, hint("Then this node only changes that range of colours, for example skin, sky or a shirt.")];
+      const more = h.button(ui.picking === "more" ? "Now click what is missing" : "Add another spot", () => { ui.picking = ui.picking ? false : "more"; render(true); }, "btn block");
       return [
-        pick,
+        pick, more,
         ...(q().hue ? [slide("Colour", () => q()?.hue?.[0] ?? 0, (v) => put("hue", [v]), 0, 360, q().hue[0], 1), slide("Width", () => q()?.width ?? 25, (v) => put("width", v), 3, 120, 25, 1)] : []),
         range("sat", 0, "Saturation from"), range("sat", 1, "Saturation to"), range("lum", 0, "Brightness from"), range("lum", 1, "Brightness to"),
-        slide("Softness", () => q()?.soft ?? 0.15, (v) => put("soft", v), 0, 1, 0.15), check("Everything except this", () => !!q()?.invert, (v) => put("invert", v || null)), maskCheck(),
+        slide("Softness", () => q()?.soft ?? 0.15, (v) => put("soft", v), 0, 1, 0.15),
+        slide("Clean the dark part", () => q()?.clean ?? 0, (v) => put("clean", v || null), 0, 1, 0), slide("Fill the bright part", () => q()?.fill ?? 0, (v) => put("fill", v || null), 0, 1, 0), slide("Blur the edge", () => q()?.blur ?? 0, (v) => put("blur", v || null), 0, 1, 0), slide("Shrink or grow", () => q()?.grow ?? 0, (v) => put("grow", v || null), -1, 1, 0),
+        check("Everything except this", () => !!q()?.invert, (v) => put("invert", v || null)), maskCheck(),
         h.button("Remove the qualifier", () => set("qualifier", null), "btn block"),
       ];
     },
     window() {
-      const w = () => node().window, start = (shape) => edit((g, o) => { delete o.track; o.window = shape ? { x: 0.5, y: 0.45, w: 0.6, h: 0.6, rotate: 0, soft: 0.3, ...o.window, shape } : undefined; if (!shape) delete o.window; });
-      const place = (k) => (v) => edit((g, o) => { o.window = { ...o.window, [k]: v }; if ("xy".includes(k)) delete o.track; }, `${ui.node}window${k}`);
-      const out = [
-        chips({ "": "None", circle: "Circle", box: "Box", gradient: "Gradient" }, w()?.shape || "", start),
-        h.field("Person", h.choice({ "": "Everything", in: "Only the person", out: "Only the background" }, node().person || "", (v) => { set("person", v || null); if (v) h.person(); })),
+      const w = win(), all = windows(), pens = all.filter((o) => o.shape === "pen").length;
+      const change = (k, plain) => (v) => edit((g, o) => { const q = o.windows[ui.win]; if (v === plain) delete q[k]; else q[k] = v; if ("xy".includes(k)) delete q.track; }, `${ui.node}window${ui.win}${k}`);
+      const add = (shape) => {
+        if (all.length >= WINDOWS) return h.say(`A node can have ${WINDOWS} windows. Add another node for more.`);
+        if (shape === "pen") { if (pens >= PENS) return h.say(`A node can have ${PENS} pen shapes.`); ui.pen = ui.pen ? null : []; render(true); showWindow(); return; }
+        edit((g, o) => { o.windows = [...(o.windows || []), { shape, x: 0.5, y: 0.45, w: 0.6, h: 0.6, rotate: 0, soft: 0.3 }]; ui.win = o.windows.length - 1; });
+      };
+      const row = el("div", "pair shapes");
+      for (const [k, label] of Object.entries(SHAPES)) { const b = h.button(`+ ${label}`, () => add(k)); b.classList.toggle("lit", k === "pen" && !!ui.pen); row.append(b); }
+      if (ui.pen) return [row, hint("Click around the thing on the video to set points. Click the first point, or press Enter, to close the shape. Escape stops.")];
+      if (!w) return [row, hint("A window limits the node to a part of the picture. Several windows can be added together or cut out of each other.")];
+      const list = el("div", "winlist");
+      all.forEach((o, i) => {
+        const line = el("div", i === ui.win ? "on" : ""), b = el("button", "", `${i + 1}. ${SHAPES[o.shape]}${o.join && i ? ` (${JOINS[o.join].toLowerCase()})` : ""}${o.track ? ", tracked" : ""}`), x = el("button", "x", "×");
+        b.onclick = () => { ui.win = i; render(true); };
+        x.title = x.ariaLabel = `Delete window ${i + 1}`;
+        x.onclick = () => { edit((g, q) => { q.windows.splice(i, 1); if (!q.windows.length) delete q.windows; }); ui.win = Math.max(0, Math.min(ui.win, windows().length - 1)); render(true); };
+        line.append(b, x);
+        list.append(line);
+      });
+      const pen = w.shape === "pen", size = (k, label) => slide(label, () => win()?.[k] ?? 0, change(k), 0.05, pen ? 3 : 2.5, pen ? 1 : 0.6);
+      return [
+        row, list,
+        h.field("How it joins the others", h.choice(JOINS, w.join || "add", (v) => change("join", "add")(v))),
+        ...(w.shape === "gradient" ? [] : [size("w", "Width"), size("h", "Height")]),
+        slide("Turn", () => win()?.rotate ?? 0, change("rotate"), -180, 180, 0, 1), slide("Softness", () => win()?.soft ?? 0, change("soft"), 0, 1, pen ? 0.1 : 0.3), slide("Strength", () => win()?.opacity ?? 1, change("opacity", 1), 0, 1, 1),
+        slide("Left to right", () => win()?.x ?? 0, change("x"), 0, 1, 0.5), slide("Up and down", () => win()?.y ?? 0, change("y"), 0, 1, 0.45),
+        check("Outside instead of inside", () => !!win()?.invert, (v) => change("invert", false)(v)),
+        ...(pen ? [check("Round shape", () => !!win()?.smooth, (v) => change("smooth", false)(v)), hint("Drag a point to move it. Click the line to add one, double-click a point to delete it, Alt-click makes it a corner or round.")] : [hint("Drag it on the video. The points on its edge change size, turn and softness.")]),
+        maskCheck(),
       ];
-      if (w()) out.push(
-        hint("Drag it on the video."),
-        slide("Left to right", () => w()?.x ?? 0, place("x"), 0, 1, 0.5), slide("Up and down", () => w()?.y ?? 0, place("y"), 0, 1, 0.45),
-        ...(w().shape === "gradient" ? [] : [slide("Width", () => w()?.w ?? 0, place("w"), 0.05, 2.5, 0.6), slide("Height", () => w()?.h ?? 0, place("h"), 0.05, 2.5, 0.6)]),
-        slide("Turn", () => w()?.rotate ?? 0, place("rotate"), -180, 180, 0, 1), slide("Softness", () => w()?.soft ?? 0, place("soft"), 0, 1, 0.3),
-        check("Outside instead of inside", () => !!w()?.invert, (v) => place("invert")(v)),
-      );
-      if (w() || node().person) out.push(maskCheck());
-      if (w() && w().shape !== "gradient") {
-        const { mediaId } = h.moment() || {}, tracked = node().track?.[mediaId];
-        out.push(el("h3", "", "Tracker"), h.button(tracked ? "Track again from here" : "Follow what is in the window", () => h.task(track), "btn block"), ...(tracked ? [h.button("Stop following", () => edit((g, o) => { delete o.track; }), "btn block")] : []), hint("Put the window on a face or an object with clear edges first."));
-      }
-      return out;
     },
-    detail: () => [...["midDetail", "sharpen", "blur", "denoise"].map(slider), hint("With a window or a qualifier these only change that part, for example a soft background.")],
+    person: () => [
+      h.field("This node changes", h.choice({ "": "Everything", in: "Only the person", out: "Only the background" }, node().person || "", (v) => { set("person", v || null); if (v) h.person(); })),
+      ...(node().person ? [maskCheck()] : []),
+      hint("The AI finds the person in every frame by itself. It only knows people. For a car, a product or the sky use the qualifier, or a window with the tracker."),
+    ],
+    tracker() {
+      const w = win(), track1 = w?.track?.[mediaNow()];
+      if (!w || w.shape === "gradient") return [hint("First add a circle, a box or a pen shape in Windows, and put it on a face or an object with clear edges.")];
+      return [
+        h.button(track1 ? "Track again from here" : "Follow what is in the window", () => h.task(track), "btn primary block"),
+        check("Also follow its size and turn", () => !ui.flatTrack, (v) => { ui.flatTrack = !v; }),
+        ...(track1 ? [h.button("Stop following", () => edit((g, o) => { delete o.windows[ui.win].track; }), "btn block"), hint(`Tracked for ${(track1.at(-1)[0] - track1[0][0]).toFixed(1)} seconds.`)] : []),
+        hint(`This is for window ${ui.win + 1}. It looks forwards and backwards through the clip. Dragging a tracked window moves its whole path.`),
+      ];
+    },
+    mask() {
+      const w = graph(), can = [...w.all.values()].filter((o) => o.id !== ui.node && (o.type === "key" || (!o.type && masked(o)))), names = [...w.all.keys()];
+      const name = (o) => o.name || (o.type ? "Key mixer" : `Node ${names.indexOf(o.id) + 1}`);
+      return [
+        slide("Strength of this node", () => node().amount ?? 1, (v) => set("amount", v, 1), 0, 1, 1),
+        h.field("Also use the mask of", h.choice({ "": can.length ? "No other node" : "No other node has a mask", ...Object.fromEntries(can.map((o) => [o.id, name(o)])) }, node().keyFrom || "", (v) => { let wrong; edit((g, o) => { if (v) { o.keyFrom = v; settle(g); wrong = !o.keyFrom; } else { delete o.keyFrom; delete o.keyFlip; } }); if (wrong) h.say("That node comes after this one, so its mask can't be used here."); })),
+        ...(node().keyFrom ? [check("Everything except that mask", () => !!node().keyFlip, (v) => set("keyFlip", v || null))] : []),
+        maskCheck(),
+        hint("Window, qualifier, person and the mask of another node work together: the node changes only what is in all of them. To add masks to each other, use a key mixer: pull the blue points of the nodes to it, and its own blue point to the node that should use the result."),
+      ];
+    },
+    detail: () => [...DETAILS.map(slider), hint("With a mask these only change that part, for example a soft background.")],
+    camera: () => [
+      h.field("Filmed in log", h.choice({ "": "No, normal video", ...Object.fromEntries(Object.entries(LOGS).map(([k, [label]]) => [k, label])) }, node().log || "", (v) => set("log", v || null))),
+      hint("Turns flat, grey log video into normal colours. Use it on the first node, and grade in the nodes after it."),
+      h.field("This node changes", h.choice({ "": "All of the colour", r: "Only red", g: "Only green", b: "Only blue", light: "Only the brightness", colour: "Only the colour, not the brightness" }, node().only || "", (v) => set("only", v || null))),
+    ],
+    slices() {
+      const k = ui.slice, names = Object.fromEntries(Object.keys(SLICES).map((n) => [n, n[0].toUpperCase() + n.slice(1)])), one = (part) => (v) => edit((g, o) => {
+        const all = { ...o.slices, [k]: { ...o.slices?.[k], [part]: v } };
+        if (!v) delete all[k][part];
+        if (!Object.keys(all[k]).length) delete all[k];
+        if (Object.keys(all).length) o.slices = all; else delete o.slices;
+      }, `${ui.node}slice${k}${part}`), get = (part) => () => node().slices?.[k]?.[part] || 0, row = chips(names, k, (v) => { ui.slice = v; render(true); });
+      [...row.children].forEach((b, i) => { b.style.setProperty("--dot", `hsl(${Object.values(SLICES)[i]} 75% 55%)`); b.classList.add("dotted"); b.classList.toggle("used", !!node().slices?.[Object.keys(SLICES)[i]]); });
+      return [row, slide("Hue", get("hue"), one("hue"), -1, 1, 0), slide("Saturation", get("sat"), one("sat"), -1, 1, 0), slide("Density", get("dense"), one("dense"), -1, 1, 0), hint("Density makes a colour deeper and darker, like on film."), h.button("Reset all colours", () => set("slices", null), "btn block")];
+    },
+    effects() {
+      const list = node().fx || [], add = el("select");
+      add.append(new Option("Add an effect", ""));
+      for (const group of new Set(Object.values(EFFECTS).map((x) => x.group))) { const o = el("optgroup"); o.label = group; for (const [k, x] of Object.entries(EFFECTS)) if (x.group === group) o.append(new Option(x.label, k)); add.append(o); }
+      add.setAttribute("aria-label", "Add an effect");
+      add.disabled = list.length >= FX_MOST;
+      add.onchange = () => { const type = add.value; if (type) edit((g, o) => { o.fx = [...(o.fx || []), { type }]; }); };
+      const change = (i, fn, key = "") => edit((g, o) => { fn(o.fx, o.fx[i]); if (!o.fx.length) delete o.fx; }, key && `${ui.node}fx${i}${key}`);
+      return [add, ...(list.length ? [] : [hint("Blur, glow, light rays, smooth skin, film and more. They only change what is in the mask of the node.")]), ...list.map((x, i) => {
+        const { label, args } = EFFECTS[x.type], d = el("div", `fx${x.off ? " off" : ""}`), head = el("div", "fxhead"), small = (text, title, run, off) => { const b = el("button", "x", text); b.title = b.ariaLabel = `${title}: ${label}`; b.disabled = !!off; b.onclick = run; return b; };
+        head.append(small(x.off ? "○" : "●", x.off ? "Switch on" : "Switch off", () => change(i, (all, o) => { if (o.off) delete o.off; else o.off = true; })), el("b", "", label), small("↑", "Earlier", () => change(i, (all) => all.splice(i - 1, 0, ...all.splice(i, 1))), !i), small("×", "Remove", () => change(i, (all) => all.splice(i, 1))));
+        d.append(head, ...Object.entries(args).map(([k, a]) => {
+          const get = () => { const o = node().fx?.[i]; return o?.type === x.type ? argOf(o, k) : argOf({ type: x.type }, k); };
+          if (typeof a[1] === "string") { const c = h.input("color", get(), (v) => change(i, (all, o) => { o[k] = v; }, k)); syncs.push(() => { c.value = get(); }); return h.field(a[0], c, true); }
+          return slide(a[0], get, (v) => change(i, (all, o) => { if (v === a[3]) delete o[k]; else o[k] = v; }, k), a[1], a[2], a[3], a[4] || (a[2] - a[1] > 100 ? 1 : (a[2] - a[1]) / 200));
+        }));
+        return d;
+      })];
+    },
     finish: () => [...FINISHES.map((k) => { const [label, lo, hi, plain] = FINISH[k]; return slide(label, () => now()?.[k] || 0, (v) => edit((g) => { if (v) g[k] = v; else delete g[k]; }, k), lo, hi, plain); }), hint("These come after all nodes.")],
     lut() {
       const open = el("label", "btn block", "Open a LUT (.cube)"), file = h.input("file", "", () => h.task(async () => {
@@ -334,7 +428,7 @@ export function colourPanel(box, h) {
         el("h3", "", "Take this grade with you"), h.button("Download it as a LUT (.cube)", download, "btn block"), hint("Works in After Effects (Apply Color LUT), DaVinci Resolve and Premiere.")];
     },
   };
-  const maskCheck = () => check("Show what is chosen", () => ui.mask, (v) => { ui.mask = v; h.repaint(); });
+  const maskCheck = () => h.field("Show the mask", h.choice({ 0: "No", 1: "On grey", 2: "Black and white" }, ui.show, (v) => { ui.show = +v; render(true); h.repaint(); }));
 
   function download() {
     const g = now();
@@ -348,15 +442,23 @@ export function colourPanel(box, h) {
   }
 
   // ---------- automatic ----------
-  /** Puts a measured correction in front of the other nodes, in place of the one made before. */
-  const first = (auto, name) => edit((g) => { const o = { ...auto, name, auto: true }; if (g.nodes[0]?.auto) g.nodes[0] = o; else if (g.nodes.length === 1 && !Object.keys(g.nodes[0]).length) g.nodes = [o]; else { g.nodes.unshift(o); ui.node++; } });
+  /** A measured correction in front of the other nodes, in place of the one made before. */
+  const first = (auto, name) => edit((g, o) => {
+    const old = g.nodes.find((q) => q.auto), plain = g.nodes.length === 1 && Object.keys(o).every((k) => ["id", "from", "at"].includes(k)) && o, id = old || plain ? null : addFirst(g), to = old || plain || g.nodes.find((q) => q.id === id);
+    for (const k of Object.keys(to)) if (!["id", "from", "at"].includes(k)) delete to[k];
+    Object.assign(to, auto, { name, auto: true });
+  });
+  const drawn = (G, img, g, more) => G.draw(img, g, { person: h.mask(img, g), place: (w) => windowAt(w, h.moment()), ...more });
   /** The frame on screen with its grade, without the match made before. */
   const graded = () => {
     const g = now(), img = h.plain(), G = isActive(g) && grader("video");
-    return G ? G.draw(img, { ...g, grain: 0, nodes: g.nodes.filter((o) => !o.match) }, { person: h.mask(img, g), place: (w, o) => windowAt(w, o, h.moment()) }) : img;
+    if (!G) return img;
+    const own = settle(structuredClone({ ...g, grain: 0 }));
+    for (const o of own.nodes.filter((q) => q.match)) remove(own, o.id);
+    return drawn(G, img, own);
   };
   /** A match comes after everything else, because the finished pictures have to look alike. */
-  const matched = (own, wanted) => edit((g) => { g.nodes = [...g.nodes.filter((o) => !o.match), { ...matchTo(own, wanted), name: "Match", match: true }].slice(-8); });
+  const matched = (own, wanted) => edit((g) => { for (const o of g.nodes.filter((q) => q.match)) remove(g, o.id); addSerial(g, g.out, { ...matchTo(own, wanted), name: "Match", match: true }); });
   async function matchClip(id) {
     const P = h.P(), c = P.clips.find((o) => o.id === id), img = await h.frameAt(c.mediaId, (c.s + c.e) / 2, 320), g = c.grade || P.grade, G = isActive(g) && grader();
     const wanted = measure(G ? G.draw(img, { ...g, grain: 0 }) : img);
@@ -376,34 +478,51 @@ export function colourPanel(box, h) {
 
   /** Follow what is in the window through the clip, by looking for the same small picture near its last place. */
   async function track() {
-    const clip = h.clip(), { mediaId, src } = h.moment(), at = windowAt(node().window, node(), { mediaId, src }), step = 0.1, wide = 200, index = ui.node;
+    const clip = h.clip(), { mediaId, src } = h.moment(), w = win(), at = windowAt(w, { mediaId, src }), step = 0.1, wide = 200, id = ui.node, index = ui.win, turns = !ui.flatTrack;
+    const [reachX, reachY] = w.shape === "pen" ? [0, 1].map((i) => Math.max(...w.points.map((p) => Math.abs(p[i]))) * 2) : [1, 1];
     const grey = async (t) => {
       const c = await h.frameAt(mediaId, t, wide), { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height), out = new Float32Array(c.width * c.height);
       for (let i = 0; i < out.length; i++) out[i] = data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11;
       return { d: out, W: c.width, H: c.height };
     };
-    const base = await grey(src), side = Math.min(base.W, base.H), rx = Math.round(clamp(at.w * side * 0.4, 6, 26)), ry = Math.round(clamp(at.h * side * 0.4, 6, 26)), every = Math.max(1, Math.round(Math.max(rx, ry) / 9)), reach = Math.round(side * 0.09) + 3;
-    const cut = (f, x, y) => { const out = []; let sum = 0; for (let j = -ry; j <= ry; j += every) for (let i = -rx; i <= rx; i += every) { const v = f.d[clamp(y + j, 0, f.H - 1) * f.W + clamp(x + i, 0, f.W - 1)]; out.push(v); sum += v; } return out.map((v) => v - sum / out.length); }; // without its brightness, so that a change of light doesn't matter
-    const x0 = Math.round(at.x * base.W), y0 = Math.round(at.y * base.H), path = [[round(src), at.x, at.y]], length = clip.e - clip.s;
+    const base = await grey(src), side = Math.min(base.W, base.H), rx = Math.round(clamp(at.w * reachX * side * 0.4, 6, 30)), ry = Math.round(clamp(at.h * reachY * side * 0.4, 6, 30)), every = Math.max(1, Math.round(Math.max(rx, ry) / 9)), reach = Math.round(side * 0.09) + 3;
+    const cut = (f, x, y, k = 1, turn = 0) => { // without its brightness, so that a change of light doesn't matter
+      const out = [], c = Math.cos((turn * Math.PI) / 180) * k, s = Math.sin((turn * Math.PI) / 180) * k;
+      let sum = 0;
+      for (let j = -ry; j <= ry; j += every) for (let i = -rx; i <= rx; i += every) {
+        const u = clamp(x + i * c - j * s, 0, f.W - 1.001), v = clamp(y + i * s + j * c, 0, f.H - 1.001), a = u | 0, b = v | 0, p = u - a, q = v - b, n = b * f.W + a;
+        const g = (f.d[n] * (1 - p) + f.d[n + 1] * p) * (1 - q) + (f.d[n + f.W] * (1 - p) + f.d[n + f.W + 1] * p) * q;
+        out.push(g);
+        sum += g;
+      }
+      return out.map((g) => g - sum / out.length);
+    };
+    const x0 = Math.round(at.x * base.W), y0 = Math.round(at.y * base.H), path = [[round(src), at.x, at.y, 1, 0]], length = clip.e - clip.s;
     if (length > 90) throw new Error("This clip is too long to follow. Split it, 90 seconds is the most.");
     let done = 0, lost = false;
     for (const dir of [1, -1]) {
-      let look = cut(base, x0, y0), x = x0, y = y0, vx = 0, vy = 0;
+      let look = cut(base, x0, y0), x = x0, y = y0, vx = 0, vy = 0, size = 1, turn = 0;
       const same = Math.sqrt(look.reduce((a, v) => a + v * v, 0) / look.length);
       if (same < 3) throw new Error("There is nothing clear to follow in the window. Put it on something with edges, like a face.");
       for (let t = src + dir * step; t > clip.s && t < clip.e - 0.03; t += dir * step) {
         const f = await grey(t), cx = Math.round(x + vx), cy = Math.round(y + vy);
         let best = Infinity, bx = x, by = y;
-        const test = (i, j) => { if (i < 0 || j < 0 || i >= f.W || j >= f.H) return; const p = cut(f, i, j); let e = 0; for (let n = 0; n < p.length; n++) e += (p[n] - look[n]) ** 2; e /= p.length; if (e < best) { best = e; bx = i; by = j; } };
+        const miss = (p) => p.reduce((sum, v, n) => sum + (v - look[n]) ** 2, 0) / p.length;
+        const test = (i, j) => { if (i < 0 || j < 0 || i >= f.W || j >= f.H) return; const e = miss(cut(f, i, j, size, turn)); if (e < best) { best = e; bx = i; by = j; } };
         for (let j = -reach; j <= reach; j += 3) for (let i = -reach; i <= reach; i += 3) test(cx + i, cy + j);
         const mx = bx, my = by;
         for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) test(mx + i, my + j);
+        if (turns) { // only a clear gain counts, so that noise doesn't make it grow or turn
+          let bs = size, bt = turn, gain = best * 0.96;
+          for (const [s, r] of [[1.02, 0], [0.98, 0], [1.05, 0], [0.95, 0], [1, 2], [1, -2], [1, 5], [1, -5]]) { const e = miss(cut(f, bx, by, size * s, turn + r)); if (e < gain) { gain = e; bs = clamp(size * s, 0.2, 5); bt = turn + r; } }
+          if (gain < best * 0.96) { best = gain; size = bs; turn = bt; }
+        }
         if (Math.sqrt(best) > same * 1.05) { lost = true; break; }
         vx = (bx - x) * 0.6; vy = (by - y) * 0.6;
         x = bx; y = by;
-        const fresh = cut(f, x, y);
+        const fresh = cut(f, x, y, size, turn);
         look = look.map((v, n) => v * 0.9 + fresh[n] * 0.1);
-        path.push([round(t), round(x / f.W), round(y / f.H)]);
+        path.push([round(t), round(x / f.W), round(y / f.H), round(size), round(turn)]);
         done += step;
         h.say("Following it through the clip", { value: Math.min(1, done / length) });
       }
@@ -411,12 +530,15 @@ export function colourPanel(box, h) {
     path.sort((a, b) => a[0] - b[0]);
     await h.back();
     h.free();
-    edit((g) => { const o = g.nodes[index]; o.track = { ...o.track, [mediaId]: path }; });
+    edit((g) => { // sizes and turns are counted from the window as it was drawn
+      const q = g.nodes.find((o) => o.id === id).windows[index], old = w.track?.[mediaId] ? [at.w / w.w, at.rotate - (w.rotate || 0)] : [1, 0];
+      q.track = { ...q.track, [mediaId]: path.map(([t, x, y, s, r]) => [t, x, y, round(s * old[0]), round(r + old[1])]) };
+    });
     return lost ? "The window follows it, but it was lost in a part of the clip. It stays in its last place there." : "The window follows it now. Press play to check.";
   }
 
   // ---------- scopes ----------
-  const scope = board(296, 104, "scope", "Scope");
+  const scope = board(296, 104, "scope", "Scope"); // drawn at the same shape on the page
   function histogram(g, W, H) {
     if (!seen) return;
     const bins = new Float32Array(74), d = seen.data;
@@ -487,54 +609,192 @@ export function colourPanel(box, h) {
     eyeCtx.drawImage(picture, 0, 0, eye.width, eye.height);
     seen = eyeCtx.getImageData(0, 0, eye.width, eye.height);
     drawScope();
-    if (ui.tool === "curves" && !playing) syncs.forEach((f) => f());
+    if (ui.mid === "curves" && !playing) syncs.forEach((f) => f());
     showWindow(playing);
   }
 
   // ---------- on the preview ----------
-  const open = () => box.getClientRects().length > 0; // on screen, whichever tool is chosen
-  const frame = el("div");
-  frame.id = "gradeWindow";
-  frame.hidden = true;
+  const html = document.documentElement, open = () => box.getClientRects().length > 0, page = () => html.classList.contains("ws") && html.classList.contains("colour-page");
+  const svg = (tag, attrs) => { const o = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) o.setAttribute(k, v); return o; };
+  const frame = svg("svg", { id: "gradeWindow" });
+  frame.setAttribute("hidden", "");
   h.view.after(frame);
-  function showWindow(playing = false) {
-    const w = open() && !playing && !h.exporting() && ui.tool === "window" && node().window, m = h.moment();
-    frame.hidden = !w || !m;
-    if (frame.hidden) return;
-    const p = h.picture(), s = h.view.parentElement.getBoundingClientRect(), side = Math.min(p.w, p.h), at = windowAt(w, node(), m), wide = w.shape === "gradient" ? Math.hypot(p.w, p.h) : at.w * side, tall = w.shape === "gradient" ? 0 : at.h * side;
-    frame.className = w.shape;
-    Object.assign(frame.style, { left: `${p.left - s.left + at.x * p.w - wide / 2}px`, top: `${p.top - s.top + at.y * p.h - tall / 2}px`, width: `${wide}px`, height: `${tall}px`, transform: `rotate(${w.rotate}deg)` });
+  const editing = () => open() && !h.exporting() && ["window", "tracker"].includes(ui.mid);
+  /** Where a window is on the page: its middle, the length of one short side, and how much larger than drawn it is there. */
+  function spotOf(w) {
+    const p = h.picture(), side = Math.min(p.w, p.h), at = windowAt(w, h.moment());
+    return { p, side, at, cx: p.left + at.x * p.w, cy: p.top + at.y * p.h, a: (at.rotate * Math.PI) / 180, k: at.w / w.w };
   }
-  /** A press on the preview. Returns true if it was for this section. */
+  /** A point of the page seen from the window: from its middle, along its own sides, in short sides. */
+  const local = ({ cx, cy, a, side }, e) => { const x = (e.clientX - cx) / side, y = (e.clientY - cy) / side; return [x * Math.cos(a) + y * Math.sin(a), y * Math.cos(a) - x * Math.sin(a)]; };
+  const penPath = (w, sx, sy) => `${outline(w).map(([a, b, c, d], i) => `${i ? "" : `M${a[0] * sx} ${a[1] * sy}`}C${b[0] * sx} ${b[1] * sy} ${c[0] * sx} ${c[1] * sy} ${d[0] * sx} ${d[1] * sy}`).join("")}Z`;
+  const reachOf = (w) => (w.shape === "pen" ? [0, 1].map((i) => Math.max(0.02, ...w.points.map((q) => Math.abs(q[i])))) : [0.5, 0.5]);
+  function showWindow(playing = false) {
+    const on = editing() && !playing && h.moment() && (ui.pen || windows().length);
+    frame.toggleAttribute("hidden", !on);
+    if (!on) return;
+    const s = h.view.parentElement.getBoundingClientRect(), parts = [];
+    windows().forEach((w, i) => {
+      const o = spotOf(w), { at, side } = o, W = (at.w * side) / 2, H = (at.h * side) / 2, mineNow = i === ui.win && !ui.pen, soft = w.soft || 0;
+      const g = svg("g", { transform: `translate(${o.cx - s.left} ${o.cy - s.top}) rotate(${at.rotate})`, class: `${mineNow ? "on" : ""} ${w.join || ""}` }), add = (tag, attrs) => g.append(svg(tag, attrs));
+      const handle = (x, y, kind, extra = "") => add("circle", { cx: x, cy: y, r: 5.5, "data-grip": kind, class: extra });
+      const far = Math.hypot(o.p.w, o.p.h);
+      if (w.shape === "circle") { add("ellipse", { rx: W, ry: H }); if (mineNow && soft) for (const q of [1 + soft * 0.5, 1 - soft * 0.5]) add("ellipse", { rx: W * q, ry: H * q, class: "soft" }); }
+      else if (w.shape === "box") { add("rect", { x: -W, y: -H, width: W * 2, height: H * 2 }); if (mineNow && soft) add("rect", { x: -W - soft * side * 0.25, y: -H - soft * side * 0.25, width: W * 2 + soft * side * 0.5, height: H * 2 + soft * side * 0.5, class: "soft" }); }
+      else if (w.shape === "gradient") { add("line", { x1: -far, x2: far }); if (mineNow) for (const q of [-1, 1]) add("line", { x1: -far, x2: far, y1: q * soft * side * 0.5, y2: q * soft * side * 0.5, class: "soft" }); add("path", { d: "M0 0V-26M-5 -20L0 -27L5 -20" }); }
+      else { const d = penPath(w, at.w * side, at.h * side); add("path", { d }); if (mineNow) add("path", { d, class: "line", "data-grip": "line" }); }
+      if (mineNow) {
+        const [rx, ry] = reachOf(w).map((v, j) => v * (j ? at.h : at.w) * side);
+        if (w.shape === "gradient") { handle(70, 0, "turn"); handle(0, soft * side * 0.5, "soft", "s"); } else {
+          add("line", { y1: -ry, y2: -ry - 24, class: "stem" });
+          handle(0, -ry - 24, "turn", "t");
+          handle(rx, ry, "both");
+          if (w.shape === "pen") w.points.forEach(([x, y, corner], n) => add("rect", { x: x * at.w * side - 4.5, y: y * at.h * side - 4.5, width: 9, height: 9, rx: corner || !w.smooth ? 0 : 4.5, "data-grip": "point", "data-n": n })); else { handle(rx, 0, "w"); handle(0, ry, "h"); handle(w.shape === "circle" ? -W * (1 + soft * 0.5) : -W - soft * side * 0.25, 0, "soft", "s"); }
+        }
+      }
+      parts.push(g);
+    });
+    if (ui.pen?.length) {
+      const p = h.picture(), pts = ui.pen.map(([x, y]) => [p.left - s.left + x * p.w, p.top - s.top + y * p.h]), g = svg("g", { class: "on" });
+      g.append(svg("polyline", { points: pts.map((q) => q.join()).join(" ") }), ...pts.map(([x, y], i) => svg("rect", { x: x - 5, y: y - 5, width: 10, height: 10, class: i ? "" : "first" })));
+      parts.push(g);
+    }
+    frame.replaceChildren(...parts);
+  }
+  const changeWindow = (fn, key) => edit((g, o) => { fn(o.windows[ui.win]); }, `${ui.node}grip${ui.win}${key}`);
+  frame.addEventListener("pointerdown", (e) => {
+    const grip = e.target.dataset?.grip, w = win();
+    if (e.button || !grip || !w || h.busy()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const o = spotOf(w), [x0, y0] = local(o, e), n = +e.target.dataset.n, [rx, ry] = reachOf(w), tall = o.at.h / w.h;
+    if (grip === "line") { // a new point where the line was clicked
+      let best = [Infinity, 0];
+      outline(w).forEach(([a, b, c, d], i) => { for (let t = 0; t <= 1; t += 0.05) { const u = 1 - t, q = [0, 1].map((j) => u ** 3 * a[j] + 3 * u * u * t * b[j] + 3 * u * t * t * c[j] + t ** 3 * d[j]), far = Math.hypot(q[0] * o.at.w - x0, q[1] * o.at.h - y0); if (far < best[0]) best = [far, i]; } });
+      if (w.points.length < 40) changeWindow((q) => q.points.splice(best[1] + 1, 0, [round(x0 / o.at.w), round(y0 / o.at.h)]), "add");
+      return;
+    }
+    if (grip === "point" && e.altKey) return changeWindow((q) => { q.smooth ||= (q.points.forEach((v) => { v[2] = 1; }), true); q.points[n] = q.points[n][2] ? q.points[n].slice(0, 2) : [...q.points[n].slice(0, 2), 1]; }, "corner");
+    h.drag(e, (ev) => {
+      const [x, y] = local(o, ev), lim = (v) => round(clamp(v, 0.05, w.shape === "pen" ? 3 : 2.5));
+      changeWindow((q) => {
+        if (grip === "w") q.w = lim(Math.abs(x) / rx / o.k);
+        else if (grip === "h") q.h = lim(Math.abs(y) / ry / tall);
+        else if (grip === "both") { const k = Math.max(0.05, Math.hypot(x, y) / Math.hypot(x0, y0)); q.w = lim(w.w * k); q.h = lim(w.h * k); }
+        else if (grip === "turn") { const turn = (Math.atan2(ev.clientY - o.cy, ev.clientX - o.cx) * 180) / Math.PI + (w.shape === "gradient" ? 0 : 90) - (o.at.rotate - (w.rotate || 0)); q.rotate = Math.round(((turn + 540) % 360) - 180); if (Math.abs(q.rotate % 45) < 2) q.rotate -= q.rotate % 45; }
+        else if (grip === "soft") q.soft = round(clamp(w.shape === "circle" ? (Math.abs(x) / (o.at.w / 2) - 1) * 2 : w.shape === "box" ? (Math.abs(x) - o.at.w / 2) * 4 : Math.abs(y) * 2));
+        else q.points[n] = [round(x / o.at.w), round(y / o.at.h), ...w.points[n].slice(2)];
+      }, grip + (n || 0));
+    });
+  });
+  frame.addEventListener("dblclick", (e) => { if (e.target.dataset?.grip === "point" && win().points.length > 3) changeWindow((q) => q.points.splice(+e.target.dataset.n, 1), "drop"); });
+  function closePen() {
+    const pts = ui.pen, p = h.picture(), side = Math.min(p.w, p.h), { zoom } = h.moment();
+    if (!pts || pts.length < 3) return h.say("A shape needs at least three points.");
+    const mid = [0, 1].map((i) => (Math.min(...pts.map((q) => q[i])) + Math.max(...pts.map((q) => q[i]))) / 2);
+    ui.pen = null;
+    edit((g, o) => {
+      o.windows = [...(o.windows || []), { shape: "pen", x: round(0.5 + (mid[0] - 0.5) / zoom), y: round(0.5 + (mid[1] - 0.5) / zoom), w: 1, h: 1, rotate: 0, soft: 0.05, smooth: true, points: pts.map(([x, y]) => [round(((x - mid[0]) * p.w) / side / zoom), round(((y - mid[1]) * p.h) / side / zoom)]) }];
+      ui.win = o.windows.length - 1;
+    });
+    render(true);
+  }
+  const hits = (w, e) => { // is a press on this window?
+    const o = spotOf(w), [x, y] = local(o, e);
+    if (w.shape === "gradient") return Math.abs(y) < 0.06;
+    if (w.shape === "circle") return Math.hypot(x / o.at.w, y / o.at.h) < 0.55;
+    if (w.shape === "box") return Math.abs(x) < o.at.w / 2 && Math.abs(y) < o.at.h / 2;
+    return eyeCtx.isPointInPath(new Path2D(penPath(w, 1000, 1000)), (x / o.at.w) * 1000, (y / o.at.h) * 1000);
+  };
+  /** A press on the preview. Returns true if it was for this page. */
   function press(e) {
     if (!open() || !h.clip() || h.busy()) return false;
     const p = h.picture(), at = (ev) => [(ev.clientX - p.left) / p.w, (ev.clientY - p.top) / p.h], [x, y] = at(e);
-    if (x < 0 || y < 0 || x > 1 || y > 1) return false;
-    if (ui.picking) {
-      const g = now() || blank(), img = h.plain(), G = grader("video"), c = document.createElement("canvas"), k = c.getContext("2d");
-      c.width = c.height = 7;
-      const from = G && ui.node ? G.draw(img, g, { upto: ui.node, person: h.mask(img, g), place: (w, o) => windowAt(w, o, h.moment()) }) : img;
-      k.drawImage(from, x * img.width - 3, y * img.height - 3, 7, 7, 0, 0, 7, 7);
-      const { data } = k.getImageData(0, 0, 7, 7), sum = [0, 0, 0];
-      for (let i = 0; i < data.length; i += 4) for (let j = 0; j < 3; j++) sum[j] += data[i + j] / 49 / 255;
-      const [hue, sat] = hueOf(...sum), L = sum[0] * 0.2126 + sum[1] * 0.7152 + sum[2] * 0.0722, near = (v, d) => [round(Math.max(0, v - d)), round(Math.min(1, v + d))];
-      ui.picking = false;
-      ui.mask = true;
-      built = null;
-      set("qualifier", sat > 0.08 ? { hue: [Math.round(hue)], width: 20, sat: near(sat, 0.28), lum: near(L, 0.35), soft: 0.2 } : { sat: [0, 0.12], lum: near(L, 0.15), soft: 0.2 });
+    if (x < 0 || y < 0 || x > 1 || y > 1) return page();
+    if (ui.pen) {
+      const [fx, fy] = ui.pen[0] || [];
+      if (ui.pen.length > 2 && Math.hypot((x - fx) * p.w, (y - fy) * p.h) < 12) closePen();
+      else if (ui.pen.length < 40) { ui.pen.push([x, y]); showWindow(); }
       return true;
     }
-    if (ui.tool !== "window" || !node().window) return false;
+    if (ui.picking) {
+      const g = now() || BLANK, img = h.plain(), G = grader("video"), c = document.createElement("canvas"), k = c.getContext("2d");
+      c.width = c.height = 7;
+      k.drawImage(G ? drawn(G, img, g, { at: ui.node, before: true }) : img, x * img.width - 3, y * img.height - 3, 7, 7, 0, 0, 7, 7);
+      const { data } = k.getImageData(0, 0, 7, 7), sum = [0, 0, 0];
+      for (let i = 0; i < data.length; i += 4) for (let j = 0; j < 3; j++) sum[j] += data[i + j] / 49 / 255;
+      const [hue, sat] = hueOf(...sum), L = sum[0] * 0.2126 + sum[1] * 0.7152 + sum[2] * 0.0722, near = (v, d) => [round(Math.max(0, v - d)), round(Math.min(1, v + d))], old = ui.picking === "more" && node().qualifier;
+      ui.picking = false;
+      ui.show ||= 1;
+      built = null;
+      if (old) { // just wide enough for the new spot too
+        const q = structuredClone(old), wider = (r, v) => r && [round(Math.min(r[0], v - 0.05 > 0 ? v - 0.05 : 0)), round(Math.max(r[1], Math.min(1, v + 0.05)))];
+        if (q.hue && sat > 0.05) { const turn = ((hue - q.hue[0] + 540) % 360) - 180, w = q.width ?? 25, lo = Math.min(-w, turn - 4), hi = Math.max(w, turn + 4); q.hue = [Math.round((q.hue[0] + (lo + hi) / 2 + 360) % 360)]; q.width = Math.round(Math.min(120, (hi - lo) / 2)); }
+        if (q.sat) q.sat = wider(q.sat, sat);
+        if (q.lum) q.lum = wider(q.lum, L);
+        set("qualifier", q);
+      } else set("qualifier", sat > 0.08 ? { hue: [Math.round(hue)], width: 20, sat: near(sat, 0.28), lum: near(L, 0.35), soft: 0.2 } : { sat: [0, 0.12], lum: near(L, 0.15), soft: 0.2 });
+      return true;
+    }
+    if (ui.split && !ui.show && Math.abs(x - splitAt) * p.w < 14) {
+      e.preventDefault();
+      h.drag(e, (ev) => { splitAt = clamp(at(ev)[0], 0.02, 0.98); h.repaint(); });
+      return true;
+    }
+    if (!editing() || !windows().length) return page();
+    const i = win() && hits(win(), e) ? ui.win : windows().findLastIndex((w) => hits(w, e));
+    if (i < 0) return true;
     e.preventDefault();
-    const m = h.moment(), from = windowAt(node().window, node(), { ...m, zoom: 1 });
-    h.drag(e, (ev) => { const [u, v] = at(ev); edit((g, o) => { delete o.track; o.window = { ...o.window, x: round(clamp(from.x + (u - x) / m.zoom, -0.2, 1.2)), y: round(clamp(from.y + (v - y) / m.zoom, -0.2, 1.2)) }; }, `${ui.node}drag`); });
+    if (i !== ui.win) { ui.win = i; render(true); }
+    const w = structuredClone(win()), { zoom } = h.moment();
+    h.drag(e, (ev) => {
+      const [u, v] = at(ev), dx = (u - x) / zoom, dy = (v - y) / zoom;
+      changeWindow((q) => {
+        q.x = round(clamp(w.x + dx, -0.2, 1.2));
+        q.y = round(clamp(w.y + dy, -0.2, 1.2));
+        if (w.track) q.track = Object.fromEntries(Object.entries(w.track).map(([id, path]) => [id, path.map(([t, a, b, ...more]) => [t, round(a + dx), round(b + dy), ...more])]));
+      }, "move");
+    });
     return true;
   }
+  let splitAt = 0.5;
 
-  // ---------- the panel ----------
-  const looks = el("div", "templates grades"), top = el("div"), nodes = el("div", "nodes"), tools = el("div"), area = el("div", "tool"), scopes = el("div", "scopes"), auto = el("div");
+  // ---------- the page ----------
+  const part = (name) => { const d = el("div", `cp-${name}`); d.dataset.part = name; return d; };
+  const looks = el("div", "templates grades"), bar = part("bar"), gallery = part("gallery"), viewer = part("view"), nodes = part("nodes"), strip = part("clips"), left = part("left"), middle = part("middle"), scopes = part("scopes");
   looks.id = "gradeLooks";
   looks.dataset.folder = "Colour";
+  const names = () => [...graph().all.keys()];
+  const nodeBar = el("div", "nodebar"), nodeInfo = el("div", "nodeinfo");
+  const cards = nodeView({
+    grade: graph, picked: () => ui.node, pick, edit, say: h.say, busy: h.busy, drag: h.drag,
+    tags: (o) => [o.windows && "window", o.qualifier && "colour", o.person && "person", o.keyFrom && "mask", o.fx && "fx", o.log && "log", o.lut && "LUT"].filter(Boolean),
+  });
+  /** A new node next to the picked one. */
+  function add(kind) {
+    if (graph().all.size >= MOST) return h.say(`A grade can have ${MOST} nodes.`);
+    const o = graph().all.get(ui.node);
+    if (kind === "outside" && !masked(node())) return h.say("Give this node a mask first. The outside node then changes everything else.");
+    if (o?.type === "key" && kind !== "key") return h.say("Pick a normal node first.");
+    ui.win = 0;
+    edit((g) => { // cards that were moved by hand stay; the new ones find their own place
+      const next = { serial: () => addSerial(g, ui.node), parallel: () => addBranch(g, ui.node, "parallel"), layer: () => addBranch(g, ui.node, "layer"), outside: () => addOutside(g, ui.node), split: () => addSplit(g, ui.node), key: () => addKeyMixer(g, ui.node) }[kind]();
+      for (const q of g.nodes) delete q.at;
+      return next;
+    });
+    render(true);
+  }
+  const drop = () => { edit((g) => remove(g, ui.node)); ui.win = ui.show = 0; render(true); };
+  const flip = () => { if (!mixer()) edit((g, o) => { if (o.off) delete o.off; else o.off = true; }); };
+  const flipAll = () => { if (now()) edit((g) => { if (g.off) delete g.off; else g.off = true; }); };
+  for (const [k, label, title] of [["serial", "Serial", "A node after this one (Alt+S)"], ["parallel", "Parallel", "A node next to this one, both changes are added (Alt+P)"], ["layer", "Layer", "A node on top of this one (Alt+L)"], ["outside", "Outside", "A node for everything outside the mask of this one (Alt+O)"], ["key", "Key mixer", "Joins the masks of several nodes"], ["split", "Splitter", "Red, green and blue in nodes of their own"]]) { const b = h.button(`+ ${label}`, () => add(k), "tiny"); b.title = title; nodeBar.append(b); }
+  const more = el("span", "right"), tidy = h.button("Tidy", () => { edit((g) => { for (const o of g.nodes) delete o.at; }); cards.fit(); }, "tiny"), fit = h.button("Fit", () => cards.fit(), "tiny");
+  tidy.title = "Put all nodes in order again";
+  fit.title = "Show all nodes";
+  more.append(tidy, fit);
+  nodeBar.append(more);
+  nodes.append(nodeBar, cards.box, nodeInfo);
+
   /** What every look does to the picture that is on screen, or to a sample before there is a video. */
   function drawLooks() {
     const G = grader(), c = document.createElement("canvas"), g = c.getContext("2d"), clip = h.clip(), img = clip ? h.plain() : scenery(false, 240, 180);
@@ -559,80 +819,202 @@ export function colourPanel(box, h) {
   }
   function use(k) {
     if (h.busy() || !h.clip()) return h.say("Add a video first.");
-    ui.node = 0;
+    ui.win = ui.show = 0;
+    ui.node = "1";
     h.change(() => put(k ? gradeFrom(k) : mine() && h.P().grade ? { strength: 1, nodes: [] } : null));
   }
-  let pictured; // the video that the small pictures show
+  const lookOf = (g) => (g?.look && GRADES[g.look]?.label) || (isActive(g) ? "Own grade" : "");
+
+  // stills: a picture to compare with, and the grade that made it
+  const stillBox = el("div", "stills");
+  function grab() {
+    if (!h.clip()) return;
+    const from = graded(), c = el("canvas"), g = now();
+    c.width = Math.round(from.width / 2);
+    c.height = Math.round(from.height / 2);
+    c.getContext("2d").drawImage(from, 0, 0, c.width, c.height);
+    stills.unshift({ id: uid(), name: `Still ${stills.length + 1}`, canvas: c, grade: structuredClone(g) });
+    ui.still = stills[0].id;
+    render(true);
+  }
+  function renderStills() {
+    const s = stills.find((o) => o.id === ui.still), row = el("div", "pair");
+    if (s) {
+      const compare = h.button("Compare", () => { ui.wipe = !ui.wipe; ui.split = ui.wipe; render(true); h.repaint(); });
+      compare.classList.toggle("lit", ui.wipe);
+      row.append(h.button("Use its grade", () => { ui.node = "1"; h.change(() => put(untracked(s.grade))); }), compare, h.button("Delete", () => { stills.splice(stills.indexOf(s), 1); ui.still = null; if (ui.wipe) ui.wipe = ui.split = false; render(true); h.repaint(); }));
+    }
+    const grabber = h.button("Grab a still", grab, "btn block"), list = el("div", "stillgrid");
+    grabber.title = "Keep this picture and its grade until you close the page";
+    list.append(...stills.map((o) => { const b = el("button", o.id === ui.still ? "on" : ""); b.append(o.canvas, el("span", "", o.name)); b.onclick = () => { ui.still = o.id === ui.still ? null : o.id; if (!ui.still && ui.wipe) ui.wipe = ui.split = false; render(true); h.repaint(); }; return b; }));
+    stillBox.replaceChildren(grabber, list, row);
+  }
+  /** For another clip: without the paths of what was tracked. */
+  const untracked = (g) => { const o = structuredClone(g); for (const q of o?.nodes || []) { delete q.track; for (const w of q.windows || []) delete w.track; } return o; };
+
+  // ---------- small pictures ----------
+  let later = 0;
+  /** The picture after every node, and the clips with their grades. Waits until nothing changed for a moment. */
+  function pictures() {
+    clearTimeout(later);
+    if (!open() || !h.clip()) return;
+    later = setTimeout(() => {
+      const G = grader(), g = now() || BLANK, big = h.plain();
+      if (!G || h.busy() || h.exporting() || !open()) return;
+      const c = document.createElement("canvas"), k = 192 / Math.max(big.width, big.height), person = h.mask(big, g);
+      c.width = Math.round(big.width * k);
+      c.height = Math.round(big.height * k);
+      c.getContext("2d").drawImage(big, 0, 0, c.width, c.height);
+      const into = (to, from) => { const t = to.getContext("2d"), q = Math.max(to.width / from.width, to.height / from.height); t.drawImage(from, (to.width - from.width * q) / 2, (to.height - from.height * q) * 0.35, from.width * q, from.height * q); };
+      for (const [id, to] of cards.thumbs) into(to, G.draw(c, g, { person, place: (w) => windowAt(w, h.moment()), at: id }));
+      for (const b of strip.children) {
+        const clip = h.P().clips.find((o) => o.id === b.dataset.clip), t = clip && h.thumb(clip), q = clip && (clip.grade || h.P().grade);
+        if (t) into(b.querySelector("canvas"), isActive(q) ? G.draw(t, q, { place: (w) => windowAt(w, { mediaId: clip.mediaId, src: (clip.s + clip.e) / 2 }) }) : t);
+      }
+    }, 220);
+  }
+
+  // ---------- drawing all of it ----------
+  const time = el("output"), scrub = h.input("range", 0, (v) => h.seek(+v), { min: 0, step: 0.01 }), slot = el("div", "slot"), player = el("div", "player");
+  scrub.setAttribute("aria-label", "Playhead");
+  player.append(...[["prevBtn", "Previous cut"], ["playBtn", "Play (Space)"], ["nextBtn", "Next cut"]].map(([id, title]) => { const b = el("button"); b.title = b.ariaLabel = title; b.append(document.getElementById(id).querySelector("svg").cloneNode(true)); b.onclick = () => document.getElementById(id).click(); return b; }), scrub, time);
+  viewer.append(slot, player);
+  /** The editor calls this when the playhead moves. */
+  function tick() {
+    if (!page()) return;
+    const { t, total, text } = h.time();
+    scrub.max = total;
+    scrub.value = t;
+    time.textContent = text;
+    const icon = document.getElementById("playBtn").querySelector("use").getAttribute("href"), own = player.children[1].querySelector("use");
+    if (own.getAttribute("href") !== icon) own.setAttribute("href", icon);
+    const id = h.clip()?.id;
+    for (const b of strip.children) b.classList.toggle("on", b.dataset.clip === id);
+  }
+  /** The preview is lent from the editor: it is laid over its place on this page. */
+  function seat() {
+    if (!page()) return;
+    const r = slot.getBoundingClientRect();
+    Object.assign(h.view.parentElement.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, zIndex: 6 });
+  }
+  function enter() { html.classList.add("colour-page"); render(true); seat(); cards.fit(); }
+
+  const palette = (to, groups, key) => {
+    const head = el("div", "palettes"), area = el("div", "tool");
+    for (const [title, list] of groups) { const row = el("div"); if (title) row.append(el("small", "", title)); row.append(chips(list, ui[key], (k) => { ui[key] = k; ui.picking = false; ui.pen = null; if (!Object.hasOwn(MASKS, ui.mid)) ui.show = 0; render(true); h.repaint(); })); head.append(row); }
+    area.classList.add(`t-${ui[key]}`);
+    if (mixer()) area.append(hint("This is a mixer. Pick a normal node to use the tools.")); else area.append(...build[ui[key]]());
+    const at = to.querySelector(".tool")?.classList.contains(`t-${ui[key]}`) ? to.querySelector(".tool").scrollTop : 0;
+    to.replaceChildren(head, area);
+    area.scrollTop = at;
+  };
+  let pictured, drawnGraph = "", drawnClips = ""; // pictured: the video that the small pictures show
   function render(again = false) {
-    const g = now(), count = g?.nodes.length || 1;
-    // these are also shown in Effects & Presets, which can be open without this panel
+    const g = now();
+    // these are also shown in Effects & Presets, which can be open without this page
     if (pictured !== h.clip()?.mediaId) { pictured = h.clip()?.mediaId; setTimeout(drawLooks, pictured ? 300 : 0); } // the first frame needs a moment
     for (const b of looks.children) b.classList.toggle("on", (g?.look || "") === b.dataset.grade && !!(g?.look || !isActive(g)));
     if (!open()) return;
-    ui.node = Math.min(ui.node, count - 1);
-    const o = node(), key = JSON.stringify([h.clip()?.id, mine(), count, ui, g?.nodes.map((q) => [q.off, q.name, !!q.window, !!q.qualifier, q.person]), o.window?.shape, !!o.qualifier?.hue, !!o.mixer?.mono, o.lut, Object.keys(o.track || {}), h.P().clips.length, h.busy()]);
+    const w = graph();
+    if (!w.all.has(ui.node)) ui.node = [...w.all.values()].findLast((q) => !q.type)?.id ?? "1";
+    ui.win = Math.max(0, Math.min(ui.win, windows().length - 1));
+    const o = node(), all = [...w.all.values()], shape = JSON.stringify([ui.node, w.out, all.map((q) => [q.id, q.type, q.from, q.keyFrom, q.at, q.off, q.name, !!q.windows, !!q.qualifier, !!q.person, !!q.fx, q.log, q.lut])]);
+    if (shape !== drawnGraph || again) { drawnGraph = shape; cards.render(); }
+    pictures();
+    const clips = JSON.stringify(h.P().clips.map((c) => [c.id, c.s, c.e, !!c.grade, lookOf(c.grade || h.P().grade)]));
+    if (clips !== drawnClips) {
+      drawnClips = clips;
+      strip.replaceChildren(...h.P().clips.map((c, i) => { const b = el("button"), p = el("canvas"); b.dataset.clip = c.id; p.width = 160; p.height = 90; b.append(el("b", "", String(i + 1).padStart(2, "0")), p, el("span", "", `${lookOf(c.grade || h.P().grade) || "No grade"}${c.grade ? " (own)" : ""}`)); b.onclick = () => h.toClip(c.id); return b; }));
+    }
+    tick();
+    const key = JSON.stringify([h.clip()?.id, mine(), ui, shape, isActive(g), g?.off, w.all.get(ui.node)?.mode, windows().map((q) => [q.shape, q.join, !!q.track?.[mediaNow()], !!q.smooth]), !!o.qualifier?.hue, !!o.qualifier, !!o.mixer?.mono, o.only, o.keyFlip, o.fx?.map((x) => [x.type, x.off]), o.slices && Object.keys(o.slices), h.P().clips.length, h.busy(), stills.length, !!kept]);
     if (!again && key === built) { syncs.forEach((f) => f()); return showWindow(); }
     built = key;
     syncs = [];
     const none = !h.clip();
-    if (!grader("video")) return top.replaceChildren(el("p", "hint", "This browser can't use the graphics card (WebGL 2), so colour grading doesn't work here. Try the latest Chrome."));
-    const strength = slide("Strength", () => now()?.strength ?? 1, (v) => edit((q) => { q.strength = v; }, "strength"), 0, 1, 1);
+    if (!grader("video")) return bar.replaceChildren(el("p", "hint", "This browser can't use the graphics card (WebGL 2), so colour grading doesn't work here. Try the latest Chrome."));
+
+    // the bar at the top: the whole grade
+    const lit = (b, on) => { b.classList.toggle("lit", !!on); b.setAttribute("aria-pressed", !!on); return b; };
     const save = h.button("Save as my look", () => {
-      const { look: _, nodes: list, ...rest } = structuredClone(now()), name = GRADES[g.look]?.label;
-      h.saveLook(JSON.stringify({ kind: "grade", name: name ? `${name} 2`.slice(0, 24) : "My grade", ...rest, nodes: list.map(({ track: _t, lut: _l, lutMix: _m, auto: _a, match: _x, ...q }) => q) }, null, 1));
-    });
-    const split = h.button("Before / after", () => { ui.split = !ui.split; render(true); h.repaint(); });
-    split.classList.toggle("lit", ui.split);
-    split.setAttribute("aria-pressed", ui.split);
+      const { look: _, off: _o, nodes: _n, ...rest } = structuredClone(now()), name = GRADES[g.look]?.label, own = settle(untracked(now()));
+      h.saveLook(JSON.stringify({ kind: "grade", name: name ? `${name} 2`.slice(0, 24) : "My grade", ...rest, out: own.out, nodes: own.nodes.map(({ lut: _l, lutMix: _m, auto: _a, match: _x, ...q }) => q) }, null, 1));
+    }), split = lit(h.button("Before / after", () => { ui.split = !ui.split; ui.wipe = false; render(true); h.repaint(); }), ui.split && !ui.wipe), whole = lit(h.button(g?.off ? "Grade is off" : "Grade is on", flipAll), !g?.off && isActive(g));
+    whole.title = "Alt+D";
     save.disabled = split.disabled = !isActive(g);
-    const pair = el("div", "pair");
-    pair.append(split, save);
-    top.replaceChildren(
+    whole.disabled = !g;
+    const pic = h.input("file", "", () => pic.files[0] && h.task(() => matchPicture(pic.files[0])), { accept: "image/*", className: "sr" }), ask = el("label", "btn", "Match a picture");
+    ask.append(pic);
+    const others = h.P().clips.map((c, i) => [c.id, `Clip ${i + 1}`]).filter(([id]) => id !== h.clip()?.id), same = others.length && h.choice({ "": "Match a clip", ...Object.fromEntries(others) }, "", (id) => id && h.task(() => matchClip(id)));
+    if (same) same.setAttribute("aria-label", "Match this clip to another one");
+    const paste = h.button("Paste", () => { ui.node = "1"; h.change(() => put(untracked(kept))); }), copy = h.button("Copy grade", () => { kept = structuredClone(now()); h.say("Copied. Go to another clip, choose Only this clip, and paste."); render(true); });
+    copy.disabled = !g;
+    paste.disabled = !kept;
+    bar.replaceChildren(
       ...(h.P().clips.length > 1 ? [chips({ all: "Whole video", clip: "Only this clip" }, mine() ? "clip" : "all", (k) => {
         if (k === "all" && h.clip().grade) h.change(() => { ui.clip = true; put(null); ui.clip = false; }); // back to the grade of the whole video
         ui.clip = k === "clip";
         render(true);
       })] : []),
-      strength, pair,
+      slide("Strength", () => now()?.strength ?? 1, (v) => edit((q) => { q.strength = v; }, "strength"), 0, 1, 1), whole, split, el("span", "gap"),
+      h.button("Auto colour", () => first(balance(measure(h.plain())), "Auto")), ask, ...(same ? [same] : []), copy, paste, save, ...(page() ? [h.button("Back to edit", h.leave, "btn primary")] : []),
     );
-    const pic = h.input("file", "", () => pic.files[0] && h.task(() => matchPicture(pic.files[0])), { accept: "image/*", className: "sr" }), ask = el("label", "btn", "Match a picture"), both = el("div", "pair");
-    ask.append(pic);
-    both.append(h.button("Auto colour", () => first(balance(measure(h.plain())), "Auto")), ask);
-    auto.replaceChildren(both, ...(h.P().clips.length > 1 ? [h.field("Match this clip to", h.choice({ "": "Choose a clip", ...Object.fromEntries(h.P().clips.map((c, i) => [c.id, `Clip ${i + 1}`]).filter(([id]) => id !== h.clip()?.id)) }, "", (id) => id && h.task(() => matchClip(id))))] : []));
-    nodes.replaceChildren(...Array.from({ length: count }, (_, i) => {
-      const q = g?.nodes[i] || {}, b = el("button", `${i === ui.node ? "on" : ""}${q.off ? " off" : ""}`, q.name || `Node ${i + 1}`);
-      if (q.window || q.qualifier || q.person) b.append(el("small", "", q.person ? "person" : q.window ? "window" : "colour"));
-      b.setAttribute("aria-pressed", i === ui.node);
-      b.onclick = () => { ui.node = i; ui.mask = false; render(true); h.repaint(); };
-      return b;
-    }));
-    if (count < 8) { const b = el("button", "", "+"); b.title = b.ariaLabel = "Add a node"; b.onclick = () => { edit((q) => { q.nodes.push({}); }); ui.node = (now()?.nodes.length || 1) - 1; render(true); }; nodes.append(b); }
-    const row = el("div", "pair");
-    row.append(h.button(o.off ? "Switch node on" : "Switch node off", () => edit((q, w) => { if (w.off) delete w.off; else w.off = true; })), h.button(count > 1 ? "Delete node" : "Reset node", () => { edit((q) => { if (q.nodes.length > 1) q.nodes.splice(ui.node, 1); else q.nodes = [{}]; }); render(true); }));
-    tools.replaceChildren(row, chips(TOOLS, ui.tool, (k) => { ui.tool = k; ui.picking = ui.mask = false; render(true); h.repaint(); }));
-    area.replaceChildren(...build[ui.tool]());
-    scopes.replaceChildren(...(ui.scope === "off" ? [] : [scope.c]), chips({ wave: "Waveform", parade: "Parade", vector: "Vector", histogram: "Histogram" }, ui.scope, (k) => { ui.scope = ui.scope === k ? "off" : k; render(true); drawScope(); }));
-    for (const part of [top, auto, nodes, tools, area]) for (const c of part.querySelectorAll("button, input, select")) if (none || h.busy()) c.disabled = true;
+    renderStills();
+
+    // the picked node
+    const m = mixer(), name = h.input("text", w.all.get(ui.node)?.name || "", (v) => edit((q) => { const t = q.nodes.find((n) => n.id === ui.node), s = v.trim().slice(0, 16); if (s) t.name = s; else delete t.name; }, `${ui.node}name`), { placeholder: m ? TYPES[m.type] : `Name of node ${names().indexOf(ui.node) + 1}`, maxLength: 16 });
+    name.setAttribute("aria-label", "Name of the node");
+    const kind = m && m.type !== "parallel" && h.choice(m.type === "layer" ? MODES : KEYS, m.mode || (m.type === "layer" ? "normal" : "add"), (v) => edit((q) => { q.nodes.find((n) => n.id === ui.node).mode = v; }));
+    if (kind) kind.setAttribute("aria-label", "How it mixes");
+    const swap = m && m.type !== "key" && h.button(m.type === "layer" ? "Make it parallel" : "Make it a layer mixer", () => edit((q) => { const t = q.nodes.find((n) => n.id === ui.node); t.type = t.type === "layer" ? "parallel" : "layer"; delete t.mode; }));
+    nodeInfo.replaceChildren(name, ...(m ? [kind, swap].filter(Boolean) : [lit(h.button(o.off ? "Node is off" : "Node is on", flip), !o.off)]), h.button(w.all.size > 1 ? "Delete" : "Reset", drop));
+
+    palette(left, [["", LEFT]], "left");
+    palette(middle, [["", MIDDLE], ["Masks", MASKS]], "mid");
+    scopes.replaceChildren(chips({ wave: "Waveform", parade: "Parade", vector: "Vector", histogram: "Histogram", ...(!page() && { off: "Off" }) }, ui.scope, (k) => { ui.scope = k; render(true); drawScope(); }), ...(ui.scope === "off" ? [] : [scope.c]));
+    for (const p of [bar, gallery, nodes, left, middle]) for (const c of p.querySelectorAll("button, input, select")) if ((none || h.busy()) && c.textContent !== "Back to edit" && !c.closest(".make")) c.disabled = true; else if (p === nodes || p === gallery) c.disabled = false;
     syncs.forEach((f) => f());
     showWindow();
   }
-  const make = box.querySelector(".make"), folded = el("details", "more");
-  folded.open = true;
-  folded.append(el("summary", "", "Looks"), looks, make);
-  box.append(scopes, folded, top, el("h3", "", "Automatic"), auto, el("h3", "", "Nodes"), nodes, tools, area);
+  const make = box.querySelector(".make"), folded = el("details", "more"), kept2 = el("details", "more");
+  folded.open = kept2.open = true;
+  folded.append(el("summary", "", "Looks"), make, looks);
+  kept2.append(el("summary", "", "Stills"), stillBox);
+  gallery.append(folded, kept2);
+  box.append(bar, scopes, gallery, viewer, nodes, strip, left, middle);
 
+  addEventListener("keydown", (e) => { // on this page the keys work on nodes, not on the timeline
+    if (!page() || document.querySelector("dialog[open]") || e.target.matches("input:not([type=range],[type=checkbox],[type=color],[type=file]), textarea, select")) return;
+    const k = e.key.toLowerCase(), alt = e.altKey && !e.ctrlKey && !e.metaKey, code = e.code;
+    const act = ui.pen && k === "enter" ? closePen
+      : k === "escape" ? () => { ui.pen = null; ui.picking = false; render(true); showWindow(); }
+      : ui.pen && k === "backspace" ? () => { ui.pen.pop(); showWindow(); }
+      : alt && { KeyS: "serial", KeyP: "parallel", KeyL: "layer", KeyO: "outside" }[code] ? () => add({ KeyS: "serial", KeyP: "parallel", KeyL: "layer", KeyO: "outside" }[code])
+      : alt && code === "KeyD" ? flipAll
+      : (e.ctrlKey || e.metaKey) && k === "d" ? flip
+      : k === "delete" || k === "backspace" ? drop
+      : k === "s" && !e.ctrlKey && !e.metaKey ? () => {}
+      : null;
+    if (!act) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!h.busy() && h.clip()) act();
+  }, true);
   let shown = false;
-  new ResizeObserver(() => { // it comes into view, in its tab or as a panel of its own
+  new ResizeObserver(() => { // it comes into view, as a page or in its tab
+    seat();
     if (open() === shown) return;
     shown = !shown;
     if (shown) render(true);
     showWindow();
     h.repaint();
   }).observe(box);
+  new ResizeObserver(seat).observe(slot);
+  new MutationObserver(tick).observe(document.getElementById("playBtn"), { subtree: true, childList: true, attributeFilter: ["href"] });
 
   return {
-    render, renderLooks, use, press, see, showWindow,
+    render, renderLooks, use, press, see, showWindow, enter, tick,
     /** What the preview shows besides the grade itself. */
-    view: () => (open() && !h.exporting() ? { split: ui.split && !ui.mask ? 0.5 : -1, show: ui.mask && (node().window || node().qualifier || node().person) ? ui.node : -1 } : {}),
+    view: () => (open() && !h.exporting() ? { split: ui.split && !ui.show ? splitAt : -1, still: ui.wipe ? stills.find((o) => o.id === ui.still)?.canvas : null, show: ui.show && masked(node()) ? ui.node : null, matte: ui.show === 2 } : {}),
   };
 }

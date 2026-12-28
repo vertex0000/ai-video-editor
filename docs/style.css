@@ -126,7 +126,6 @@ body[data-tab=word] [data-panel=word], body[data-tab=text] [data-panel=text], bo
 .more[open] summary::after { transform: translateY(3px) rotate(225deg); }
 .more[open] { padding-bottom: 8px; }
 .more > .f:first-of-type { margin-top: 2px; }
-#props .more { margin-top: 14px; }
 .gfx.snd .item { background: var(--snd); }
 .gfx .item.scene { background: var(--scene); }
 input[type=file]:not(.sr) { font-size: 13px; }
@@ -369,9 +368,7 @@ dialog video { width: 100%; max-height: 50dvh; border-radius: 4px; background: #
 @media (max-width: 599px) { body:not(.home) #pluginBtn { display: none; } }
 
 /* colour; everything is as wide as the section it is in */
-.scopes { position: sticky; top: -16px; z-index: 2; margin: 0 0 10px; padding: 6px 0 0; background: var(--panel); }
-.scopes .chips { margin: 4px 0 0 -4px; }
-.scopes canvas, .tool .line { display: block; width: 100%; max-width: 460px; margin: 0 auto; border-radius: 3px; }
+.cp-scopes canvas, .tool .line { display: block; width: 100%; max-width: 460px; margin: 0 auto; border-radius: 3px; }
 .tool .line { margin: 8px auto; cursor: crosshair; touch-action: none; }
 .templates.grades { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px 8px; margin: 0 -4px 14px; padding: 4px; max-height: 218px; overflow-y: auto; }
 .templates.grades canvas { margin-bottom: 4px; }
@@ -382,23 +379,109 @@ dialog video { width: 100%; max-height: 50dvh; border-radius: 4px; background: #
 .wheelhead { display: flex; justify-content: space-between; font-size: 13px; }
 .f.num:has(> input[type=range]) { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) 38px; margin: 7px 0; }
 .f.num output { float: none; text-align: right; font-variant-numeric: tabular-nums; }
-.nodes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.nodes button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; min-height: 40px; padding: 3px 9px; border-radius: 4px; background: var(--raised); font-size: 13px; line-height: 1.15; }
-.nodes small { color: var(--muted); }
-.nodes button:hover:not(:disabled) { background: var(--hover); }
-.nodes .on { box-shadow: 0 0 0 1.5px var(--accent); }
-.nodes .off { opacity: .5; text-decoration: line-through; }
 .btn.lit { border-color: var(--accent); color: var(--accent); }
 #colour .pair { margin: 6px 0; }
 #colour .chips { margin-bottom: 8px; }
 .tool > h3 { margin: 14px 0 4px; }
 .tool > .chips { margin-top: 8px; }
-@media (min-width: 761px) { .scopes { top: 30px; } } /* below the name of the panel */
-#gradeWindow { position: absolute; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #0008; pointer-events: none; }
-#gradeWindow.circle { border-radius: 50%; }
-#gradeWindow.gradient { border-width: 1.5px 0 0; }
+#gradeWindow { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+#gradeWindow[hidden] { display: none; }
+#gradeWindow :is(ellipse, rect, path, line, polyline) { fill: none; stroke: #fff; stroke-width: 1.5; paint-order: stroke; filter: drop-shadow(0 0 1px #000); opacity: .55; }
+#gradeWindow .on > * { opacity: 1; }
+#gradeWindow .subtract > :not([data-grip]) { stroke: #ff8a80; }
+#gradeWindow .soft { stroke-dasharray: 4 4; stroke-width: 1; opacity: .6; }
+#gradeWindow [data-grip] { pointer-events: all; fill: var(--fill); cursor: grab; touch-action: none; }
+#gradeWindow .s, #gradeWindow .t { fill: #1b1b1b; stroke: #fff; }
+#gradeWindow circle { stroke: #fff; stroke-width: 1.5; }
+#gradeWindow [data-grip=line] { fill: none; stroke: transparent; stroke-width: 11; pointer-events: stroke; filter: none; cursor: copy; }
+#gradeWindow rect.first { fill: var(--fill); }
+
+/* the nodes */
+.cp-nodes { display: flex; flex-direction: column; }
+.nodebar, .nodeinfo { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; align-items: center; }
+.tiny { height: 24px; padding: 0 7px; border-radius: 3px; background: var(--raised); font-size: 12px; }
+.tiny:hover:not(:disabled) { background: var(--hover); }
+.nodebar .right { margin-left: auto; display: flex; gap: 4px; }
+.nodeinfo input[type=text] { flex: 1; min-width: 90px; padding: 4px 8px; }
+.nodeinfo select { width: auto; padding: 4px 6px; }
+.graph { position: relative; height: 210px; overflow: hidden; background: #1a1a1a radial-gradient(circle, #2e2e2e 1px, transparent 1.4px) 0 0 / 18px 18px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; outline: 0; }
+.graph.panning { cursor: grabbing; }
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; stroke-width: 2; }
+.wires path { stroke: #9aa39a; }
+.wires .key { stroke: #5c9dff; }
+.wires .loose { stroke-dasharray: 5 5; opacity: .5; }
+.wires .pull { stroke: #7fd38a; stroke-width: 2.5; }
+.wires .pull.key { stroke: #8fbcff; }
+.node, .end { position: absolute; }
+.node { width: 112px; height: 86px; border-radius: 5px; background: #3a3a3a; border: 1.5px solid #555; cursor: pointer; }
+.node.on { border-color: #ff6b4a; }
+.node.off > :not(.port) { opacity: .35; }
+.node.loose:not(.on) { border-style: dashed; }
+.nodehead { display: flex; gap: 6px; height: 18px; padding: 0 6px; font-size: 11px; line-height: 18px; white-space: nowrap; overflow: hidden; }
+.nodehead span { overflow: hidden; text-overflow: ellipsis; color: #d2d2d2; }
+.node canvas { display: block; width: 100px; height: 48px; margin: 0 auto; object-fit: cover; background: #111; border-radius: 2px; }
+.tags { display: flex; gap: 5px; justify-content: center; height: 16px; font-size: 10px; line-height: 16px; overflow: hidden; }
+.tags i { font-style: normal; color: #8fbcff; }
+.mixer { width: 44px; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.mixer b { font-size: 17px; line-height: 20px; }
+.mixer small { font-size: 9.5px; }
+.end { width: 20px; height: 20px; border-radius: 50%; background: #2d5136; border: 1.5px solid #7fd38a; }
+.port { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; display: grid; place-items: center; cursor: crosshair; z-index: 1; }
+.port::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #7fd38a; box-shadow: 0 0 0 2px #1a1a1a; }
+.port:hover::after { background: #fff; }
+.port.kin::after, .port.kout::after, .mixer.key .port::after { background: #5c9dff; border-radius: 2px; }
+.end .port { left: 50%; top: 50%; }
+.palettes > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+#colour .palettes .chips { margin: 0; gap: 2px; }
+.palettes .chips button { padding: 4px 8px; }
+.palettes small { color: var(--muted); }
+.dotted::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; background: var(--dot); }
+.dotted.used:not(.on) { color: var(--ink); }
+.winlist > div { display: flex; border-radius: 3px; }
+.winlist > div.on { background: #4a4a4a; }
+.winlist button:first-child { flex: 1; text-align: left; padding: 4px 8px; }
+.x { width: 24px; height: 24px; padding: 0; color: var(--muted); }
+.x:hover:not(:disabled) { color: var(--ink); }
+.shapes { flex-wrap: wrap; }
+.fx { padding: 4px 8px 6px; border-radius: 4px; background: #2b2b2b; margin-top: 6px; }
+.fx.off > :not(.fxhead) { opacity: .4; }
+.fxhead { display: flex; align-items: center; }
+.fxhead b { flex: 1; font-weight: 600; }
+.stillgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin: 8px 0; }
+.stillgrid button { padding: 3px; border-radius: 3px; font-size: 12px; }
+.stillgrid button.on { box-shadow: 0 0 0 2px var(--accent); }
+.stillgrid canvas { display: block; width: 100%; height: 56px; object-fit: cover; }
+.stills .pair { flex-wrap: wrap; }
+/* on a phone it is one section, and the video with its own buttons is above it */
+html:not(.ws) :is(.cp-view, .cp-clips) { display: none; }
+.cp-bar > * { margin: 6px 0; }
+html:not(.ws) .cp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+html:not(.ws) .cp-bar .f { width: 100%; }
+.cp-bar select { width: auto; }
 
 /* photos for Claude's edit */
 .photos { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .photos button { width: 60px; height: 60px; padding: 4px; border-radius: 8px; border: 1px solid #ffffff22; background: #ffffff10; cursor: pointer; }
 .photos img { width: 100%; height: 100%; object-fit: contain; }
+
+/* effect controls: everything that is applied to the selected thing */
+.effect { margin: 0 -12px; border-top: 1px solid var(--line); }
+.effect:last-child { border-bottom: 1px solid var(--line); }
+.effect-head { display: flex; align-items: center; min-height: 30px; padding: 0 8px; background: #2a2a2a; }
+.effect-fx { flex: none; width: 26px; height: 26px; padding: 0; border-radius: 3px; font: italic 600 13px/1 Georgia, serif; color: var(--accent); }
+.effect-fx[aria-pressed=false] { color: #777; text-decoration: line-through; }
+.effect-name { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px; text-align: left; font-weight: 600; overflow: hidden; white-space: nowrap; }
+.effect-name::before { content: ""; flex: none; border: solid transparent; border-width: 4px 0 4px 6px; border-left-color: var(--muted); }
+.effect-name[aria-expanded=true]::before { transform: rotate(90deg); }
+.effect.off .effect-name, .effect.off .effect-body { opacity: .5; }
+.effect-reset { flex: none; padding: 4px 6px; color: var(--accent); font-size: 13px; }
+.effect-x { flex: none; width: 24px; height: 26px; padding: 0; color: var(--muted); font-size: 16px; }
+:is(.effect-fx, .effect-reset, .effect-x):hover { background: var(--hover); border-radius: 3px; }
+.effect-body { padding: 4px 12px 12px; }
+.effect-body > .f { margin: 8px 0; }
+.effect-body > .hint { margin: 6px 0; }
+.effect-body > .f:has(> select) { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 10px; }
+.effect-body > .f > select { margin: 0; padding: 5px 8px; }
+#props > :not(.effect):has(+ .effect) { margin-bottom: 14px; }
+@media (max-width: 760px) { .effect-head { min-height: 42px; } .effect-fx, .effect-x { width: 38px; height: 40px; } .effect-reset { padding: 10px 8px; } }
