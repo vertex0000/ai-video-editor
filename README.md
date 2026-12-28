@@ -91,6 +91,7 @@ How it works: the tool writes down the words with their times (Whisper, on your 
 - **Cuts:** 7 transitions (Zoom, Whip, Flash, Fade, Slide, Circle, Glitch) with length, colour and sound; pause cutting.
 - **Moving things:** drag any caption, word, icon or motion scene on the video, with the mouse or a finger. Captions move together, or one alone with "Move only this caption".
 - **Timeline (on a computer):** one row for each layer, as in After Effects, with a switch to hide, mute or lock it. Drag a name up or down to bring the layer in front or behind. Unfold a layer to drag its position and scale. Select several with Ctrl and a click, Shift and a click on a name, or a box drawn on an empty place, then move, copy, duplicate, split or delete them together. The clips of the main video always play one after the other.
+- **Inside a motion graphic (on a computer):** double-click it to open it in a timeline tab of its own. Looks made by AI have a layer for every part, to move, time, recolour or hide; the built-in ones have a layer for each text. The speed is in Effect Controls.
 - **Menu bar, tools and settings:** File, Edit and the rest at the top, a Selection, Hand, Zoom, Cut and Type tool below, and all settings in Edit > Preferences. Every panel opens from the Window menu.
 - **Agents:** switch each agent of the team on or off in its panel or in the Preferences. The director always works, because the others follow its plan.
 - **Timeline (on a phone):** tap a caption to fix its text, drag edges to trim, split, delete, undo.

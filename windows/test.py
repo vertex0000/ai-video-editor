@@ -216,6 +216,19 @@ def use(page: Page, data: Path) -> None:
     asked = max((FAKE / "prompts").glob("*.txt")).read_text(encoding="utf-8")
     assert "PEELE captions" in asked and "skill-1.jpg" in asked and "description:" not in asked, "Claude was not given the chosen skill"
 
+    step("A motion graphic opens with its layers, for new text and another speed")
+    page.evaluate("document.querySelector('#templates [data-tpl=phone]').click()")
+    page.locator("#gfxHeads .row", has_text="Customer").locator(".a-name").dblclick()
+    page.locator(".comp-open", has_text="Customer").wait_for()
+    page.locator("#props label", has_text="Speed").locator("input").fill("2")
+    page.locator("#gfxHeads .row", has_text="Customer").locator(".a-name").click()
+    page.locator("#props input[type=text]").first.fill("Ravi")
+    page.locator("#gfxHeads .row", has_text="Ravi").wait_for()
+    picture("2-motion-open")
+    page.click(".comp-open .dock-x")
+    page.locator("#gfxHeads .row", has_text="Ravi").wait_for()
+    assert page.locator(".watch, .key").count() == 0, "keyframes are for the next installer"
+
     step("A template, free clips without a key, and Shorts")
     new_chat(page)
     add(page, "talk.mp4", team=False, speech=True)

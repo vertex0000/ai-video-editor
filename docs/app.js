@@ -383,7 +383,7 @@ let pickedPart = null; // captions behind the speaker come in two parts
 
 /** Drag a layer of the open motion graphic. It is measured in the smaller side of the picture, from the middle of the graphic. */
 function dragPartHere(e, i) {
-  const g = openGraphic(), now = moved(g, T - g.start), { o, at } = ownerOf(`in:${i}`), from = moved(o, at), p = picture(), u = Math.min(view.width, view.height) * now.size, a = (-(now.rotate || 0) * Math.PI) / 180;
+  const g = openGraphic(), now = moved(g, T - g.start), { o, at } = ownerOf(`in:${i}`), from = { ...moved(o, at) }, p = picture(), u = Math.min(view.width, view.height) * now.size, a = (-(now.rotate || 0) * Math.PI) / 180;
   drag(e, (ev) => {
     if (!dragged) { if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return; remember(); dragged = true; }
     const dx = ((ev.clientX - e.clientX) / p.w) * view.width / u, dy = ((ev.clientY - e.clientY) / p.h) * view.height / u, inside = (v) => Math.max(-1.5, Math.min(1.5, v));
@@ -688,7 +688,7 @@ function renderLayers() {
     if (shown) for (const [name, list] of numbers) {
       const on = keysOf(own.o, list[0].k).length > 0, ks = list.map((o) => o.k).join();
       if (few && !on) continue;
-      heads.gfx.push(propHead(name, list.map((o) => ({ ...o, id, text: shownNumber(own, o.k, o.by) })), !own.o.sound && { id, ks, on, here: !!keyNear(own.o, list[0].k, own.at) }));
+      heads.gfx.push(propHead(name, list.map((o) => ({ ...o, id, text: shownNumber(own, o.k, o.by) })), KEYFRAMES && !own.o.sound && { id, ks, on, here: !!keyNear(own.o, list[0].k, own.at) }));
       lane("gfx", "prop", ...keyMarks(own, id, ks));
     }
   };
@@ -1265,6 +1265,7 @@ function dragCaption(e, cap, grip) {
 // A motion graphic opens like a composition of its own: the timeline then shows its layers and starts at its first moment.
 // A look that is made of items has a layer for each of them; in the others a layer is one of their texts or pictures.
 // Whatever has numbers has an id: that of a graphic, or "in:3" for the third item of the graphic that is open.
+const KEYFRAMES = false; // Shivam wants them in the next installer; true brings back the stopwatches, U, F9 and the menu entries
 let comp = null; // the id of the motion graphic that is open
 const openGraphic = () => (comp ? P.graphics.find((g) => g.id === comp) : null);
 const itemsOf = (g) => (g.recipe || TEMPLATES[g.tpl]?.recipe)?.items;
@@ -1376,7 +1377,7 @@ function revealKeys() {
   else for (const id of animated) { brief.add(id); unfolded.add(id); }
   renderTimeline();
 }
-const keyItems = () => [
+const keyItems = () => !KEYFRAMES ? [] : [
   { label: "Show Keyframes", key: "U", off: !total || busy, run: revealKeys },
   { label: "Easy Ease", key: "F9", on: hotKeys.length > 0 && marked().every((key) => key.ease), off: !hotKeys.length, run: easeKeys },
   { label: "Delete Keyframes", key: "Del", off: !hotKeys.length, run: removeKeys },
@@ -1520,7 +1521,7 @@ function renderPartProps() {
         field("Comes in", choice(COMES, o.enter, (v) => { put({ enter: v }, "enter"); playFrom(ownerOf(id).real(o.at)); })),
         slide("Takes (seconds)", "time", 0.05, 3, 0.05),
         field("Then", choice(STAYS, o.loop, (v) => put({ loop: v }, "loop")))),
-      effect({ id: "place", name: "Transform", note: "For keyframes, open the layer in the timeline and press the stopwatch.", reset: () => redo(startOfPart(ownerOf(id))) },
+      effect({ id: "place", name: "Transform", reset: () => redo(startOfPart(ownerOf(id))) },
         slide("Left to right", "x", -1, 1), slide("Up and down", "y", -1, 1), slide("Scale", "scale", 0.05, 4), slide("Rotation", "rotate", -180, 180), slide("Opacity", "opacity", 0, 1)),
     );
   }
@@ -3719,8 +3720,8 @@ addEventListener("keydown", (e) => {
     : k === "s" ? split
     : layered() && TOOL_KEYS[k] ? () => useTool(TOOL_KEYS[k])
     : layered() && (k === "=" || k === "-") ? () => setScale(scale * (k === "=" ? 1.5 : 1 / 1.5))
-    : layered() && k === "u" ? revealKeys
-    : k === "f9" ? easeKeys
+    : KEYFRAMES && layered() && k === "u" ? revealKeys
+    : KEYFRAMES && k === "f9" ? easeKeys
     : k === "delete" || k === "backspace" ? () => (hotKeys.length ? removeKeys() : removeSelected())
     : k === "arrowleft" && e.target.type !== "range" ? () => { stop(); show(T - 1 / 30); }
     : k === "arrowright" && e.target.type !== "range" ? () => { stop(); show(T + 1 / 30); }
