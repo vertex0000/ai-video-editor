@@ -13,7 +13,7 @@ import { MOVES, drawMove } from "./moves.js?v=21";
 import { buildEdit } from "./auto.js?v=21";
 import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=21";
 import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=21";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=21";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude } from "./claude.js?v=21";
 import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=21";
 
 const $ = (id) => document.getElementById(id);
@@ -1348,8 +1348,11 @@ function greet() {
     addMessage("I listen to what is said and look at the picture, then I add:\n1. Captions in a style that fits\n2. Cuts and transitions\n3. Motion scenes, and icons for what is said");
     addMessage("Tell me what you'd like, or just add the video. I get still pictures from it and the words said in it; the file stays on this computer.");
   } else if (isLocal) {
-    addMessage("Hi! To have a video edited, ask in the Claude app: \"Edit C:\\Videos\\clip.mp4\". It opens here, ready to change.");
-    addMessage("You can also add a video here and edit it yourself.");
+    addMessage("Hi! To let me edit your videos, connect your Claude account once. You need a Claude plan (Pro or higher).");
+    const b = el("button", "btn primary", "Connect Claude");
+    b.onclick = connect;
+    $("talk").append(b);
+    addMessage("You can also add a video now and edit it yourself.");
   } else {
     addMessage("Hi! Add a video and make it yours:\n1. Captions, word by word\n2. Cuts and transitions\n3. Motion scenes and icon cards");
     addMessage("Your video stays on this device.");
@@ -1466,15 +1469,27 @@ function sizeWish() {
   $("wish").style.height = `${Math.min(140, $("wish").scrollHeight)}px`;
 }
 
-async function startLocal() {
-  const id = new URLSearchParams(location.search).get("edit");
-  $("promo").hidden = true;
+async function lookForClaude() {
   canAskClaude = (await hello()).claude;
   $("autoLocal").hidden = !canAskClaude;
   $("autoWeb").hidden = canAskClaude;
-  $("autoWhy").textContent = "Ask in the Claude app to edit a video, and it opens here. To let Claude edit videos you add on this page, and answer in this chat, install Claude Code as well.";
   greet();
   renderControls();
+}
+const connect = () => task(async () => {
+  await connectClaude((text) => say(text, { value: null }));
+  await lookForClaude();
+  return "Claude is connected.";
+});
+
+async function startLocal() {
+  const id = new URLSearchParams(location.search).get("edit");
+  $("promo").hidden = true;
+  $("autoSetup").hidden = true;
+  $("connectBtn").hidden = false;
+  $("connectBtn").onclick = connect;
+  $("autoWhy").textContent = "Connect your Claude account once. Claude can then edit the videos you add, and answer in the chat. If Claude Code is missing on this computer, it is installed first.";
+  await lookForClaude();
   if (!id) return;
   $("talk").replaceChildren();
   await task(async () => {

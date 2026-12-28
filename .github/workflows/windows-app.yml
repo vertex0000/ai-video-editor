@@ -1,0 +1,45 @@
+# Builds the Windows app, installs it on a clean Windows and edits a small talking video with it.
+# Claude itself is replaced by a stand-in, because nobody is signed in there. A release gets the installer attached.
+name: Windows app
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths: [src/**, docs/**, windows/**, pyproject.toml, .github/workflows/windows-app.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Inno Setup
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build
+        shell: pwsh
+        run: windows/build.ps1
+      - name: Install and try it
+        shell: pwsh
+        run: windows/test.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-pictures
+          path: build/test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*.exe
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload $env:TAG dist/AI-Video-Editor-Setup.exe build/test/1-first-start.png build/test/2-edited.png --clobber

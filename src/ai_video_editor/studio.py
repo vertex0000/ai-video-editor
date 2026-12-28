@@ -45,7 +45,8 @@ class Job:
 
 
 class Studio:
-    def __init__(self):
+    def __init__(self, port: int = PORT):
+        self.port = port
         self.edits: dict[str, dict] = {}  # id -> { name, path, words, plan, and for changes: seen, raw }
         self.jobs: dict[str, Job] = {}
         self.photos: dict[str, tuple[str, bytes]] = {}  # id -> name and a small copy, for Claude to look at
@@ -58,7 +59,7 @@ class Studio:
             if not self.server:
                 handler = type("Handler", (_Handler,), {"studio": self})
                 try:
-                    self.server = _Server(("127.0.0.1", PORT), handler)
+                    self.server = _Server(("127.0.0.1", self.port), handler)
                 except OSError:  # already used, for example by a second copy
                     self.server = _Server(("127.0.0.1", 0), handler)
                 self.folder = Path(tempfile.mkdtemp(prefix="video_editor_"))
@@ -92,6 +93,9 @@ class Studio:
 
     def change(self, edit: dict, wish: str) -> str:
         return self._job(lambda say: self.add_edit(edit["path"], edit["seen"], brain.make_plan(edit["seen"], wish, edit["raw"], say), edit["name"]))
+
+    def connect(self) -> str:
+        return self._job(brain.connect)
 
     def show(self, edit: str | None = None) -> str:
         url = self.start() + (f"?edit={edit}" if edit else "")
@@ -146,7 +150,7 @@ class _Handler(BaseHTTPRequestHandler):
             if path.is_file() and path.is_relative_to(WEB.resolve()) and path.suffix in TYPES:
                 return self._file(path, TYPES[path.suffix])
         elif parts[1:] == ["hello"]:
-            return self._json({"claude": bool(brain.find_claude())})
+            return self._json({"claude": brain.signed_in()})
         elif len(parts) == 3 and parts[1] == "jobs" and (job := self.studio.jobs.get(parts[2])):
             return self._json({"status": job.status, "edit": job.result, "error": job.error})
         elif len(parts) >= 3 and parts[1] == "edits" and (edit := self.studio.edits.get(parts[2])):
@@ -167,6 +171,8 @@ class _Handler(BaseHTTPRequestHandler):
         parts = url.path.strip("/").split("/")
         if len(parts) == 4 and parts[3] == "change" and (edit := self.studio.edits.get(parts[2])) and left < 20_000:
             return self._json({"job": self.studio.change(edit, self.rfile.read(left).decode("utf-8", "replace"))})
+        if url.path == "/api/connect" and not left:
+            return self._json({"job": self.studio.connect()})
         if url.path == "/api/photos" and 0 < left < 4_000_000:
             name = parse_qs(url.query).get("name", [""])[0]
             if re.fullmatch(r"photo-\d{1,4}", name):  # it becomes a file name
