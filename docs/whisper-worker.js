@@ -1,14 +1,11 @@
 // Runs Whisper speech-to-text in the browser (Transformers.js), off the main thread.
 import { pipeline, env, Tensor } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1";
-<<<<<<< HEAD
-import { choose } from "./whisper-language.js?v=22";
-=======
 import { spokenLanguage } from "./whisper-language.js?v=25";
->>>>>>> origin/main
 
 env.allowLocalModels = false;
 
-const loaded = {}; // size -> speech AI
+let asr = null;
+let loadedKey = null;
 
 async function hasWebGPU() {
   try {
@@ -61,21 +58,6 @@ async function hear(size, audio, language) {
   let out;
   let wordLevel = true;
   try {
-<<<<<<< HEAD
-    const use = await choose(async (size) => (loaded[size] ||= await load(size)), model, language, audio, Tensor);
-    const { asr } = use;
-    self.postMessage({ type: "status", text: "Transcribing…" });
-    const opts = { chunk_length_s: 30, stride_length_s: 5, task: "transcribe", language: use.language };
-    let out;
-    let wordLevel = true;
-    try {
-      out = await asr(audio, { ...opts, return_timestamps: "word" });
-    } catch (err) {
-      wordLevel = false; // model without word timings: fall back to sentence timings
-      out = await asr(audio, { ...opts, return_timestamps: true });
-    }
-    self.postMessage({ type: "result", text: out.text, chunks: out.chunks || [], wordLevel, language: use.language, model: use.model });
-=======
     out = await asr(audio, { ...opts, return_timestamps: "word" });
   } catch (err) {
     wordLevel = false; // model without word timings: fall back to sentence timings
@@ -88,12 +70,12 @@ self.onmessage = async (e) => {
   const { audio, model } = e.data;
   let { language } = e.data, size = model;
   try {
-    if (model === "auto") { // the small speech AIs do well for English, but get a lot of Hindi wrong
+    if (model.startsWith("auto")) { // the small speech AIs do well for English, but get a lot of Hindi wrong
       if (!language) {
         await use("base");
         language = await spokenLanguage(asr, audio, Tensor);
       }
-      size = language === "hi" ? "large" : "base";
+      size = language !== "hi" ? "base" : model === "auto" ? "large" : "small"; // auto-small: the After Effects panel
     }
     let result;
     if (size === "large") {
@@ -105,7 +87,6 @@ self.onmessage = async (e) => {
       size = "small";
     }
     self.postMessage(result || await hear(size, audio, language));
->>>>>>> origin/main
   } catch (err) {
     self.postMessage({ type: "error", message: String((err && err.message) || err) });
   }

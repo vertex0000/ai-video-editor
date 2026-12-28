@@ -98,7 +98,7 @@ let worker = null;
 
 // The new speech library needs a browser from 2022 or later; After Effects 2024 has an older one.
 const OLD = !("structuredClone" in globalThis);
-/** What to say when Hindi was heard by a small speech AI after all, because the best one did not load. */
+/** What to say when Hindi was heard by one of the small speech AIs, which often get it wrong. */
 export let hindiTip = "";
 /** The speech AI sometimes gets stuck and writes one word over and over; three in a row can really be said. */
 const noLoops = (words) => words.filter((w, i) => i < 3 || [1, 2, 3].some((k) => words[i - k].word !== w.word));
@@ -115,13 +115,8 @@ export function transcribe(m, model, language, onStatus) {
       } else if (data.type === "loaded") {
         onStatus(`Listening to ${m.name}`, null);
       } else if (data.type === "result") {
-<<<<<<< HEAD
-        hindiTip = data.language === "hi" && data.model !== "small" ? " The best speech AI for Hindi couldn't be downloaded, so check the words, or try again with internet." : "";
-        resolve(hinglishWords(chunksToWords(data.chunks, m.duration, data.wordLevel)));
-=======
         hindiTip = data.language === "hi" && ["tiny", "base"].includes(data.size) ? " For Hindi, the quality \"Automatic\" hears much better." : "";
         resolve(hinglishWords(noLoops(chunksToWords(data.chunks, m.duration, data.wordLevel))));
->>>>>>> origin/main
       } else if (data.type === "error") reject(new Error(data.message));
     };
     worker.onerror = (e) => {
