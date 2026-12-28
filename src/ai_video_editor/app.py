@@ -6,13 +6,14 @@ The installer starts this with pythonw.exe, which has no console. Whatever is pr
 from __future__ import annotations
 
 import ctypes
-import os
 import sys
 import traceback
 from pathlib import Path
 
+from .speech_model import home
+
 NAME = "AI Video Editor"
-HOME = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share") / "AI Video Editor data"
+HOME = home()
 PORT = 8766  # not the port the Claude app uses, and always the same: the window keeps layouts and saved looks per address
 
 
@@ -36,11 +37,10 @@ def _open_window() -> None:
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.create_window(
         NAME, Studio(PORT).start(), width=1440, height=900, min_size=(900, 600), maximized=True,
-        background_color="#141414", confirm_close=True, text_select=True,
+        background_color="#141414", text_select=True,
     )
     webview.start(
         gui="edgechromium", private_mode=False, storage_path=str(HOME / "window"), icon=str(Path(sys.executable).with_name("icon.ico")),
-        localization={"global.quitConfirmation": "Close the editor? The edit on the timeline is not kept, so export your video first."},
     )
 
 

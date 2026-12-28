@@ -28,7 +28,7 @@ VIDEO = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
 # These say in their terms that apps may not fetch their videos, or show them only to people who are signed in. We don't try.
 CLOSED = {"instagram": "Instagram", "youtube": "YouTube", "youtu": "YouTube", "pinterest": "Pinterest", "pin": "Pinterest", "tiktok": "TikTok",
           "facebook": "Facebook", "fb": "Facebook", "twitter": "X", "x": "X", "threads": "Threads", "snapchat": "Snapchat"}
-HOW = "Save the video with the site's own Download button if it has one, or record it from the screen (Windows: Snipping Tool, Record), then add that file here."
+HOW = "Save the video with the site's own Download button if it has one, or record it from the screen (Windows: Snipping Tool, Record), then choose that file under \"Make it like a video you liked\"."
 
 
 # ---------- links ----------
@@ -253,7 +253,10 @@ def _montage(pictures: list[Image.Image]) -> bytes:
 def study(path: str, name: str, on_status=lambda text, value=None: None) -> dict:
     """Returns { name, facts (text for Claude), short (one line for the user), sheets (JPEG bytes), colours (JPEG bytes) }."""
     on_status("Studying how the video you liked is edited")
-    small, times, first, length = _look(path)
+    try:
+        small, times, first, length = _look(path)
+    except av.FFmpegError as err:
+        raise ValueError(f"The video you liked could not be opened: {err.strerror}") from None
     area = _area(small, _jumps(small))
     h, w = small.shape[1:3]
     small = small[:, round(area[1] * h):round(area[3] * h), round(area[0] * w):round(area[2] * w)]

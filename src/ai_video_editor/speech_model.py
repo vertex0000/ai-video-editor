@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import time
 from pathlib import Path
 from threading import Lock
@@ -13,10 +14,15 @@ TRIES = 8  # in a row without a single new byte
 _one_at_a_time = Lock()
 
 
-def _home() -> Path:
+def home() -> Path:
+    """Where the editor keeps its things on this computer."""
     if os.name == "nt":
-        return Path(os.environ["LOCALAPPDATA"], "AI Video Editor data", "speech")
-    return Path.home() / ".cache" / "ai-video-editor" / "speech"
+        return Path(os.environ["LOCALAPPDATA"], "AI Video Editor data")
+    return Path.home() / ".cache" / "ai-video-editor"
+
+
+def _home() -> Path:
+    return home() / "speech"
 
 
 def _from_before(size: str) -> str | None:
@@ -51,7 +57,7 @@ def _fetch(client, url: str, part: Path, size: int, tell) -> None:
         except Exception as err:
             if not type(err).__module__.startswith("http"):
                 raise
-            print(f"Speech AI download: {type(err).__name__}: {err}")
+            print(f"Speech AI download: {type(err).__name__}: {err}", file=sys.stderr)
         if have < size:
             failed += 1
             if failed >= TRIES:

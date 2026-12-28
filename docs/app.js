@@ -1,6 +1,6 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
-  uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
+  uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt, skipIds,
 } from "./core.js?v=25";
 import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=25";
 import { TRANSITIONS, drawTransition } from "./transitions.js?v=25";
@@ -13,7 +13,9 @@ import { MOVES, drawMove } from "./moves.js?v=25";
 import { buildEdit } from "./auto.js?v=25";
 import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=25";
 import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=25";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude, stopClaude } from "./claude.js?v=25";
+import { chatId, goTo, hasFile, isOldChat, keepWith, listChats, openChat, openFile, saveSoon } from "./chats.js?v=25";
+import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=25";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude, stopClaude, askForLook, hearVoice } from "./claude.js?v=25";
 import { hinglishWords } from "./hinglish.js?v=25";
 import { liveScreen } from "./live.js?v=25";
 import { likedBox, likedGrade, linkIn } from "./reference.js?v=25";
@@ -25,11 +27,12 @@ const scroller = $("scroller"), content = $("content");
 const phone = matchMedia("(max-width: 760px)");
 
 const pictures = new Map(); // id -> image for app screens and titles (never changes with undo)
+const photoWays = new Map(); // the same id -> "cut", "whole" or "plain" (an app screen)
 const photoFiles = new Map(); // id of a title's photo -> its file, to prepare it in another way
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=25";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=25";
 import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=25";
 import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=25";
 import { startPanels, openPanel, placePanels } from "./panels.js?v=25";
@@ -98,6 +101,7 @@ function findCaptions() {
   captions = chunkWords(words, parseInt(P.maxWords, 10) || STYLES[P.style].maxWords);
 }
 function refresh() {
+  saveSoon();
   total = clipsLength(P.clips);
   findCaptions();
   const st = STYLES[P.style];
@@ -1141,6 +1145,8 @@ function sceneProps(box, s) {
     try {
       const id = uid();
       pictures.set(id, await createImageBitmap(f));
+      photoFiles.set(id, f);
+      photoWays.set(id, "plain");
       put({ image: id }, "image");
     } catch { say("Couldn't open that picture. Try a PNG or JPG.", { bad: true }); }
   }, { accept: "image/*" });
@@ -1428,6 +1434,7 @@ async function addPhoto(file, whole = false) {
   const id = uid();
   pictures.set(id, photo);
   photoFiles.set(id, file);
+  photoWays.set(id, whole ? "whole" : "cut");
   return id;
 }
 let photoCount = 0;
@@ -1541,17 +1548,26 @@ function setAllTransitions(pick) {
 }
 
 // ---------- chat ----------
+const messages = []; // { text, mine }: what was said in this chat, without the greeting
+let greeting = false;
 function addMessage(text, mine = false) {
+  if (!greeting) { messages.push({ text, mine }); saveSoon(); }
   const b = el("p", mine ? "bubble mine" : "bubble", text);
   $("talk").append(b);
   b.scrollIntoView({ block: "nearest" });
 }
 function greet() {
+  if (messages.length) return;
+  greeting = true;
+  greetings();
+  greeting = false;
+}
+function greetings() {
   $("talk").replaceChildren();
   if (canAskClaude) {
-    addMessage("Hi! Give me a video and I'll edit all of it.");
-    addMessage("I listen to what is said and look at the picture, then I add:\n1. Captions in a style that fits\n2. Cuts and transitions\n3. Motion scenes, and icons for what is said");
-    addMessage("Write what you'd like here or in the Claude edit panel, and add the video. My agents do the rest. I get still pictures from it and the words said in it; the file stays on this computer.");
+    addMessage("Hi! Add a video and tell me what to make. Write or speak, in Hindi, Hinglish or English.");
+    addMessage("For example:\n\u2022 Pause kaat do aur Hinglish captions lagao\n\u2022 Gaane ki beat par transitions daalo\n\u2022 Make the captions glow in blue");
+    addMessage("I get still pictures from the video and the words said in it. The video file stays on this computer.");
   } else if (isLocal) {
     addMessage("Hi! To let me edit your videos, connect your Claude account once. You need a Claude plan (Pro or higher).");
     const b = el("button", "btn primary", "Connect Claude");
@@ -1621,7 +1637,7 @@ async function applyEdits(edits) {
     try {
       const frames = [], spots = P.clips.length > 11 ? P.clips.filter((_, i) => i % Math.ceil(P.clips.length / 12) === 0).map((c) => [c.mediaId, (c.s + c.e) / 2])
         : P.clips.flatMap((c) => [0.2, 0.5, 0.8].map((k) => [c.mediaId, c.s + (c.e - c.s) * k]));
-      for (const [id, src] of spots) frames.push(await colour.frameAt(id, src, 160));
+      for (const [id, src] of spots) frames.push(await frameAt(id, src, 160));
       grade = await likedGrade(like, frames);
     } catch (err) { console.error(err); gradeNew = false; }
   }
@@ -1652,21 +1668,19 @@ async function applyEdits(edits) {
   count(items.big.length, "big word");
   count(items.icons.length, "icon");
   count(items.sounds.length, "sound");
+  if (edits.some((e) => e.reply)) return; // the answer comes after the looks
   addMessage(edits.map((e) => e.plan.about).join("\n\n"));
   for (const { team } of edits) if (team?.length) addMessage(team.map((a) => `${a.who}: ${a.note}`).join("\n"));
   if (likeNew) addMessage([`Like the video you chose: ${like.same}`, like.different && `Not the same: ${like.different}`, grade && "Its colours are matched too. Colour has a strength for them."].filter(Boolean).join("\n\n"));
-  if (!last) addMessage(`On the timeline now: ${found.join(", ")}. Press play. Tap anything to change it${canAskClaude ? ", or tell me what to change" : ""}.`);
+  if (found.length) addMessage(`On the timeline now: ${found.join(", ")}. Press play. Tap anything to change it${canAskClaude ? ", or tell me what to change" : ""}.`);
 }
 
 /** Let Claude edit every video on the timeline, or change the edits it made. */
-async function claudeEdit(wish = "") {
+async function claudeEdit(wish = "", fresh = false) {
   if (!canAskClaude) { openTab("auto"); return; }
+  $("likedBox").open = false; // the room is for the chat
   for (const p of photos) photoIds.set(p.name, p.id);
-  let from = ""; // a link in what was asked: a video to edit it like
-  [from, wish] = linkIn(wish);
-  asked.forEach((text, i) => { const [link, rest] = linkIn(text); from ||= link; asked[i] = rest; });
-  if (from) await liked.use(from);
-  const list = usedMedia(), again = !from && wish && list.every((m) => made.has(m.id));
+  const list = usedMedia(), again = !fresh && wish && list.every((m) => made.has(m.id));
   if (!again && wish && !asked.includes(wish)) asked.push(wish);
   stopClaude(false);
   const status = (text, value = null) => say(text, { value, canStop: true }), edits = [];
@@ -1675,7 +1689,7 @@ async function claudeEdit(wish = "") {
     const both = (text, value) => { status(text, value); live.status(text); };
     let id;
     try {
-      id = again ? await changeEdit(made.get(m.id).id, wish, both, live.events)
+      id = again ? await changeEdit(made.get(m.id).id, { wish, ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, live.events)
       : await editWithClaude(m.file, { model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), team: $("autoTeam").checked, photos, speech: $("autoSpeech").checked, liked: liked.id(),
         words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })) }, both, live.events);
       await live.finish();
@@ -1683,12 +1697,173 @@ async function claudeEdit(wish = "") {
     edits.push({ m, id, ...(await getEdit(id)) });
   }
   if (!again) made.clear();
-  await applyEdits(edits);
+  if (edits.every((e) => e.same)) for (const { m, id, plan, like } of edits) made.set(m.id, { id, plan, like });
+  else await applyEdits(edits);
+  for (const e of edits) {
+    for (const o of e.looks || []) await useLook(o, e.m, status);
+    if (e.reply) addMessage(e.reply);
+  }
+}
+
+/** The looks Claude may choose by name in the chat: { kind: { id: label } }. */
+function readyLooks() {
+  const names = (o) => Object.fromEntries(offered(o).filter(([k]) => !gone.has(k)).map(([k, v]) => [k, v.label || v]));
+  return { caption: names(STYLES), text: names(MOVES), scene: Object.fromEntries(offered(TEMPLATES).filter(([, t]) => t.recipe).map(([k, t]) => [k, t.label])), transition: names(TRANSITIONS), grade: names(GRADES) };
+}
+/** Put a look on the video that Claude chose, or first let it write a new one. */
+async function useLook(o, m, status) {
+  let id = o.use;
+  if (o.make) {
+    const prompt = `${promptFor(o.kind)}\n\nThere is no picture this time. This is what the user wants, in words: ${o.make}`;
+    let answer = await askForLook(prompt, status), got = readRecipe(answer, o.kind);
+    if (!got.recipe) {
+      answer = await askForLook(`${prompt}\n\nYour last answer was:\n${answer}\n\nIt can't be used: ${got.problems.slice(0, 12).join("; ")}. Answer with the whole corrected JSON.`, status);
+      got = readRecipe(answer, o.kind);
+    }
+    if (!got.recipe) return addMessage(`The new ${KINDS[o.kind].toLowerCase()} look didn't work out, so it is not in the video. Describe it in another way and I'll try again.`);
+    id = saveRecipe(got.recipe).id;
+    renderLooks();
+    addMessage(`New look: ${got.recipe.name}. You can use it again from Effects & Presets.`);
+  }
+  const at = (t) => { // seconds in the original video -> on the timeline
+    let from = 0;
+    for (const c of P.clips) {
+      if (c.mediaId === m.id && t < c.e) return from + Math.max(0, t - c.s);
+      from += c.e - c.s;
+    }
+    return from;
+  };
+  const start = Math.min(at(o.start || 0), Math.max(0, total - 0.5)), end = Math.min(total, Math.max(start + 0.5, at(o.end || 0))), text = String(o.text || "").slice(0, 200);
+  change(() => {
+    if (o.kind === "caption") Object.assign(P, styleDefaults(id), { showCaptions: true });
+    else if (o.kind === "grade") P.grade = gradeFrom(id);
+    else if (o.kind === "transition") P.clips = P.clips.map((c, i) => ({ ...c, tr: i ? id : "" }));
+    else {
+      P.showGraphics = true;
+      if (o.kind === "scene") {
+        const g = makeScene({ tpl: id, start, end });
+        if (text && g.texts?.length) g.texts = [text, ...g.texts.slice(1)];
+        P.graphics.push(g);
+      } else P.graphics.push({ id: uid(), move: id, by: null, speed: 1, out: false, text: text || "Your text", font: "inter", color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#ffffff", size: 1, x: o.x ?? 0.5, y: o.y ?? 0.3, behind: false, start, end });
+    }
+  });
+}
+
+// ---------- the chat is kept, with its edit (see chats.js) ----------
+function everything() {
+  if (!messages.length && !media.size) return null;
+  const files = new Map([...media.values()].map((m) => [m.id, m.file])), used = new Set(P.graphics.map((g) => g.image));
+  for (const [id, f] of photoFiles) files.set(id, f);
+  for (const p of photos) used.add(p.id);
+  for (const id of [...files.keys()]) if (photoFiles.has(id) && !used.has(id)) files.delete(id);
+  const sounds = [...soundFiles].filter(([k]) => P.graphics.some((g) => g.sound === k));
+  for (const [k, f] of sounds) files.set(k, f);
+  const title = messages.find((o) => o.mine)?.text || [...media.values()][0]?.name || "Chat";
+  return { files, lost: lostFiles, chat: {
+    title: title.slice(0, 80), messages, project: P, asked, edits: [...made.values()].map((e) => e.id), made: [...made],
+    media: [...media.values()].map((m) => ({ id: m.id, name: m.name, type: m.file.type, words: m.words })),
+    pictures: [...photoFiles].filter(([id]) => files.has(id)).map(([id, f]) => ({ id, name: f.name, type: f.type, how: photoWays.get(id) || "cut" })),
+    photos: photos.map(({ name, id }) => ({ name, id })), photoIds: [...photoIds], liked: liked.id(), sounds: sounds.map(([id, f]) => ({ id, name: f.name, type: f.type })),
+  } };
+}
+const lostFiles = []; // of this chat; they stay on the computer, in case they open next time
+let opened = false;
+async function openKept() {
+  say("Opening the chat", { value: null });
+  const c = await openChat(), file = async (o) => { hasFile(o.id); return new File([await openFile(o.id)], o.name, { type: o.type }); };
+  skipIds(JSON.stringify(c));
+  for (const { text, mine } of c.messages) addMessage(text, mine);
+  if (!c.messages.length) $("talk").replaceChildren();
+  const lost = [];
+  for (const o of c.media) {
+    try {
+      const m = await loadMedia(await file(o), $("sources"), () => { queueStrips(); renderMedia(); });
+      Object.assign(m, { id: o.id, words: o.words });
+      media.set(m.id, m);
+    } catch (err) { console.error(err); lost.push(o.name); lostFiles.push(o.id); }
+  }
+  for (const o of c.pictures) {
+    try {
+      const f = await file(o);
+      pictures.set(o.id, o.how === "plain" ? await createImageBitmap(f) : await preparePhoto(f, o.how === "whole"));
+      photoFiles.set(o.id, f);
+      photoWays.set(o.id, o.how);
+    } catch (err) { console.error(err); lost.push(o.name); lostFiles.push(o.id); }
+  }
+  for (const o of c.sounds) try { await addSoundFile(await file(o), o.id); } catch (err) { console.error(err); lost.push(o.name); lostFiles.push(o.id); }
+  for (const o of c.photos) if (pictures.has(o.id)) {
+    const preview = await previewOf(pictures.get(o.id));
+    photos.push({ ...o, preview, url: URL.createObjectURL(preview) });
+    photoCount = Math.max(photoCount, +o.name.split("-")[1]);
+  }
+  showPhotos();
+  for (const [k, v] of c.photoIds) photoIds.set(k, v);
+  for (const [k, v] of c.made) made.set(k, v);
+  asked.push(...c.asked);
+  if (c.liked) await liked.restore(c.liked);
+  Object.assign(P, c.project);
+  for (const k of ["clips"]) P[k] = P[k].filter((o) => media.has(o.mediaId)); // a video that didn't arrive
+  if (!STYLES[P.style]) Object.assign(P, styleDefaults("clean")); // a look that was deleted since
+  refresh();
+  setScale(fitScale());
+  renderMedia();
+  renderSounds();
+  show(0);
+  opened = true;
+  return lost.length ? `Could not be opened: ${lost.join(", ")}` : "";
+}
+function startChats() {
+  $("chatBar").hidden = false;
+  $("newChat").onclick = () => { if (!busy) goTo(""); };
+  $("chatsBtn").onclick = () => {
+    const box = $("chats");
+    box.hidden = !box.hidden;
+    if (!box.hidden) listChats(box.firstElementChild).catch((err) => say(err.message, { bad: true }));
+  };
+  $("chatSettings").onclick = () => openPanel("auto", showFolder);
+  $("micBtn").onclick = async () => {
+    if (isRecording()) return stopRecording();
+    if (busy) return say("Wait until this is done, then speak.");
+    try {
+      const { done } = await recordVoice();
+      $("micBtn").classList.add("on");
+      $("wish").placeholder = "Listening. Tap the microphone again when you are done";
+      const sound = await done;
+      $("micBtn").classList.remove("on");
+      await task(async () => {
+        stopClaude(false);
+        const text = await hearVoice(sound, (t, value = null) => say(t, { value, canStop: true }));
+        if (!text) return "I didn't hear any words. Try again, closer to the microphone.";
+        $("wish").value = `${$("wish").value} ${text}`.trim();
+        sizeWish();
+        $("wish").focus();
+        return "Check the text, then send it.";
+      });
+    } catch (err) { say(err.message, { bad: true }); }
+  };
 }
 
 $("stopBtn").onclick = () => { stopClaude(); $("stopBtn").hidden = true; };
 
-const liked = likedBox($("likedBox"), { task, say, begin: () => stopClaude(false), changed: () => renderControls() });
+/** The edit from zero, in the manner of the video in the "liked" box. */
+const editLike = () => {
+  if (P.clips.length) return claudeEdit("", true);
+  addMessage("I know how that video is edited now. Now add your own video.");
+};
+const liked = likedBox($("likedBox"), { task, say, begin: () => stopClaude(false), edit: editLike, ready: () => P.clips.length > 0 });
+/** Do what was written. A link to a video in it means: edit mine like that one. */
+async function todo(text) {
+  const [link, rest] = linkIn(text);
+  if (!link) return claudeEdit(text);
+  try { await liked.use(link); } catch (err) {
+    if (err.name === "Stopped") throw err;
+    console.error(err);
+    return addMessage(err.message);
+  }
+  if (P.clips.length) return claudeEdit(rest, true);
+  if (rest) asked.push(rest);
+  return editLike();
+}
 let canAskClaude = false;
 const asked = []; // what was typed before there was a video
 function send() {
@@ -1699,14 +1874,14 @@ function send() {
   order(text);
 }
 const next = []; // what was asked while something else was running
-/** Something to do for Claude, from the chat or the Claude panel. Without a video it waits for one. */
+/** Something to do for Claude. Without a video it waits for one. */
 function order(text) {
   if (text) addMessage(text, true);
   if (busy) {
     next.push(text);
     return addMessage("Got it. I'll do that right after this.");
   }
-  if (P.clips.length) return task(() => claudeEdit(text));
+  if (P.clips.length || (canAskClaude && linkIn(text)[0])) return task(() => todo(text));
   asked.push(text);
   addMessage("Got it. Now add the video.");
 }
@@ -1714,7 +1889,7 @@ function order(text) {
 function goOn(failed) {
   const text = next.splice(0).filter(Boolean).join("\n");
   if (!text) return;
-  if (!failed && P.clips.length) return task(() => claudeEdit(text));
+  if (!failed && P.clips.length) return task(() => todo(text));
   $("wish").value = text;
   sizeWish();
 }
@@ -1748,7 +1923,9 @@ async function startLocal() {
   $("autoWhy").textContent = "Connect your Claude account once. Claude can then edit the videos you add, and answer in the chat. If Claude Code is missing on this computer, it is installed first.";
   await lookForClaude();
   if (!id) {
-    openTab("auto");
+    startChats();
+    if (isOldChat) await task(openKept);
+    if (!isOldChat || opened) keepWith(() => (busy && !media.size ? null : everything())); // never over a chat that didn't open
     return;
   }
   $("talk").replaceChildren();
@@ -1764,10 +1941,10 @@ async function addFiles(files) {
   const videos = [...files].filter((f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));
   if (!videos.length) return;
   const fresh = !P.clips.length;
-  if (fresh && canAskClaude) openTab("auto");
+  if (fresh && canAskClaude) openPanel("chat", showFolder);
   await task(async () => {
     for (const f of videos) await addVideo(f);
-    return fresh && canAskClaude && ($("autoStart").checked || asked.length) ? claudeEdit() : "";
+    return fresh && canAskClaude && ($("autoStart").checked || asked.length || liked.id()) ? claudeEdit() : "";
   });
 }
 async function addVideo(file) {
@@ -2061,6 +2238,15 @@ for (const [kind, label] of Object.entries(KINDS)) {
   $("scriptKinds").append(b);
 }
 const gone = new Map(); // looks taken off the shelf that this video may still use
+/** One picture of a video, small and without a grade. */
+async function frameAt(id, src, size) {
+  const { video, duration } = media.get(id), c = document.createElement("canvas"), k = size / Math.max(view.width, view.height), [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, view.width, view.height);
+  c.width = Math.round(view.width * k);
+  c.height = Math.round(view.height * k);
+  await seek(video, Math.max(0, Math.min(src, duration - 0.03)));
+  c.getContext("2d", { willReadFrequently: true }).drawImage(video, cx, cy, cw, ch, 0, 0, c.width, c.height);
+  return c;
+}
 const colour = colourPanel($("colour"), {
   P: () => P, change, input, choice, button, field, say, task, repaint, picture, view, drag, offered, gone,
   busy: () => busy, exporting: () => exporting, free: () => { busy = false; }, // a task hands over to a change that can be undone
@@ -2074,15 +2260,7 @@ const colour = colourPanel($("colour"), {
   thumb: (c) => { const m = media.get(c.mediaId); return m.thumbs[Math.min(m.thumbs.length - 1, Math.floor((c.s + c.e) / 2 / m.thumbEvery))]; },
   leave: () => { closeColour(); openTab("library"); },
   mask: personFor, person: () => { if (!personReady()) startPerson(); },
-  /** One picture of a video, small and without a grade. */
-  async frameAt(id, src, size) {
-    const { video, duration } = media.get(id), c = document.createElement("canvas"), k = size / Math.max(view.width, view.height), [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, view.width, view.height);
-    c.width = Math.round(view.width * k);
-    c.height = Math.round(view.height * k);
-    await seek(video, Math.max(0, Math.min(src, duration - 0.03)));
-    c.getContext("2d", { willReadFrequently: true }).drawImage(video, cx, cy, cw, ch, 0, 0, c.width, c.height);
-    return c;
-  },
+  frameAt,
   back: () => show(T),
   saveLook: (code) => openScript("grade", null, code),
 });
@@ -2103,7 +2281,7 @@ function openTab(tab) {
   if (tab !== "color") closeColour();
   document.body.dataset.tab = tab;
   for (const b of $("rail").children) b.classList.toggle("on", b.dataset.tab === tab);
-  if (tab === "color") colour.enter(); else openPanel(tab, showFolder);
+  if (tab === "color") colour.enter(); else openPanel(tab === "auto" && isLocal ? "chat" : tab, showFolder);
 }
 function renderControls() {
   const none = !P.clips.length;
@@ -2117,9 +2295,9 @@ function renderControls() {
   $("empty").hidden = !none && canAskClaude;
   $("ask").hidden = !canAskClaude;
   $("quick").hidden = none || canAskClaude;
-  $("autoBtn").textContent = none ? "Add a video and let Claude edit it" : made.size ? "Make this change" : "Let Claude edit it";
+  $("likedBox").hidden = !canAskClaude;
+  $("autoBtn").hidden = none || !!liked.id() || !canAskClaude || busy || made.size > 0;
   $("againBtn").hidden = !made.size;
-  $("orderHint").textContent = made.size ? "Claude changes only what you ask for and leaves the rest." : "Write it in your own words, in any language. Leave it empty and Claude decides by itself.";
   $("wish").placeholder = made.size && !none ? "Tell Claude what to change" : "Tell Claude what you want";
   $("facts").hidden = none;
   const facts = [[clock(total), "long"], [P.clips.length, P.clips.length === 1 ? "clip" : "clips"], [captions.length, captions.length === 1 ? "caption" : "captions"], [P.graphics.filter((g) => !g.sound).length, P.graphics.filter((g) => !g.sound).length === 1 ? "graphic" : "graphics"]];
@@ -2243,14 +2421,7 @@ $("minSilence").oninput = $("padding").oninput = sliders;
 $("file").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
 $("captionBtn").onclick = $("quickCaptions").onclick = () => task(makeCaptions);
 $("cutBtn").onclick = $("quickCut").onclick = () => task(cutPauses);
-$("autoBtn").onclick = () => {
-  const text = $("order").value.trim();
-  if (made.size && !text) return $("order").focus();
-  $("order").value = "";
-  const none = !P.clips.length;
-  order(text);
-  if (none) $("file").click();
-};
+$("autoBtn").onclick = () => task(() => claudeEdit());
 $("againBtn").onclick = () => task(() => { made.clear(); return claudeEdit(); });
 $("composer").onsubmit = (e) => { e.preventDefault(); send(); };
 $("wish").oninput = sizeWish;
@@ -2359,7 +2530,7 @@ for (const type of ["dragover", "dragleave", "drop"]) addEventListener(type, (e)
   document.body.classList.toggle("dropping", type === "dragover");
   if (type === "drop") addFiles(e.dataTransfer.files);
 });
-addEventListener("beforeunload", (e) => { if (undoStack.length) e.preventDefault(); });
+addEventListener("beforeunload", (e) => { if (undoStack.length && !isLocal) e.preventDefault(); }); // the app keeps it with the chat
 
 sliders();
 renderMedia();

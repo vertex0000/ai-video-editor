@@ -76,7 +76,13 @@ export async function editWithClaude(file, { model, language, wish, team, photos
 }
 
 /** Ask Claude to change an edit it made. */
-export async function changeEdit(id, wish, onStatus, onEvents) {
+export async function changeEdit(id, { wish, ready, talk }, onStatus, onEvents) {
   onStatus("Asking Claude");
-  return finish(await post(`/api/edits/${id}/change`, wish), onStatus, onEvents);
+  return finish(await post(`/api/edits/${id}/change`, JSON.stringify({ wish, ready, talk })), onStatus, onEvents);
 }
+
+/** Claude's answer to a prompt about a new look (see recipe.js). */
+export const askForLook = async (prompt, onStatus) => (await finish(await post("/api/look", prompt), onStatus)).text;
+
+/** What was said into the microphone, as text. */
+export const hearVoice = async (sound, onStatus) => (await finish(await post("/api/voice", sound), onStatus)).text;

@@ -101,6 +101,8 @@ export function keepSegments(silences, duration, padding = 0.15, minKeep = 0.2) 
 
 let nextId = 1;
 export const uid = () => `i${nextId++}`;
+/** After opening a kept project: new ids must not repeat the ones in it. */
+export const skipIds = (json) => { for (const [, n] of json.matchAll(/"i(\d+)"/g)) nextId = Math.max(nextId, +n + 1); };
 
 export const clipsLength = (clips) => clips.reduce((n, c) => n + (c.e - c.s), 0);
 export const clipStart = (clips, i) => clipsLength(clips.slice(0, i));

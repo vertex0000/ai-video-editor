@@ -45,6 +45,8 @@ Claude Code needs a Pro plan or higher. Without it, the Claude app can still mak
 
 **The live screen:** while Claude works, a screen shows each agent with its own cursor, a log, what it is writing, and the timeline filling up. All of it is their real work: a cursor goes to what its agent has just written and stands still while the agent thinks. *Hide* brings back the editor while they go on; *Stop* ends the work at once. It asks Claude nothing extra.
 
+**Like a video you liked:** open *Make it like a video you liked* in the chat and choose that video's file or a screen recording of it. The computer measures its cuts, beat, kinds of transitions and colours for free; Claude sees pictures of it in the same single request that makes your edit. The chat says what was taken over and what this editor can't do. A link works only if it leads straight to a video file: Instagram, YouTube, Pinterest, TikTok and similar sites don't let apps read their videos. Footage, music and words of the other video are never copied.
+
 **Photos:** *Add photos for the edit* in the Claude panel, before you press *Let Claude edit it*. Small copies go to Claude, and the photos can appear under 3D titles. People are cut out by themselves. For things and animals use a PNG with a see-through background; any other photo is shown whole. For the bright pink and teal look, tell Claude "GTA style: 3D titles, pill captions, teal and pink".
 
 **In the Claude app:** say "Edit `C:\Users\you\Videos\reel1.mp4`". The finished edit opens in the editor.

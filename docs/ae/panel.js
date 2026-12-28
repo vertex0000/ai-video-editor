@@ -234,7 +234,7 @@ async function fonts(id, kind, text) {
 }
 
 let words = null, heardFrom = ""; // what was said, kept while trying other styles
-let language = "", quality = "base";
+let language = "", quality = "auto-small";
 function captionSheet(id) {
   const st = STYLES[id], s = { highlight: st.highlight, color: st.color, scale: 1, y: st.y || 0.72, maxWords: st.maxWords };
   const text = input("area", words ? words.map((w) => w.word).join(" ") : "", () => {}), from = el("p", "hint", words ? heardFrom : "Listen to a layer, open a words file, or type the words.");
@@ -257,7 +257,7 @@ function captionSheet(id) {
   });
   file.append(pick);
   return [
-    row(field("Language", choice([["", "Auto detect"], ["en", "English"], ["hi", "Hindi, in Hinglish"]], language, (v) => { language = v; })), field("Quality", choice([["tiny", "Fast"], ["base", "Better"], ["small", "Best, slow"]], quality, (v) => { quality = v; }))),
+    row(field("Language", choice([["", "Auto detect"], ["en", "English"], ["hi", "Hindi, in Hinglish"]], language, (v) => { language = v; })), field("Quality", choice([["auto-small", "Automatic, Best for Hindi"], ["tiny", "Fast"], ["base", "Better"], ["small", "Best, slow"]], quality, (v) => { quality = v; }))),
     button("Listen to the selected layer", () => job("Reading the sound of the layer...", async () => {
       const heard = await ask("listen"), length = heard.samples.length / 16000;
       const list = await transcribe({ samples: heard.samples, duration: length, name: "the layer" }, quality, language, (t) => say(`${t}...`));
