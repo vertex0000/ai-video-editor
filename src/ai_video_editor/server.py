@@ -48,7 +48,7 @@ def _check(path: str) -> str:
 _watched: dict[tuple, Job] = {}
 
 
-def _watching(path: str, model_size: str = "small", language: str | None = None) -> Job:
+def _watching(path: str, model_size: str = "auto", language: str | None = None) -> Job:
     key = (path, os.path.getmtime(path), model_size, language)
     if key not in _watched or _watched[key].error:
         _watched[key] = Job(lambda say: watch(path, model_size=model_size, language=language, on_status=say))
@@ -56,11 +56,11 @@ def _watching(path: str, model_size: str = "small", language: str | None = None)
 
 
 @mcp.tool(structured_output=False)
-def watch_video(video_path: str, language: str | None = None, model_size: str = "small") -> list:
+def watch_video(video_path: str, language: str | None = None, model_size: str = "auto") -> list:
     """Hear and see a video, so you can edit it: every spoken word with its time, sheets of still pictures,
     and how to write the edit plan for open_edit. Call again with the same values while it is still working.
 
-    language: "en", "hi", ... or leave empty to detect it. For Hindi, model_size "medium" hears better but is slower.
+    language: "en", "hi", ... or leave empty to detect it. model_size "auto" takes a larger speech AI for Hindi.
     """
     path = _check(video_path)
     job = _watching(path, model_size, language)
@@ -104,7 +104,7 @@ def list_caption_styles() -> dict:
 
 
 @mcp.tool()
-def transcribe(video_path: str, model_size: str = "small", language: str | None = None) -> dict:
+def transcribe(video_path: str, model_size: str = "auto", language: str | None = None) -> dict:
     """Speech to text with a timestamp for every word. Saves <video>.transcript.json next to the video.
 
     model_size: tiny / base / small / medium / large-v3 (bigger = more accurate, slower).
@@ -184,7 +184,7 @@ def edit_video(
     min_silence: float = 0.5,
     padding: float = 0.15,
     captions: bool = True,
-    model_size: str = "small",
+    model_size: str = "auto",
     language: str | None = None,
     font: str | None = None,
     max_words: int | None = None,

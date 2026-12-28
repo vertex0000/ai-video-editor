@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Source+Sans+3:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=Exo+2:ital,wght@1,800&family=Inter+Tight:wght@500;700&family=Bebas+Neue&family=Caveat:wght@700&family=Instrument+Serif&family=Oswald:wght@500;700&family=Archivo+Black&family=Playfair+Display:wght@500;800&family=Space+Grotesk:wght@500;700&family=Bangers&family=Permanent+Marker&family=Pacifico&family=Poppins:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=22">
-<link rel="stylesheet" href="panels.css?v=22">
+<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="panels.css?v=25">
 </head>
 <body data-tab="library">
 
@@ -26,6 +26,8 @@
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
   <symbol id="i-split" viewBox="0 0 24 24"><path d="M12 3v18M8 7H4v10h4M16 7h4v10h-4"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.500" y="8.500" width="11.500" height="11.500" rx="2"/><path d="M15.500 8.500V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.500a2 2 0 0 0 2 2h2.500"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><path d="M8.500 5.500H6.500a1.500 1.500 0 0 0-1.500 1.500v12a1.500 1.500 0 0 0 1.500 1.500h11a1.500 1.500 0 0 0 1.500-1.500V7a1.500 1.500 0 0 0-1.500-1.500h-2M8.500 3.500h7v4h-7zM12 11v6M9 14l3 3 3-3"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-3"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5.500 5.500 0 0 0 0 11h3"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path class="solid" d="M7 4.500v15l12.500-7.500z"/></symbol>
@@ -160,12 +162,18 @@
       </label>
       <label class="f">Quality
         <select id="model">
+          <option value="auto" selected>Automatic, the largest for Hindi</option>
           <option value="tiny">Fast (40 MB download)</option>
-          <option value="base" selected>Better (80 MB)</option>
-          <option value="small">Best, slow (250 MB)</option>
+          <option value="base">Better (80 MB)</option>
+          <option value="small">Good, slow (250 MB)</option>
+          <option value="large">Best (760 MB, needs a graphics card)</option>
         </select>
       </label>
+<<<<<<< HEAD
       <p class="hint">The speech AI downloads once, then it is saved in your browser. Hindi always uses Best, because the others get many words wrong.</p>
+=======
+      <p class="hint">The speech AI downloads once, then it is saved in your browser. Automatic takes the largest one for Hindi (760 MB) if this computer can run it, else the 250 MB one. Choosing the language yourself also helps.</p>
+>>>>>>> origin/main
       <button class="link" id="wordsBtn" data-task>Save the words for After Effects (.json)</button>
       <label class="link">Use a saved transcript (.json)
         <input type="file" id="transcriptFile" accept=".json,application/json" class="sr">
@@ -276,6 +284,8 @@
       <button id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
       <button id="redoBtn" title="Redo (Ctrl+Y)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
       <button id="splitBtn" title="Split at the playhead (S)" aria-label="Split"><svg><use href="#i-split"/></svg></button>
+      <button id="copyBtn" title="Copy selected (Ctrl+C)" aria-label="Copy"><svg><use href="#i-copy"/></svg></button>
+      <button id="pasteBtn" title="Paste at the playhead (Ctrl+V)" aria-label="Paste"><svg><use href="#i-paste"/></svg></button>
       <button id="deleteBtn" title="Delete selected (Delete)" aria-label="Delete"><svg><use href="#i-trash"/></svg></button>
     </span>
     <span class="group play">
@@ -380,6 +390,6 @@
 </dialog>
 
 <div class="offscreen" id="sources"></div>
-<script type="module" src="app.js?v=22"></script>
+<script type="module" src="app.js?v=25"></script>
 </body>
 </html>

@@ -1,21 +1,21 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=22";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=22";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=22";
-import { ICONS } from "./icons.js?v=22";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=22";
-import { place as scenery } from "./place.js?v=22";
-import { preparePhoto, previewOf } from "./photo.js?v=22";
-import { drawTry } from "./tryout.js?v=22";
-import { MOVES, drawMove } from "./moves.js?v=22";
-import { buildEdit } from "./auto.js?v=22";
-import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=22";
-import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=22";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude } from "./claude.js?v=22";
-import { hinglishWords } from "./hinglish.js?v=22";
-import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=22";
+} from "./core.js?v=25";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=25";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=25";
+import { ICONS } from "./icons.js?v=25";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=25";
+import { place as scenery } from "./place.js?v=25";
+import { preparePhoto, previewOf } from "./photo.js?v=25";
+import { drawTry } from "./tryout.js?v=25";
+import { MOVES, drawMove } from "./moves.js?v=25";
+import { buildEdit } from "./auto.js?v=25";
+import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=25";
+import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=25";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit, connectClaude } from "./claude.js?v=25";
+import { hinglishWords } from "./hinglish.js?v=25";
+import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=25";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -27,11 +27,11 @@ const photoFiles = new Map(); // id of a title's photo -> its file, to prepare i
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=22";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=22";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=22";
-import { startPanels, openPanel, placePanels } from "./panels.js?v=22";
-import { startLook, showFolder } from "./aelook.js?v=22";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=25";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=25";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=25";
+import { startPanels, openPanel, placePanels } from "./panels.js?v=25";
+import { startLook, showFolder } from "./aelook.js?v=25";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -42,6 +42,7 @@ function styleDefaults(name) {
 const media = new Map(); // id -> loaded video (never changes with undo)
 let P = { // everything undo can bring back
   clips: [], graphics: [], words: {}, // graphics also holds the sounds; they move with the cuts in the same way
+  edited: [], // captions changed by hand on the timeline: { id, start, end, words, at, size }; the times of their words go from 0 to 1
   gone: [], // what was deleted from Claude's edit, so that it stays away when Claude changes the edit
   ...styleDefaults("stack"), capSize: 1, capX: 0.5, capY: 0.72, maxWords: "",
   behind: false, behindY: 0.3, // stack captions behind the person, and how high
@@ -53,7 +54,7 @@ let P = { // everything undo can bring back
 let undoStack = [], redoStack = [], lastKey = null, lastKeyAt = 0;
 let lastCut = null; // lets "cut the pauses" run again with new settings from the uncut version
 let total = 0, words = [], captions = [], look = null; // worked out from P
-let selected = null; // { type: "clip" | "graphic", id } or { type: "caption", start }
+let selected = null; // { type: "clip" | "graphic", id } or { type: "caption", start, id }; only captions in P.edited have an id
 let T = 0; // playhead, seconds
 let busy = false, exporting = false;
 
@@ -76,6 +77,7 @@ function change(fn, key) {
 }
 function setClips(clips) {
   P.graphics = remapItems(P.graphics, P.clips, clips);
+  P.edited = remapItems(P.edited, P.clips, clips);
   P.clips = clips;
 }
 function timeTravel(from, to) {
@@ -88,10 +90,14 @@ function timeTravel(from, to) {
   refresh();
 }
 
+function findCaptions() {
+  words = timelineWords(P.clips, P.words);
+  if (P.edited.length) words = [...words, ...P.edited.flatMap(capWords)].sort((a, b) => a.start - b.start);
+  captions = chunkWords(words, parseInt(P.maxWords, 10) || STYLES[P.style].maxWords);
+}
 function refresh() {
   total = clipsLength(P.clips);
-  words = timelineWords(P.clips, P.words);
-  captions = chunkWords(words, parseInt(P.maxWords, 10) || STYLES[P.style].maxWords);
+  findCaptions();
   const st = STYLES[P.style];
   look = { ...st, font: P.font, color: P.textColor, highlight: P.highlight, upper: P.caps, glow: P.glow, scale: P.capSize, x: P.capX, y: P.capY, behindY: P.behindY, frontX: P.frontX, frontY: P.frontY };
   if (P.font !== st.font) look.keyFont = null; // a chosen font also applies to the big word
@@ -194,6 +200,7 @@ function moveOf(g) {
   const m = MOVES[g.move] || MOVES.rise;
   return { ...m, by: g.by || m.by, dur: m.dur / g.speed, each: m.each / g.speed, out: g.out };
 }
+const sized = (style, cap) => (cap.chunk.size ? { ...style, scale: style.scale * cap.chunk.size } : style);
 function paint(video, t, clip) {
   const W = view.width, H = view.height, zoom = zoomAt(captions, t, P.zoom);
   drawFrame(ctx, video, zoom);
@@ -207,12 +214,12 @@ function paint(video, t, clip) {
   const person = (capBehind || scene?.behind || shown.some((g) => g.behind)) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
   if (scene) drawScene(ctx, scene, t, W, H, pictures.get(scene.image));
   shown.filter((g) => g.behind).forEach(draw);
-  if (capBehind) drawCaption(ctx, cap, look, W, H, t, "back");
+  if (capBehind) drawCaption(ctx, cap, sized(look, cap), W, H, t, "back");
   if (person) ctx.drawImage(person, 0, 0);
   shown.filter((g) => !g.behind).forEach(draw);
   // white words would vanish on a light scene
   const on = scene && isLight(scene.bg) && look.layout !== "pill" ? { ...look, color: "#15161c", highlight: isLight(look.highlight) ? (isLight(scene.color) ? "#15161c" : scene.color) : look.highlight, glow: 0 } : look;
-  if (cap) drawCaption(ctx, cap, on, W, H, t, capBehind ? "front" : "all");
+  if (cap) drawCaption(ctx, cap, sized(on, cap), W, H, t, capBehind ? "front" : "all");
   boxes = null;
   showPicked();
 }
@@ -243,7 +250,7 @@ function movable() {
   if (boxes) return boxes;
   const { cap, capBehind, scene, shown } = onScreen(T), list = [];
   const add = (item, box) => box && list.push({ ...item, box });
-  const caption = (part) => add({ cap, part }, boundsOf((c, W, H) => drawCaption(c, cap, look, W, H, cap.chunk.end, part)));
+  const caption = (part) => add({ cap, part }, boundsOf((c, W, H) => drawCaption(c, cap, sized(look, cap), W, H, cap.chunk.end, part)));
   const graphic = (g) => add({ g }, boundsOf((c, W, H) => (g.move ? drawTitle(c, { ...g, still: true }, T, W, H) : drawerOf(g)(c, g, T, W, H))));
   if (cap) caption(capBehind ? "front" : "all");
   shown.filter((g) => !g.behind).reverse().forEach(graphic);
@@ -263,7 +270,7 @@ function under(e) {
   const hits = movable().filter(({ box: [l, t, r, b] }) => x > l - near && x < r + near && y > t - near && y < b + near);
   return hits.find(isPicked) || hits[0]; // what is already picked wins over what lies on top of it
 }
-const isPicked = (o) => (o.g ? isOn("graphic", o.g.id) : selected?.type === "caption" && Math.abs(selected.start - o.cap.chunk.start) < 0.001);
+const isPicked = (o) => (o.g ? isOn("graphic", o.g.id) : isCap(o.cap.chunk));
 
 function showPicked() {
   const frame = $("picked"), hit = !run && selected && selected.type !== "clip" && P.clips.length && movable().filter(isPicked);
@@ -280,7 +287,7 @@ function placeOf(o) {
   if (o.g) return [P.graphics.find((g) => g.id === o.g.id), "x", "y"];
   if (o.part === "front") return [P, "frontX", "frontY"];
   const w = o.cap.chunk.words.find((v) => v.at);
-  if (w) return [P.words[w.mediaId][w.index].at, 0, 1];
+  if (w) return [w.cap ? P.edited.find((c) => c.id === w.cap).at : P.words[w.mediaId][w.index].at, 0, 1];
   return [P, "capX", o.part === "back" ? "behindY" : "capY"];
 }
 view.addEventListener("pointerdown", (e) => {
@@ -291,7 +298,7 @@ view.addEventListener("pointerdown", (e) => {
   if (!o) return select(null);
   e.preventDefault();
   pickedPart = o.part ?? null;
-  if (!isPicked(o)) select(o.g ? { type: "graphic", id: o.g.id } : { type: "caption", start: o.cap.chunk.start });
+  if (!isPicked(o)) select(o.g ? { type: "graphic", id: o.g.id } : pickCap(o.cap.chunk));
   const [from, kx, ky] = placeOf(o), x0 = from[kx], y0 = from[ky], p = picture();
   view.classList.add("moving");
   drag(e, (ev) => {
@@ -488,6 +495,13 @@ function place(node, start, end) {
   node.style.width = `${Math.max(3, x(end - start) - 1)}px`;
   return node;
 }
+/** Edges to drag, unless the item is too short on screen to leave room for dragging the item itself. */
+function grips(b, { start, end }) {
+  const w = x(end - start);
+  if (w >= 16) b.append(el("span", "grip l"), el("span", "grip r"));
+  b.classList.toggle("tiny", w < 34);
+  return b;
+}
 const isOn = (type, id) => selected?.type === type && selected.id === id;
 
 function renderTimeline() {
@@ -498,15 +512,14 @@ function renderTimeline() {
 
   $("laneCaps").replaceChildren(...captions.map((c) => {
     const text = c.words.map((w) => w.word).join(" ");
-    const b = place(el("button", "item" + (selected?.type === "caption" && Math.abs(selected.start - c.start) < 0.001 ? " on" : ""), text), c.start, c.end);
-    b.dataset.caption = c.start;
-    return b;
+    const b = place(el("button", "item" + (isCap(c) ? " on" : ""), text), c.start, c.end);
+    b.dataset.caption = captions.indexOf(c);
+    return grips(b, c);
   }));
   const item = (g) => {
     const b = place(el("button", "item" + (g.tpl ? " scene" : "") + (g.off ? " dim" : "") + (isOn("graphic", g.id) ? " on" : ""), g.sound ? soundName(g.sound) : g.text || TEMPLATES[g.tpl]?.label), g.start, g.end);
     b.dataset.graphic = g.id;
-    b.append(el("span", "grip l"), el("span", "grip r"));
-    return b;
+    return grips(b, g);
   };
   $("laneGfx").replaceChildren(...P.graphics.filter((g) => !g.sound).map(item));
   $("laneSnd").replaceChildren(...P.graphics.filter((g) => g.sound).map(item));
@@ -620,9 +633,11 @@ function drag(e, onMove, onEnd = () => {}) {
 content.addEventListener("pointerdown", (e) => {
   if (e.button || !total || busy) return;
   const grip = e.target.closest(".grip");
-  const clip = e.target.closest(".clip"), graphic = e.target.closest("[data-graphic]");
+  const clip = e.target.closest(".clip"), graphic = e.target.closest("[data-graphic]"), cap = e.target.closest("[data-caption]");
+  const mouse = e.pointerType === "mouse"; // a finger first picks a thing, so that it can still scroll the timeline
   if (graphic) return dragGraphic(e, graphic.dataset.graphic, grip);
-  if (clip && grip && isOn("clip", clip.dataset.clip)) return trimClip(e, clip.dataset.clip, grip.classList.contains("l"));
+  if (cap && (mouse || cap.classList.contains("on"))) return dragCaption(e, captions[cap.dataset.caption], grip);
+  if (clip && (mouse || isOn("clip", clip.dataset.clip))) return grip ? trimClip(e, clip.dataset.clip, grip.classList.contains("l")) : dragClip(e, clip.dataset.clip);
   if (e.target.closest(".ruler")) {
     stop();
     show(timeAt(e));
@@ -636,7 +651,7 @@ content.addEventListener("click", (e) => { // a click, unlike pointerdown, is no
   if (e.target.closest(".ruler") || dragged) return;
   stop();
   if (clip) select({ type: "clip", id: clip.dataset.clip });
-  else if (cap) select({ type: "caption", start: +cap.dataset.caption });
+  else if (cap) select(pickCap(captions[cap.dataset.caption]));
   else select(null);
   if (cap) show(getSelected().end - 0.03); // by then every word of it is on screen
   else if (e.detail) show(timeAt(e));
@@ -647,36 +662,190 @@ addEventListener("pointerdown", () => { dragged = false; }, true);
 
 function trimClip(e, id, isLeft) {
   stop();
-  const before = structuredClone({ clips: P.clips, graphics: P.graphics });
+  const before = structuredClone({ clips: P.clips, graphics: P.graphics, edited: P.edited });
   const i = before.clips.findIndex((c) => c.id === id), c = before.clips[i];
   const start = clipStart(before.clips, i), max = media.get(c.mediaId).duration;
   drag(e, (ev) => {
     const d = (ev.clientX - e.clientX) / scale;
-    if (!dragged) { if (Math.abs(ev.clientX - e.clientX) < 3) return; remember(); dragged = true; }
+    if (!dragged) { if (Math.abs(ev.clientX - e.clientX) < 3) return; remember(); dragged = true; selected = { type: "clip", id }; }
     const next = isLeft
       ? { ...c, s: Math.max(0, Math.min(c.e - 0.1, c.s + d)) }
       : { ...c, e: Math.min(max, Math.max(c.s + 0.1, c.e + d)) };
-    P.clips = before.clips;
-    P.graphics = before.graphics;
+    Object.assign(P, before);
     setClips(before.clips.with(i, next));
     refresh();
     show(isLeft ? start : start + next.e - next.s - 0.03);
   });
 }
 
+/** Drag a clip to another place in the order. */
+function dragClip(e, id) {
+  if (P.clips.length < 2) return;
+  const before = structuredClone({ clips: P.clips, graphics: P.graphics, edited: P.edited });
+  let at = before.clips.findIndex((c) => c.id === id);
+  const clip = before.clips[at], start = clipStart(before.clips, at), others = before.clips.filter((c) => c !== clip);
+  let saved = false;
+  drag(e, (ev) => {
+    if (!dragged) { if (Math.abs(ev.clientX - e.clientX) < 5) return; stop(); dragged = true; content.classList.add("moving"); select({ type: "clip", id }); }
+    const left = start + (ev.clientX - e.clientX) / scale;
+    const to = others.filter((c, i) => clipStart(others, i) + (c.e - c.s) / 2 < left).length;
+    if (to === at) return;
+    if (!saved) remember();
+    saved = true;
+    at = to;
+    Object.assign(P, structuredClone(before));
+    setClips(others.toSpliced(to, 0, clip));
+    refresh();
+  }, () => content.classList.remove("moving"));
+}
+
+/** Edges that a dragged thing sticks to: the playhead, the cuts, and the edges of the other things. */
+function edgesFor(own) {
+  const list = [0, total, T, ...P.clips.map((_, i) => clipStart(P.clips, i))];
+  for (const o of [...captions, ...P.graphics]) if (o !== own && o.id !== own.id) list.push(o.start, o.end);
+  return list;
+}
+function snap(edges, ...times) {
+  let by = 0, near = 6 / scale;
+  for (const t of times) for (const edge of edges) if (Math.abs(edge - t) < near) { near = Math.abs(edge - t); by = edge - t; }
+  return by;
+}
+
+// ---------- captions changed by hand ----------
+// A caption normally follows the spoken words of its video. Once it is moved, resized, split or pasted it is a thing of its own in P.edited.
+const isCap = (c) => selected?.type === "caption" && (selected.id || c.id ? selected.id === c.id : Math.abs(selected.start - c.start) < 0.001);
+const pickCap = (c) => ({ type: "caption", start: c.start, ...(c.id && { id: c.id }) });
+const capWords = (c) => c.words.map((w, i) => ({
+  word: w.word, start: c.start + w.start * (c.end - c.start), end: c.start + w.end * (c.end - c.start), cap: c.id, capEnd: c.end,
+  ...(w.key && { key: true }), ...(!i && c.at && { at: c.at }), ...(!i && c.size && { size: c.size }),
+}));
+/** Words with times on the timeline -> words with times from 0 to 1 in start..end. They stay with the speech if they fit, else they are squeezed. */
+function fitWords(list, start, end) {
+  const len = end - start, fits = list.every((w, i) => (!i || w.start >= start) && w.start < end - 0.05);
+  const a = fits ? start : list[0].start, span = fits ? len : Math.max(0.05, list.at(-1).end - a), part = (t) => Math.max(0, Math.min(1, (t - a) / span));
+  return list.map((w, i) => ({ word: w.word, start: i ? part(w.start) : 0, end: Math.max(part(w.end), part(w.start)), ...(w.key && { key: true }) }));
+}
+/** The caption as a thing of its own. A video that is on the timeline twice shares its words, so its other captions with these words come along. */
+function detach(cap) {
+  if (cap.id) return P.edited.find((c) => c.id === cap.id);
+  const keyOfWord = (w) => `${w.mediaId}:${w.index}`, taken = new Set(cap.words.map(keyOfWord));
+  let item, more = [cap];
+  while (more.length) {
+    for (const c of more) {
+      c.words.forEach((w) => taken.add(keyOfWord(w)));
+      const at = c.words.find((w) => w.at)?.at, o = { id: uid(), start: c.start, end: c.end, words: fitWords(c.words, c.start, c.end), ...(at && { at: [...at] }) };
+      P.edited.push(o);
+      if (c === cap) item = o;
+      c.id = o.id;
+    }
+    more = captions.filter((c) => !c.id && c.words.some((w) => taken.has(keyOfWord(w))));
+  }
+  for (const id of new Set([...taken].map((k) => k.slice(0, k.lastIndexOf(":"))))) P.words[id] = P.words[id].filter((_, i) => !taken.has(`${id}:${i}`));
+  findCaptions();
+  if (selected?.type === "caption" && !selected.id && Math.abs(selected.start - cap.start) < 0.001) selected.id = item.id;
+  return item;
+}
+const MIN_CAP = 0.2;
+let lastTap = null;
+function dragCaption(e, cap, grip) {
+  e.preventDefault();
+  stop();
+  const i = captions.indexOf(cap), left = grip?.classList.contains("l");
+  const near = grip && captions[left ? i - 1 : i + 1], edges = edgesFor(cap);
+  const again = lastTap && Date.now() - lastTap.at < 400 && Math.abs(lastTap.start - cap.start) < 0.001;
+  lastTap = again ? null : { at: Date.now(), start: cap.start };
+  select(pickCap(cap));
+  let item, side;
+  const from = { start: cap.start, end: cap.end, words: cap.words }, sideFrom = near && { start: near.start, end: near.end, words: near.words };
+  const shape = (o, was, start, end) => Object.assign(o, { start, end, words: fitWords(was.words, start, end) });
+  drag(e, (ev) => {
+    let d = (ev.clientX - e.clientX) / scale;
+    if (!dragged) {
+      if (Math.abs(ev.clientX - e.clientX) < 3) return;
+      remember();
+      dragged = true;
+      lastTap = null;
+      item = detach(cap);
+    }
+    if (!grip) {
+      d += snap(edges, from.start + d, from.end + d);
+      const start = Math.max(0, Math.min(total - (from.end - from.start), from.start + d));
+      Object.assign(item, { start, end: start + from.end - from.start });
+    } else {
+      // an edge pushes the edge of the next caption along, until that one is as short as it can be
+      d += snap(edges, (left ? from.start : from.end) + d);
+      const stopAt = left ? (near ? near.start + Math.min(MIN_CAP, sideFrom.end - sideFrom.start) : 0) : near ? sideFrom.end - Math.min(MIN_CAP, sideFrom.end - sideFrom.start) : total;
+      if (left) shape(item, from, Math.min(from.end - Math.min(MIN_CAP, from.end - from.start), Math.max(stopAt, from.start + d)), from.end);
+      else shape(item, from, from.start, Math.max(from.start + Math.min(MIN_CAP, from.end - from.start), Math.min(stopAt, from.end + d)));
+      const over = near && (left ? item.start < sideFrom.end : item.end > sideFrom.start);
+      if (over || side) {
+        side ||= detach(captions.find((c) => (near.id ? c.id === near.id : !c.id && Math.abs(c.start - near.start) < 0.001)));
+        shape(side, sideFrom, left ? sideFrom.start : Math.max(sideFrom.start, item.end), left ? Math.min(sideFrom.end, item.start) : sideFrom.end);
+      }
+    }
+    refresh();
+  }, () => {
+    if (dragged) return;
+    show(cap.end - 0.03); // by then every word of it is on screen
+    if (again) $("props").querySelector("textarea")?.focus();
+  });
+}
+
+// ---------- copy and paste ----------
+let copied = null; // { type, data }
+function copySelected() {
+  const s = getSelected();
+  if (!s || busy) return false;
+  const { id, start, end, at, size } = s, look = { start, end, ...(at && { at }), ...(size && { size }) };
+  copied = structuredClone({ type: selected.type, data: selected.type === "caption" ? { ...look, at: s.words.find((w) => w.at)?.at, words: fitWords(s.words, start, end) } : { ...s, id } });
+  renderControls();
+  say("Copied. Ctrl+V puts it at the playhead.");
+  return true;
+}
+/** Put what was copied at time t, or a clip after the clip there. */
+function paste(t = T) {
+  if (!copied || busy || !total) return;
+  const o = { ...structuredClone(copied.data), id: uid() };
+  if (copied.type === "clip") {
+    const at = locate(P.clips, t), to = t - at.offset < 0.02 ? at.i : at.i + 1;
+    change(() => {
+      setClips(P.clips.toSpliced(to, 0, o));
+      selected = { type: "clip", id: o.id };
+    });
+    return show(clipStart(P.clips, to));
+  }
+  const len = Math.min(total, o.end - o.start);
+  o.start = Math.max(0, Math.min(total - len, t));
+  o.end = o.start + len;
+  delete o.from; // a copy isn't part of Claude's edit
+  delete o.auto;
+  change(() => {
+    (copied.type === "caption" ? P.edited : P.graphics).push(o);
+    selected = { type: copied.type, id: o.id, ...(copied.type === "caption" && { start: o.start }) };
+  });
+}
+function duplicate() {
+  const s = getSelected(), before = copied;
+  if (!s || !copySelected()) return;
+  paste(selected.type === "clip" ? clipStart(P.clips, P.clips.indexOf(s)) + 0.03 : s.end);
+  copied = before;
+  renderControls();
+}
+
 function dragGraphic(e, id, grip) {
   e.preventDefault();
   stop();
   select({ type: "graphic", id });
-  const g = { ...P.graphics.find((o) => o.id === id) };
+  const g = { ...P.graphics.find((o) => o.id === id) }, edges = edgesFor(g), left = grip?.classList.contains("l");
   drag(e, (ev) => {
-    const d = (ev.clientX - e.clientX) / scale;
+    let d = (ev.clientX - e.clientX) / scale;
     if (!dragged) { if (Math.abs(ev.clientX - e.clientX) < 3) return; remember(); dragged = true; }
     const o = P.graphics.find((n) => n.id === id);
+    d += snap(edges, ...(grip ? [(left ? g.start : g.end) + d] : [g.start + d, g.end + d]));
     if (!grip) {
       o.start = Math.max(0, Math.min(total - (g.end - g.start), g.start + d));
       o.end = o.start + g.end - g.start;
-    } else if (grip.classList.contains("l")) o.start = Math.max(0, Math.min(g.end - 0.2, g.start + d));
+    } else if (left) o.start = Math.max(0, Math.min(g.end - 0.2, g.start + d));
     else o.end = Math.min(total, Math.max(g.start + 0.2, g.end + d));
     refresh();
   }, () => { if (!dragged) show(timeAt(e)); });
@@ -687,7 +856,7 @@ function getSelected() {
   if (!selected) return null;
   if (selected.type === "clip") return P.clips.find((c) => c.id === selected.id);
   if (selected.type === "graphic") return P.graphics.find((g) => g.id === selected.id);
-  return captions.find((c) => Math.abs(c.start - selected.start) < 0.001);
+  return captions.find(isCap);
 }
 function select(s) {
   selected = s;
@@ -841,7 +1010,7 @@ function placeEffect(s, defaults, size = [0.3, 3], ...others) {
 }
 function renderProps() {
   const s = getSelected(), whole = !s && P.clips.length > 0 && !phone.matches;
-  const key = s ? JSON.stringify([selected, selected.type === "caption" ? s.words : 0]) : whole ? "whole" : null;
+  const key = s ? JSON.stringify(selected.type === "caption" ? ["caption", s.start, s.words.map((w) => [w.word, !!w.at])] : [selected, 0]) : whole ? "whole" : null;
   if (key === propsKey && (key === null || $("props").contains(document.activeElement))) return; // don't pull the field away while typing
   propsKey = key;
   const box = $("props"), at = box.scrollTop;
@@ -887,17 +1056,19 @@ function renderProps() {
   } else {
     const text = input("textarea", s.words.map((w) => w.word).join(" "), () => {});
     const alone = tick("Move only this caption", s.words.some((w) => w.at), (on) => change(() => {
-      const spot = [P.capX, stackBehind() ? P.behindY : P.capY, stackBehind()];
-      s.words.forEach((w, i) => { P.words[w.mediaId][w.index] = { ...P.words[w.mediaId][w.index], at: on && !i ? spot : undefined }; });
+      const o = detach(getSelected());
+      if (on) o.at = [P.capX, stackBehind() ? P.behindY : P.capY, stackBehind()]; else delete o.at;
     }));
     box.replaceChildren(
       el("h2", "", "Caption"),
       field("Text", text),
-      button("Save text", () => editCaption(s, text.value), "btn primary block"),
+      button("Save text", () => editCaption(getSelected(), text.value), "btn primary block"),
+      el("p", "hint", "On the timeline, drag it to move it and drag its edges to make it shorter or longer. S splits it at the playhead, Ctrl+C and Ctrl+V copy it."),
+      slider("Size of this caption", s.size || 1, (v) => change(() => { detach(getSelected()).size = v; }, "capsize"), 0.4, 2.5),
       el("p", "hint", "Drag it on the video to move it. All captions move together."),
       alone,
-      button("Remove caption, keep video", () => editCaption(s, ""), "btn block"),
-      button("Cut these words from the video", removeSelected, "btn block"),
+      button("Remove caption, keep video", removeSelected, "btn block"),
+      button("Cut these words from the video", () => { const c = getSelected(); selected = null; change(() => setClips(cutRange(P.clips, c.words[0].start, c.words.at(-1).end))); }, "btn block"),
       captionEffect(), zoomEffect(),
     );
   }
@@ -1025,6 +1196,11 @@ function sceneProps(box, s) {
 
 function editCaption(cap, text) {
   change(() => {
+    if (cap.id) {
+      const o = P.edited.find((c) => c.id === cap.id);
+      if (text.trim()) o.words = retimeText(o.words, text); else P.edited = P.edited.filter((c) => c !== o);
+      return;
+    }
     // a caption can hold words from two videos where clips meet; the text goes to the first
     const groups = Map.groupBy(cap.words, (w) => w.mediaId);
     let first = true;
@@ -1044,18 +1220,40 @@ function removeSelected() {
   if (!s || busy) return;
   const { type } = selected;
   selected = null;
+  if (type === "caption") return editCaption(s, ""); // the video stays
   change(() => {
     if (type === "clip") setClips(P.clips.filter((c) => c !== s));
-    else if (type === "graphic") {
+    else {
       P.graphics = P.graphics.filter((g) => g !== s);
       if (s.from) P.gone = [...P.gone, s.from];
     }
-    else setClips(cutRange(P.clips, s.words[0].start, s.words.at(-1).end));
   });
 }
 function split() {
+  const s = getSelected();
+  if (!busy && s && selected.type !== "clip" && T > s.start + 0.1 && T < s.end - 0.1) return splitItem(s);
   if (busy || splitAt(P.clips, T) === P.clips) return;
   change(() => setClips(splitAt(P.clips, T)));
+}
+/** Split the picked caption, text or graphic at the playhead. A caption's words go to the side where they are said. */
+function splitItem(s) {
+  if (s.sound) return say("A sound can't be split. Drag its edges to make it shorter.");
+  change(() => {
+    if (selected.type === "graphic") {
+      const o = P.graphics.find((g) => g.id === s.id), rest = { ...structuredClone(o), id: uid(), start: T, auto: false };
+      delete rest.from;
+      Object.assign(o, { end: T, auto: false });
+      P.graphics.push(rest);
+      selected = { type: "graphic", id: rest.id };
+      return;
+    }
+    const side = [s.words.filter((w) => (w.start + w.end) / 2 < T), s.words.filter((w) => (w.start + w.end) / 2 >= T)];
+    const [a, b] = side.every((l) => l.length) ? side : [s.words, s.words]; // one word: both parts show it
+    const { end } = s, o = detach(s), rest = { ...structuredClone(o), id: uid(), start: T, end, words: fitWords(b, T, end) };
+    Object.assign(o, { end: T, words: fitWords(a, o.start, T) });
+    P.edited.push(rest);
+    selected = { type: "caption", id: rest.id, start: T };
+  });
 }
 function jump(dir) {
   const edges = [0];
@@ -1110,6 +1308,7 @@ async function makeCaptions() {
   }
   if (silent && !Object.keys(found).length) throw new Error("Couldn't read any sound in this video. Try an MP4 file.");
   change(() => {
+    P.edited = [];
     for (const [id, list] of Object.entries(found)) {
       media.get(id).words = list;
       P.words[id] = structuredClone(list);
@@ -1392,6 +1591,7 @@ async function applyEdits(edits) {
       e.m.words = e.heard.map(({ word, start, end }) => ({ word, start, end }));
       if (!keepWords) P.words[e.m.id] = e.words;
     }
+    if (!keepWords) P.edited = [];
     if (!last || last.look.style !== look.style) Object.assign(P, styleDefaults(look.style));
     for (const [k, v] of Object.entries(look)) if (!last || !same(last.look[k], edits[0].plan.look[k])) P[k] = v;
     P.showCaptions = P.showGraphics = P.showSounds = true;
@@ -1851,7 +2051,8 @@ function renderControls() {
   for (const id of ["exportBtn", "splitBtn", "playBtn", "prevBtn", "nextBtn"]) $(id).disabled = none || busy;
   $("undoBtn").disabled = busy || !undoStack.length;
   $("redoBtn").disabled = busy || !redoStack.length;
-  $("deleteBtn").disabled = busy || !selected;
+  $("deleteBtn").disabled = $("copyBtn").disabled = busy || !selected;
+  $("pasteBtn").disabled = none || busy || !copied;
   document.body.classList.toggle("home", none);
   $("empty").hidden = !none && canAskClaude;
   $("ask").hidden = !canAskClaude;
@@ -2031,7 +2232,7 @@ $("transcriptFile").onchange = async (e) => {
     const ok = Array.isArray(data.words) && data.words.every((w) => typeof w.word === "string" && w.end >= w.start);
     if (!ok) throw new Error("That file isn't a transcript from this tool.");
     m.words = hinglishWords(data.words.map(({ word, start, end }) => ({ word: word.trim(), start, end })));
-    change(() => { P.words[m.id] = structuredClone(m.words); });
+    change(() => { P.words[m.id] = structuredClone(m.words); P.edited = []; });
     return `Captions loaded: ${m.words.length} words.`;
   });
 };
@@ -2041,6 +2242,8 @@ $("prevBtn").onclick = () => jump(-1);
 $("nextBtn").onclick = () => jump(1);
 $("splitBtn").onclick = split;
 $("deleteBtn").onclick = removeSelected;
+$("copyBtn").onclick = copySelected;
+$("pasteBtn").onclick = () => paste();
 $("undoBtn").onclick = () => timeTravel(undoStack, redoStack);
 $("redoBtn").onclick = () => timeTravel(redoStack, undoStack);
 $("fitBtn").onclick = () => setScale(fitScale());
@@ -2064,6 +2267,10 @@ addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
   const act = mod && k === "z" ? () => (e.shiftKey ? $("redoBtn") : $("undoBtn")).click()
     : mod && k === "y" ? () => $("redoBtn").click()
+    : mod && k === "c" && selected && !String(getSelection()) ? copySelected
+    : mod && k === "x" && selected ? () => { if (copySelected()) removeSelected(); }
+    : mod && k === "v" && copied ? () => paste()
+    : mod && k === "d" && selected ? duplicate
     : mod || e.altKey ? null
     : k === " " ? togglePlay
     : k === "s" ? split
