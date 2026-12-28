@@ -188,7 +188,7 @@ def use(page: Page, data: Path) -> None:
     picture("4-liked")
 
     step("Back to the first chat")
-    open_oldest(page)
+    open_first(page)
     talk = page.locator("#talk").inner_text()
     assert "captions bold karo" in talk and "hindi.mp4" in page.locator("body").inner_text(), "the chat did not come back"
     say(page, "captions bold karo")
@@ -198,10 +198,10 @@ def answers_mine(page: Page) -> int:
     return page.locator("#talk .bubble.mine").count()
 
 
-def open_oldest(page: Page) -> None:
+def open_first(page: Page) -> None:
     page.click("#chatsBtn")
     page.wait_for_timeout(1000)
-    page.locator("#chats div div button:not(.del)").last.click()
+    page.locator("#chats div div button:not(.del)", has_text="poora edit karo").click()
     page.wait_for_timeout(5000)
     idle(page)
 
@@ -360,7 +360,7 @@ def again() -> None:
         with sync_playwright() as p:
             page = window(p, app)
             page.locator("#wish").wait_for()
-            open_oldest(page)
+            open_first(page)
             assert "captions bold karo" in page.locator("#talk").inner_text(), "the chat did not survive the update"
             say(page, "captions bold karo")
             picture("6-updated")

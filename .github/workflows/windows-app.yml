@@ -25,6 +25,10 @@ jobs:
       - name: Build
         shell: pwsh
         run: windows/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*.exe
       - name: Install and try it
         shell: pwsh
         env:
@@ -38,10 +42,6 @@ jobs:
           path: |
             build/test/*.png
             build/test/*.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer
-          path: dist/*.exe
       - name: Attach to the release
         if: github.event_name == 'release'
         shell: pwsh
