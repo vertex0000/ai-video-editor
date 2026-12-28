@@ -1,20 +1,20 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt,
-} from "./core.js?v=20";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=20";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=20";
-import { ICONS } from "./icons.js?v=20";
-import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=20";
-import { place as scenery } from "./place.js?v=20";
-import { preparePhoto, previewOf } from "./photo.js?v=20";
-import { drawTry } from "./tryout.js?v=20";
-import { MOVES, drawMove } from "./moves.js?v=20";
-import { buildEdit } from "./auto.js?v=20";
-import { grader, isActive, usesPerson } from "./grade.js?v=20";
-import { colourPanel, windowAt } from "./colour.js?v=20";
-import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=20";
-import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=20";
+} from "./core.js?v=21";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=21";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=21";
+import { ICONS } from "./icons.js?v=21";
+import { THEMES, TEMPLATES, BACKS, drawScene } from "./scenes.js?v=21";
+import { place as scenery } from "./place.js?v=21";
+import { preparePhoto, previewOf } from "./photo.js?v=21";
+import { drawTry } from "./tryout.js?v=21";
+import { MOVES, drawMove } from "./moves.js?v=21";
+import { buildEdit } from "./auto.js?v=21";
+import { grader, isActive, usesPerson } from "./grade.js?v=21";
+import { colourPanel, windowAt } from "./colour.js?v=21";
+import { isLocal, hello, getEdit, openEdit, editWithClaude, changeEdit } from "./claude.js?v=21";
+import { audio, loadMedia, once, seek, transcribe, PEAKS_PER_SEC } from "./media.js?v=21";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -26,11 +26,11 @@ const photoFiles = new Map(); // id of a title's photo -> its file, to prepare i
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=20";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=20";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=20";
-import { startPanels, openPanel } from "./panels.js?v=20";
-import { startLook, showFolder } from "./aelook.js?v=20";
+import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile } from "./sounds.js?v=21";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=21";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=21";
+import { startPanels, openPanel, placePanels } from "./panels.js?v=21";
+import { startLook, showFolder } from "./aelook.js?v=21";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
@@ -131,10 +131,10 @@ function drawFrame(to, video, zoom = 1) {
 }
 const personFor = (picture, g) => (usesPerson(g) && personReady() ? findPerson(picture) : null);
 /** Give the picture on a canvas the colours of its clip. */
-function colourIn(to, clip, src, zoom, { show = -1, split = -1 } = {}) {
-  const g = gradeOf(clip), G = (isActive(g) || show >= 0) && grader("video");
+function colourIn(to, clip, src, zoom, look = {}) {
+  const g = gradeOf(clip), G = isActive(g) && grader("video");
   if (!G) return;
-  to.drawImage(G.draw(to.canvas, g, { show, split, seed: Math.floor(src * 24), person: personFor(to.canvas, g), place: (w, node) => windowAt(w, node, { mediaId: clip.mediaId, src, zoom }) }), 0, 0);
+  to.drawImage(G.draw(to.canvas, g, { ...look, seed: Math.floor(src * 24), person: personFor(to.canvas, g), place: (w) => windowAt(w, { mediaId: clip.mediaId, src, zoom }) }), 0, 0);
 }
 
 // the last picture of the clip before a transition
@@ -460,6 +460,7 @@ const clock = (t) => `${Math.floor(t / 60)}:${(t % 60 < 10 ? "0" : "") + (Math.f
 
 function movePlayhead(follow = false) {
   $("now").textContent = clock(T);
+  colour.tick();
   const px = x(T);
   $("playhead").style.transform = `translateX(${px}px)`;
   if (follow && (px > scroller.scrollLeft + scroller.clientWidth - 40 || px < scroller.scrollLeft)) scroller.scrollLeft = px - 60;
@@ -1694,6 +1695,12 @@ const colour = colourPanel($("colour"), {
   clip: () => locate(P.clips, T)?.clip,
   moment: () => { const at = locate(P.clips, T); return at && { mediaId: at.clip.mediaId, src: at.src, zoom: zoomAt(captions, T, P.zoom) }; },
   plain: () => cleanFrame(zoomAt(captions, T, P.zoom)),
+  time: () => ({ t: T, total, text: `${clock(T)} / ${clock(total)}` }),
+  seek: (t) => { stop(); show(t); },
+  toClip: (id) => { stop(); show(clipStart(P.clips, P.clips.findIndex((c) => c.id === id)) + 0.01).then(() => colour.render(true)); },
+  /** A small picture from the middle of a clip. */
+  thumb: (c) => { const m = media.get(c.mediaId); return m.thumbs[Math.min(m.thumbs.length - 1, Math.floor((c.s + c.e) / 2 / m.thumbEvery))]; },
+  leave: () => { closeColour(); openTab("library"); },
   mask: personFor, person: () => { if (!personReady()) startPerson(); },
   /** One picture of a video, small and without a grade. */
   async frameAt(id, src, size) {
@@ -1715,10 +1722,16 @@ const BOUND = [
   ["aspect", "aspect"], ["maxWords", "maxWords"], ["highlight", "highlight"], ["textColor", "textColor"], ["font", "font"], ["caps", "caps"],
   ["glow", "glow"], ["capSize", "capSize"], ["capX", "capX"], ["capY", "capY"], ["zoomAmount", "zoom"], ["trLen", "trLen"], ["trColor", "trColor"], ["trSound", "trSound"],
 ];
+/** On a computer the Colour page lies over the panels; its class on the page is all there is to it. */
+function closeColour() {
+  document.documentElement.classList.remove("colour-page");
+  placePanels();
+}
 function openTab(tab) {
+  if (tab !== "color") closeColour();
   document.body.dataset.tab = tab;
   for (const b of $("rail").children) b.classList.toggle("on", b.dataset.tab === tab);
-  openPanel(tab, showFolder);
+  if (tab === "color") colour.enter(); else openPanel(tab, showFolder);
 }
 function renderControls() {
   const none = !P.clips.length;

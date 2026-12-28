@@ -1,11 +1,11 @@
 // How a pasted look plays before it is saved, in the editor and in the After Effects panel.
-import { captionAt, chunkWords } from "./core.js?v=20";
-import { drawCaption } from "./draw.js?v=20";
-import { drawMove } from "./moves.js?v=20";
-import { styleOf } from "./recipe.js?v=20";
-import { drawScene } from "./scenes.js?v=20";
-import { grader } from "./grade.js?v=20";
-import { drawTransition } from "./transitions.js?v=20";
+import { captionAt, chunkWords } from "./core.js?v=21";
+import { drawCaption } from "./draw.js?v=21";
+import { drawMove } from "./moves.js?v=21";
+import { styleOf } from "./recipe.js?v=21";
+import { drawScene } from "./scenes.js?v=21";
+import { grader } from "./grade.js?v=21";
+import { drawTransition } from "./transitions.js?v=21";
 
 const words = "This is how your words look".split(" ").map((word, i) => ({ word, start: 0.15 + i * 0.3, end: 0.4 + i * 0.3 }));
 /** r: a checked recipe. a and b: two pictures of W by H to show it on. It repeats by itself as t goes on. */
