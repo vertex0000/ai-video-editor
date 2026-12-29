@@ -102,6 +102,13 @@ def newest_chat(data: Path) -> dict:
     return json.loads(max((data / "chats").glob("*/chat.json"), key=lambda p: p.stat().st_mtime).read_text(encoding="utf-8"))
 
 
+def holds(path: Path, text: str) -> bool:
+    try:
+        return path.is_file() and path.stat().st_size < 5_000_000 and text.encode() in path.read_bytes()
+    except OSError:  # the window keeps some of its own files locked
+        return False
+
+
 def use(page: Page, data: Path) -> None:
     step("A Hindi clip, with the team of agents")
     add(page, "hindi.mp4", team=True, speech=True)
@@ -323,7 +330,7 @@ def use(page: Page, data: Path) -> None:
     graphics = newest_chat(data)["project"]["graphics"]
     assert [g for g in graphics if str(g.get("roll")).startswith("pexels-") and g["page"].startswith("https://www.pexels.com")], "Claude's photo is not on the timeline"
     assert not any(p.startswith("/unsplash") for p in Sites.asked[before:]), "Unsplash may only be asked by a person"
-    assert not [p for p in data.rglob("*") if p.is_file() and p.stat().st_size < 5_000_000 and secret.encode() in p.read_bytes()], "a key was written to a file"
+    assert not [p for p in data.rglob("*") if holds(p, secret)], "a key was written to a file"
 
     step("Google Gemini, in a chat of its own")
     new_chat(page)
