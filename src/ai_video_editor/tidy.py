@@ -116,7 +116,7 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         told(len(harsh), "a transition made softer", "{} transitions made softer")
         plan["transitions"] = [{**t, "type": "fade"} for t in plan["transitions"]]
         look["trSound"], look["trLen"] = "", max(0.4, look.get("trLen", 0.5))
-        plan["sounds"] = [{**s, "sound": QUIET.get(s["sound"], s["sound"]), "vol": min(s["vol"], 0.25)} for s in plan["sounds"]]
+        plan["sounds"] = [{**s, "sound": QUIET.get(s["sound"], s["sound"]), "vol": min(s["vol"], 0.5)} for s in plan["sounds"]]
         if own := plan.get("caption"):
             plan["caption"] = {**own, "tilt": 0, "enter": own["enter"] if own.get("enter") in ("fade", "rise") else "fade", "enterTime": max(0.3, own["enterTime"]) if isinstance(own.get("enterTime"), (int, float)) else 0.35}
 
@@ -181,6 +181,9 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
     scenes, big, moved = [], list(plan["big_words"]), 0
     for s in plan["scenes"]:
         covered = sum(max(0.0, min(s["end"], k["end"]) - max(s["start"], k["start"])) for k in keep)
+        if s["tpl"] == "design" and covered >= 0.4 * (s["end"] - s["start"]):
+            s = {**s, "over": True}  # the video stays in sight under it
+            covered = 0
         if covered < 0.4 * (s["end"] - s["start"]) or s["tpl"] in ("ending", "product"):
             scenes.append(s)
             continue
@@ -208,6 +211,38 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
             if box[1] >= top - 0.03 and box[3] <= (low + 0.1) and not any(_hits(box, q, 0.01) for q in others):
                 return round(x, 3), round(at, 3)
         return None
+
+    placed, moved, out = [], 0, 0
+    for s in scenes:
+        if s.get("over") and view.rooms:
+            x0, y0, x1, y1 = extent(s["items"], view.upright)
+            here = (s.get("x", 0.5), s.get("y", 0.5))
+            now = s.get("size", 1)
+            for size in (now, now * 0.85, max(min(now, 0.7), now * 0.7)):
+                w, h = (x1 - x0) * size, (y1 - y0) * size
+                off = ((x0 + x1) / 2 * size, (y0 + y1) / 2 * size)
+                rows = [top + h / 2 + i * 0.03 for i in range(30)]
+                at = spot(s, min(w, 0.98), h, [(here[0] + off[0], here[1] + off[1]), *((x, y) for y in sorted(rows, key=lambda v: abs(v - here[1])) for x in ((0.5,) if w > 0.8 else (0.5, w / 2 + 0.04, 0.96 - w / 2)))])
+                if at:
+                    break
+            if not at:
+                if s["start"] >= 1 and s["end"] - s["start"] <= 6 and not any(_during(s, k) for k in keep):
+                    placed.append({**s, "over": False, "x": 0.5, "y": 0.5, "size": 1})  # it gets the screen to itself
+                else:
+                    out += 1
+                continue
+            new = (round(at[0] - off[0], 3), round(at[1] - off[1], 3))
+            if size != now or max(abs(new[0] - here[0]), abs(new[1] - here[1])) > 0.01:
+                moved += 1
+                s = {**s, "x": new[0], "y": new[1], "size": round(size, 3)}
+        elif s["tpl"] == "design" and not s.get("over"):
+            x0, y0, x1, y1 = extent(s["items"], view.upright)
+            if (reach := max(-x0, x1, -y0, y1)) > 0.48:  # it reaches over the edge of the screen
+                s = {**s, "size": round(0.48 / reach, 3)}
+        placed.append(s)
+    told(moved, "a scene moved to free room", "{} scenes moved to free room")
+    told(out, "a scene left out, there was no room beside the face", "{} scenes left out, there was no room beside the face")
+    plan["scenes"] = scenes = placed
 
     kept, moved = [], 0
     for b in sorted(big, key=lambda o: o["start"]):
@@ -273,13 +308,15 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         notes.append("the noise stays, because taking it out would take the music out too")
     if look.get("music") and seen.get("music"):
         look["music"] = ""
+    inside = hits(plan["scenes"])  # what happens inside a designed scene is heard, exactly then
+    plan["sounds"] = [s for s in plan["sounds"] if not any(s["sound"] == name and abs(s["start"] - t) < 0.02 for t, name, _ in inside)]  # from last time
     sounds: list[dict] = []
     shown = [o["start"] for k in ("scenes", "big_words", "icons", "broll") for o in plan[k]]
     for s in sorted(plan["sounds"], key=lambda o: o["start"]):
         near = min(shown, key=lambda t: abs(t - s["start"]), default=None)
         if near is not None and abs(near - s["start"]) < 0.4 and s["sound"] != "riser":
             s = {**s, "start": near, "end": min(length, near + 0.3)}  # it lands exactly with what it belongs to
-        s = {**s, "vol": min(s["vol"], 0.45)}
+        s = {**s, "vol": min(0.6, max(s["vol"], 0.35))}  # to be heard under a voice as loud as in reels
         if sounds and s["start"] - sounds[-1]["start"] < (0.7 if sounds[-1]["sound"] != "riser" else 0.3):
             if s["vol"] > sounds[-1]["vol"]:
                 sounds[-1] = s
@@ -289,14 +326,16 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
     kit, last = plan.pop("kit", {}), -9.0
     for t, one in sorted(((o["start"], kit[k]) for k in ("scenes", "big_words", "icons", "broll") if k in kit for o in plan[k]), key=lambda p: p[0]):
         if t - last >= 1.2 and all(abs(t - s["start"]) >= 0.7 for s in sounds):  # what appears gets its sound, exactly then
-            sounds.append({**one, "vol": 0.28, "start": t, "end": min(length, t + 0.3)})
+            sounds.append({**one, "vol": 0.4, "start": t, "end": min(length, t + 0.3)})
             last = t
+    for t, name, vol in inside:
+        if t < length - 0.1 and all(abs(t - s["start"]) >= 0.4 for s in sounds):
+            sounds.append({"sound": name, "vol": vol, "start": round(t, 3), "end": min(length, t + 0.3)})
     plan["sounds"] = sorted(sounds, key=lambda s: s["start"])
 
     if soft:
         for k in ("scenes", "big_words", "icons"):
             plan[k] = [{**o, "soft": True} for o in plan[k]]
-        plan["sounds"] = [{**s, "vol": min(s["vol"], 0.25)} for s in plan["sounds"]]
 
     # ---------- the end ----------
     if whole and words:
@@ -309,6 +348,66 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         if ending and any(c["end"] > ending["start"] for c in plan["cuts"]):  # it needs its time on screen
             plan["cuts"] = [{**c, "end": min(c["end"], ending["start"])} for c in plan["cuts"] if c["start"] < ending["start"] - 0.05]
     return plan, notes
+
+
+def extent(items: list[dict], upright: bool) -> tuple[float, float, float, float]:
+    """How far a designed scene reaches from its middle in all its states: left, top, right, bottom, as parts of the picture."""
+    box = [0.0, 0.0, 0.0, 0.0]
+    for o in items:
+        if o["type"] == "cursor":
+            continue
+        states, now = [dict(o)], dict(o)
+        for step in o.get("to", []):
+            now = {**now, **step}
+            states.append(now)
+        for q in states:
+            x, y, k = q.get("x", 0), q.get("y", 0), q.get("scale", 1)
+            if o["type"] == "text":
+                lines, size = o["text"].split("\n"), q.get("size", 0.1)
+                w, h = min(q.get("w", 0.9), max(map(len, lines)) * size * 0.56), size * 1.15 * len(lines)
+                x += {"left": w / 2, "right": -w / 2}.get(o.get("align"), 0)
+            elif o["type"] in ("box", "bar", "image"):
+                w, h = q.get("w", 0.3), q.get("h", 0.03 if o["type"] == "bar" else 0.3)
+            elif o["type"] == "line":
+                x, y, w, h = (x + q.get("x2", 0)) / 2, (y + q.get("y2", 0)) / 2, abs(q.get("x2", 0) - x), abs(q.get("y2", 0) - y)
+            else:
+                w = h = q.get("size", 0.2)
+            box = [min(box[0], x - w * k / 2), min(box[1], y - h * k / 2), max(box[2], x + w * k / 2), max(box[3], y + h * k / 2)]
+    a, b = (1, 9 / 16) if upright else (9 / 16, 1)
+    return box[0] * a, box[1] * b, box[2] * a, box[3] * b
+
+
+def hits(scenes: list[dict]) -> list[tuple[float, str, float]]:
+    """The moments in designed scenes that ask for a sound: (time, sound, volume), at least 0.45 s apart."""
+    out: list[tuple[float, str, float]] = []
+    for s in scenes:
+        if s["tpl"] != "design":
+            continue
+        found = [(0.0, 0, "swoosh", 0.4)]
+        for o in s["items"]:
+            found += [(t, 0, "click", 0.55) for t in o.get("clicks", [])]
+            if o["at"] > 0.2 and o["type"] in ("picture", "icon", "circle", "ring"):
+                found.append((o["at"], 1, "chime" if o.get("icon") in ("check", "circle-check") else "plop", 0.4))
+            elif o["at"] > 0.2 and o["type"] in ("box", "path", "bar", "text"):
+                found.append((o["at"], 3 if o["type"] == "text" else 2, "tick", 0.4))
+            found += [(p["at"], 2, "swoosh", 0.32) for p in o.get("to", []) if o["type"] == "box" and p["at"] > 0.2]
+        mine: list[tuple[float, str, float]] = []
+        for t, _, name, vol in sorted(found, key=lambda f: f[1]):  # clicks first, then pictures, then the rest
+            if len(mine) < 9 and all(abs(t - m[0]) >= 0.45 for m in mine):
+                mine.append((t, name, vol))
+        out += [(s["start"] + t, name, vol) for t, name, vol in sorted(mine)]
+    return out
+
+
+def settle(plan: dict) -> dict:
+    """The times inside designed scenes as they are once the cuts are made. The scene itself is moved by the page."""
+    def left(start: float, t: float) -> float:
+        return round(t - sum(max(0.0, min(c["end"], start + t) - max(c["start"], start)) for c in plan["cuts"]), 3)
+
+    def turned(o: dict, start: float) -> dict:
+        return {**o, **{k: left(start, o[k]) for k in ("at", "until") if k in o}, **({"clicks": [left(start, t) for t in o["clicks"]]} if o.get("clicks") else {}), **({"to": [turned(p, start) for p in o["to"]]} if o.get("to") else {})}
+
+    return {**plan, "scenes": [{**s, "items": [turned(o, s["start"]) for o in s["items"]], **({"camera": [turned(c, s["start"]) for c in s["camera"]]} if s.get("camera") else {})} if s["tpl"] == "design" else s for s in plan["scenes"]]}
 
 
 def _tall(caption: dict, upright: bool) -> float:

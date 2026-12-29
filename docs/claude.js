@@ -97,9 +97,9 @@ export async function editWithClaude(file, { model, language, wish, ai, team, ag
 }
 
 /** Ask Claude to change an edit it made. */
-export async function changeEdit(id, { wish, ai, ready, talk, skill }, onStatus, onEvents) {
+export async function changeEdit(id, { wish, ai, ready, talk, skill, team, agentsOff = [] }, onStatus, onEvents) {
   onStatus("Asking for the change");
-  return finish(await post(`/api/edits/${id}/change`, JSON.stringify({ wish, ai, ready, talk, skill })), onStatus, onEvents);
+  return finish(await post(`/api/edits/${id}/change`, JSON.stringify({ wish, ai, ready, talk, skill, team, off: agentsOff })), onStatus, onEvents);
 }
 
 /** Let the reviewer look at pictures of the finished edit (see stills.js). Gives the id of the edit as it should be. */

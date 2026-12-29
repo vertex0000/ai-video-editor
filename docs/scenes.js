@@ -3,6 +3,7 @@
 import { moved } from "./keys.js?v=31";
 import { graphemes } from "./core.js?v=31";
 import { alpha, iconPath, isLight, setFont } from "./draw.js?v=31";
+import { drawArt } from "./art.js?v=31";
 
 /** Looks that Claude can name; the editor turns them into the colours of the scene. */
 export const THEMES = {
@@ -20,6 +21,7 @@ export const BACKS = { glow: "Soft glow", grid: "Grid", dots: "Dots", rays: "Sun
  * captions: whether spoken captions stay on over the scene (in upright videos). thumb: shorter texts for the small picture in the panel.
  */
 export const TEMPLATES = {
+  design: { label: "Designed by Claude", group: "Premium", hidden: true, fields: ["texts"], captions: false, recipe: { items: [] }, look: { bg: "#000000", color: "#7aa8ff", back: "plain" }, start: { y: 0.5 } }, // every one is different, see designed() in recipe.js
   reveal: { label: "Soft reveal", group: "Premium", fields: ["text", "sub"], captions: false, look: { bg: "#000000", color: "#7aa8ff", back: "plain" }, start: { text: "Made simple.\nMade for you.", sub: "", y: 0.48 }, thumb: { y: 0.5 } },
   words: { label: "One by one", group: "Premium", fields: ["text"], captions: false, look: { bg: "#f5f5f7", color: "#5b3df5", back: "plain" }, start: { text: "Lighter.\nFaster.\nYours.", y: 0.48 }, thumb: { y: 0.5 } },
   product: { label: "Product card", group: "Premium", fields: ["text", "sub", "image"], captions: false, look: { bg: "#f5f5f7", color: "#5b3df5", back: "plain" }, start: { text: "Look closer.", sub: "", y: 0.48 }, thumb: { y: 0.5 } },
@@ -1174,20 +1176,40 @@ const DRAW = {
  * A scene made from pasted code (see recipe.js). In the editor an item can also have keyframes, scale, off, and until: when it goes.
  * g.only: draw just this one.
  */
+const drawn = new Map(); // a path -> { path, length }
+function lineOf(d) {
+  if (!drawn.has(d)) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    node.setAttribute("d", d);
+    drawn.set(d, { path: new Path2D(d), length: node.getTotalLength() + 1 });
+  }
+  return drawn.get(d);
+}
+/** Where the camera of a designed scene stands: it glides from one place to the next. */
+function camera(cam, age) {
+  let now = { x: 0, y: 0, zoom: 1 };
+  for (const c of cam) {
+    const p = calm((age - c.at) / 1.1);
+    now = { x: now.x + (c.x - now.x) * p, y: now.y + (c.y - now.y) * p, zoom: now.zoom + (c.zoom - now.zoom) * p };
+  }
+  return now;
+}
 function drawItems(ctx, { items }, g, th, u, age, image) {
   const paint = (c, other = "ink") => { const v = c || other; return v[0] === "#" ? v : { main: g.color, ink: th.ink, soft: th.soft, panel: th.panel, bg: th.base, on: th.on }[v]; };
   let nth = 0;
   for (const [i, item] of items.entries()) {
     const text = item.type === "text" ? g.texts?.[nth++] ?? item.text : "", o = moved(item, age);
     if (o.off || age > (o.until ?? Infinity) || (g.only ?? i) !== i) continue;
+    const going = o.until !== undefined ? clamp((o.until - age) / 0.22) : 1;
     const p = o.enter === "none" ? 1 : (age - o.at) / o.time;
     if (p <= 0) continue;
     const q = out(p), s = spring(p), beat = age * 2.2 + item.x * 7 + item.y * 5, size = (o.size || (o.type === "text" ? 0.1 : 0.2)) * u, w = (o.w || (o.type === "text" ? 0.9 : 0.3)) * u, h = (o.h || (o.type === "bar" ? 0.03 : 0.3)) * u;
     ctx.save();
-    ctx.globalAlpha *= o.opacity * (["none", "type", "grow"].includes(o.enter) ? 1 : clamp(p * 1.6));
+    ctx.globalAlpha *= going * (o.opacity ?? 1) * (["none", "type", "grow"].includes(o.enter) ? 1 : clamp(p * 1.6));
     ctx.translate(o.x * u, o.y * u);
     if (o.enter === "rise" || o.enter === "drop") ctx.translate(0, (1 - q) * u * (o.enter === "rise" ? 0.18 : -0.18));
     else if (o.enter === "left" || o.enter === "right") ctx.translate((1 - q) * u * (o.enter === "left" ? -0.5 : 0.5), 0);
+    else if (o.enter === "blur") { ctx.translate(0, (1 - calm(p)) * u * 0.03); blur(ctx, size * 0.12 * (1 - calm(p))); }
     else if (o.enter === "pop") ctx.scale(0.4 + 0.6 * s, 0.4 + 0.6 * s);
     else if (o.enter === "spin") { ctx.rotate((1 - q) * -Math.PI); ctx.scale(q, q); }
     if (o.loop === "float") ctx.translate(0, Math.sin(beat) * u * 0.012);
@@ -1223,9 +1245,11 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
       });
     } else if (o.type === "box") {
       const k = o.enter === "grow" ? q : 1;
-      box(ctx, -w / 2, -h / 2, w * k, h, (Math.min(w * k, h) / 2) * o.radius);
+      const corner = (Math.min(w * k, h) / 2) * o.radius; // a pill that grows into a card gets the corners of a card
+      box(ctx, -w / 2, -h / 2, w * k, h, g.tpl === "design" ? Math.min(corner, u * 0.075) : corner);
       ctx.fill();
       edge();
+      if (g.tpl === "design" && !o.border && (o.color || "panel") === "panel") { ctx.shadowColor = "transparent"; ctx.strokeStyle = alpha(th.ink, 0.12); ctx.lineWidth = u * 0.003; ctx.stroke(); }
     } else if (o.type === "circle") {
       ctx.beginPath();
       ctx.arc(0, 0, (size / 2) * (o.enter === "grow" ? q : 1), 0, 7);
@@ -1239,6 +1263,45 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
       ctx.moveTo(0, 0);
       ctx.lineTo((item.x2 - item.x) * u * k, (item.y2 - item.y) * u * k);
       ctx.stroke();
+    } else if (o.type === "picture") {
+      const k = o.enter === "grow" ? Math.max(0.01, q) : 1;
+      if (o.art) drawArt(ctx, { icon: o.art }, size * k);
+    } else if (o.type === "path") {
+      if (o.d) {
+        const line = lineOf(o.d), k = size / 100;
+        ctx.scale(k, k);
+        ctx.translate(-50, -50);
+        ctx.lineWidth = (o.thick * u) / k;
+        ctx.lineCap = ctx.lineJoin = "round";
+        if (o.enter === "grow" && q < 1) { ctx.setLineDash([line.length * q, line.length]); }
+        if (o.filled) ctx.fill(line.path); else ctx.stroke(line.path);
+      }
+    } else if (o.type === "cursor") {
+      const s = (o.size || 0.09) * u, near = Math.min(9, ...(o.clicks || []).map((c) => Math.abs(age - c)));
+      for (const c of o.clicks || []) {
+        const d = (age - c) / 0.5;
+        if (d <= 0 || d >= 1) continue;
+        ctx.save();
+        ctx.shadowColor = "transparent";
+        ctx.globalAlpha *= 1 - d;
+        ctx.strokeStyle = g.color;
+        ctx.lineWidth = s * 0.07;
+        ctx.beginPath(); ctx.arc(0, 0, s * (0.15 + 0.75 * out(d)), 0, 7); ctx.stroke();
+        ctx.restore();
+      }
+      const k = (s / 16) * (1 - 0.18 * clamp(1 - near / 0.12));
+      ctx.scale(k, k);
+      ctx.shadowColor = "rgba(0,0,0,0.35)";
+      ctx.shadowBlur = s * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(0, 15); ctx.lineTo(3.7, 11.5); ctx.lineTo(6.2, 17); ctx.lineTo(8.8, 15.8); ctx.lineTo(6.3, 10.5); ctx.lineTo(11.3, 10.5); ctx.closePath();
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = "#111318";
+      ctx.fill();
     } else if (o.type === "icon") icon(ctx, o.icon, 0, 0, size * (o.enter === "grow" ? q : 1), ctx.strokeStyle);
     else if (o.type === "image") {
       box(ctx, -w / 2, -h / 2, w, h, (Math.min(w, h) / 2) * o.radius);
@@ -1287,7 +1350,17 @@ export function drawScene(ctx, g, t, W, H, image, bare = false) {
     ctx.clip();
     ctx.translate(0, H * (1 - rise) * 0.5);
   }
-  if (!bare) background(ctx, th, g.back, age, W, H * 1.5, g.bg2);
+  const over = g.recipe?.over; // it lies on the video instead of taking its place
+  if (over && g.recipe.dim && !bare) { ctx.fillStyle = `rgba(0,0,0,${g.recipe.dim})`; ctx.fillRect(0, 0, W, H); }
+  if (g.tpl === "design" && !th.light) th.panel = mix(th.base, "#ffffff", 0.11);
+  if (!bare && !over) background(ctx, th, g.back, age, W, H * 1.5, g.bg2);
+  if (g.tpl === "design" && !bare && !over && g.back === "plain") { // a soft light behind it, so that black isn't flat
+    const f = ctx.createRadialGradient(W / 2, H * 0.46, 0, W / 2, H * 0.46, Math.max(W, H) * 0.6);
+    f.addColorStop(0, alpha(g.color, th.light ? 0.14 : 0.2));
+    f.addColorStop(1, alpha(g.color, 0));
+    ctx.fillStyle = f;
+    ctx.fillRect(0, 0, W, H);
+  }
   ctx.save();
   ctx.translate(W * g.x, H * g.y);
   ctx.scale(g.size, g.size);
@@ -1296,6 +1369,12 @@ export function drawScene(ctx, g, t, W, H, image, bare = false) {
     const a = g.tilt * (1 + 0.15 * Math.sin(age * 0.9));
     ctx.transform(1 - 0.1 * Math.abs(a), -0.13 * a, 0.05 * a, 1, 0, 0);
   }
+  if (g.recipe?.cam) {
+    const c = camera(g.recipe.cam, age);
+    ctx.scale(c.zoom, c.zoom);
+    ctx.translate(-c.x * u, -c.y * u);
+  }
+  if (g.tpl === "design" && !over) { const k = 1 + 0.03 * clamp(age / Math.max(1, g.end - g.start)); ctx.scale(k, k); }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   if (DRAW[g.tpl]) DRAW[g.tpl](ctx, g, th, u, age, H * 0.62, image);

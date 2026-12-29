@@ -18,7 +18,7 @@ export const isPicture = (name = "") => name === "drawn" || (name.startsWith("em
 
 /** Fetch the coloured pictures that these graphics need. Resolves when all are there or have failed. */
 export function loadArt(graphics) {
-  const names = [...new Set(graphics.map((g) => g.icon).filter((n) => n?.startsWith("emoji:") && isPicture(n)))];
+  const names = [...new Set(graphics.flatMap((g) => [g.icon, ...(g.recipe?.items || []).map((o) => o.art)]).filter((n) => n?.startsWith("emoji:") && isPicture(n)))];
   return Promise.all(names.map((name) => {
     if (!images.has(name)) {
       const o = { image: null };
@@ -34,7 +34,7 @@ export function loadArt(graphics) {
 }
 
 const isColour = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
-const isPath = (d) => typeof d === "string" && d.length <= 1500 && /^\s*[Mm][MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]+$/.test(d);
+export const isPath = (d) => typeof d === "string" && d.length <= 1500 && /^\s*[Mm][MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]+$/.test(d);
 const drawings = new WeakMap(); // the shapes of a card -> [{ path, fill, stroke, width }]
 function shapesOf(list) {
   if (!drawings.has(list)) drawings.set(list, list.slice(0, 24).filter((o) => o && isPath(o.d)).map((o) => ({

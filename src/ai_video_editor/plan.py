@@ -39,8 +39,42 @@ MUSIC = {"calm": "soft slow chords", "beat": "a light steady beat"}
 THEMES = ["green", "purple", "blue", "light", "teal", "pink"]
 PHOTO_TEMPLATES = ["title3d", "paper", "product", "ending"]
 FROM_VIDEO = ("paper", "product")  # scenes that show a picture of the video itself
+DESIGN_TYPES = ("text", "box", "circle", "line", "icon", "picture", "path", "image", "bar", "ring", "cursor")
+DESIGN_ENTERS = ("none", "fade", "blur", "pop", "rise", "drop", "left", "right", "grow", "type", "count", "spin")
+DESIGN = """DESIGNED SCENES. "design" is your strongest tool: you build the scene yourself, layer by layer, for exactly this sentence. A ready template says something; a designed scene shows how it works. {"tpl": "design", "name": "what it shows", "words": [20, 34], "over": true | false, "dim": 0-0.6, "camera": [{"word": 24, "x", "y", "zoom": 0.6-2.5}, ...], "items": [ITEM, ...]}
+- "over": true lays it on the video, in the free room beside or under the person (say the room it needs by keeping everything close together around the middle; the computer moves the whole to a free place). false fills the screen.
+- x and y are measured from the middle of the screen, 1 is its short side: an upright video goes from x -0.5 to 0.5 and y -0.88 to 0.88, a wide one from x -0.88 to 0.88 and y -0.5 to 0.5. Keep 0.06 from the edges. The first item is at the back.
+ITEM: {"type": "text" | "box" | "circle" | "line" | "icon" | "picture" | "path" | "bar" | "ring" | "cursor",
+  "x", "y": its middle; "w", "h": of a box or bar, and the widest a text may be; "size": height of letters (0.05-0.24), or size of the others; "x2", "y2": end of a line,
+  "text": words, \\n for a new line; "weight": "bold" | "normal"; "align": "left" | "center" | "right" (x is that edge); "font",
+  "icon": for "picture" an emoji or one of LOGOS (shown as a coloured 3D picture), for "icon" one of ICONS (a thin line drawing); "d": for "path" an SVG path in a box of 100 x 100, "filled": true or a line,
+  "color": "#rrggbb" or "main" (accent) | "ink" (text) | "soft" (quiet text) | "panel" (cards) | "bg" | "on" (text on main); "gradient": [two colours]; "border": colour; "thick": 0.003-0.03; "radius": 0-1; "shadow": 0-1; "opacity"; "rotate",
+  "word": the position of the spoken word it appears on, "enter": %s, "time": 0.3-0.9 seconds, "until_word": the word on which it goes,
+  "to": [{"word": 25, "x", "y", "w", "h", "size", "scale", "rotate", "opacity", "value"}, ...] what it turns into, and on which word: this is what makes it alive,
+  "value": 0-1 of a bar or ring; "click_words": [26] for a cursor, the words on which it clicks}
+Where nobody speaks: "start" and "end" for the scene in place of "words", and in the items "at", "until" and "clicks" in seconds from the beginning of the scene, in place of the word positions. A plan that is made already is written that way too.
+How a good one is made:
+- One idea, told in 2 to 5 states, each on its spoken word. The best kind is one shape that never cuts: a pill grows into a card, the card's content changes, the card shrinks into a tick.
+- Show the real thing from the sentence: a phone with a message, an order, a slider pulled up, a switch, a search being typed, a list being ticked off, a chart that draws itself, two sides compared, a path from A to B with something travelling on it, a calendar, a map pin, parts of a product with thin lines to their names. Build it out of boxes with shadow, bars, circles, lines, pictures and short texts.
+- A cursor that moves, clicks, and makes something change is the clearest way to show "do this".
+- 6 to 20 items. Big enough for a phone: nothing smaller than 0.045. Space things evenly, line them up, leave room. Group what belongs together on one card and move the parts of a card together.
+- The camera may come closer to one part, but what is being talked about stays completely in the picture.
+- Movement: "blur", "rise" or "grow" to come in, 0.08 s apart when several come at once; "pop" for small things that are clicked. Something changes every 0.5 to 1.2 seconds, on a word. Everything lands and stands still.
+- No made-up facts: unknown numbers become bars without a number, unknown texts become soft grey lines (thin boxes).
+Example, for "just open the app, pick your colour and it is at your door" (words 20 to 31, upright):
+{"tpl": "design", "name": "Order in three taps", "words": [20, 31], "over": false, "camera": [{"word": 23, "x": 0, "y": 0.05, "zoom": 1.2}, {"word": 27, "x": 0, "y": 0, "zoom": 1}], "items": [
+ {"type": "box", "x": 0, "y": 0, "w": 0.3, "h": 0.12, "radius": 1, "color": "panel", "shadow": 0.6, "word": 20, "enter": "blur", "to": [{"word": 23, "w": 0.74, "h": 0.8}, {"word": 28, "w": 0.4, "h": 0.4}]},
+ {"type": "text", "text": "Open", "x": 0, "y": 0, "size": 0.055, "color": "ink", "word": 20, "enter": "blur", "until_word": 23},
+ {"type": "text", "text": "Pick your colour", "x": 0, "y": -0.28, "w": 0.6, "size": 0.065, "color": "ink", "word": 23, "enter": "rise", "until_word": 28},
+ {"type": "circle", "x": -0.2, "y": 0, "size": 0.15, "color": "main", "word": 24, "enter": "pop", "until_word": 28},
+ {"type": "circle", "x": 0, "y": 0, "size": 0.15, "color": "#2f3542", "word": 24, "enter": "pop", "until_word": 28, "to": [{"word": 26, "scale": 1.25}]},
+ {"type": "circle", "x": 0.2, "y": 0, "size": 0.15, "color": "#e9b7a5", "word": 24, "enter": "pop", "until_word": 28},
+ {"type": "picture", "icon": "📦", "x": 0, "y": -0.02, "size": 0.26, "word": 28, "enter": "pop"},
+ {"type": "text", "text": "At your door", "x": 0, "y": 0.32, "size": 0.09, "color": "ink", "word": 29, "enter": "blur"},
+ {"type": "cursor", "x": 0.36, "y": 0.5, "size": 0.1, "word": 20, "enter": "fade", "to": [{"word": 22, "x": 0.06, "y": 0.02}, {"word": 25, "x": 0.02, "y": 0.02}], "click_words": [23, 26], "until_word": 28}]}""" % " | ".join(f'"{e}"' for e in DESIGN_ENTERS)
 PREMIUM = ("reveal", "words", "product", "bento", "shapes")
 TEMPLATES = {  # name: (what it shows, the texts it needs, the texts it can have)
+    "design": ("a scene that you build yourself out of layers, see DESIGNED SCENES", [], []),
     "reveal": ("premium: one to three short lines coming softly out of a blur on a plain ground, the last one in the accent colour; \\n between lines, sub is one quiet line under them", ["text"], ["sub"]),
     "words": ("premium: single words or very short lines, one after the other in the same place; \\n between them, 2 to 6, at least half a second for each", ["text"], []),
     "product": ("premium: the thing itself on a large rounded card that comes slowly closer, a few words above it (text) and a quiet line under it (sub). The picture is taken from the video at the second \"at\": the one where the product is seen best, sharp and whole", ["text"], ["sub"]),
@@ -184,21 +218,23 @@ def _lists() -> list[tuple[set, str]]:
         ({"sounds", "look"}, f"SOUNDS: {'; '.join(f'{k} ({v})' for k, v in SOUNDS.items())}"),
         ({"scenes"}, f"THEMES: {', '.join(THEMES)} (the first three are dark with a glow; teal and pink are a bright Miami pair with sun rays and a beach, made for title3d, tiles and ticket: change between the two from scene to scene. Without a theme each template keeps its own colours. Keep the scenes of one video in one family of colours that suits it)"),
         ({"scenes"}, "TEMPLATES:\n" + "\n".join(f"- {k}: {what}. Needs {', '.join(need)}{'; can have ' + ', '.join(can) if can else ''}" for k, (what, need, can) in TEMPLATES.items())),
+        ({"scenes"}, DESIGN),
         ({"scenes"}, f"ICONS (for scenes): {', '.join(icons())}"),
-        ({"icons"}, f"LOGOS: {', '.join(pictures()[1])}"),
+        ({"icons", "scenes"}, f"LOGOS: {', '.join(pictures()[1])}"),
         ({"caption"}, LETTERS),
     ]
 
 
 RULES = [  # (the parts of a plan it is about, or nothing for all of them; the rule)
     (set(), "Read the pictures. Keep captions, icons and big words off faces and off text that is already in the video. x and y are the middle of an icon, scene or big word, 0 to 1 from the left and the top; leave them out of scenes and big words unless something is in the way."),
-    (set(), "The feel is premium, like the adverts of the best technology brands, unless the user asks for another one (fun, loud, fast, a meme, a game, a certain style, or an edit like another video) or the video is clearly a joke or a party. Premium means: one thought at a time, a few plain words in sentence case, much empty room, black, white and one calm accent colour. Everything arrives slowly and softly, lands once and stands still. Leave out more than you put in. Never use the name, logo or slogan of those brands."),
+    (set(), "The feel is premium, like the adverts of the best technology brands, unless the user asks for another one (fun, loud, fast, a meme, a game, a certain style, or an edit like another video) or the video is clearly a joke or a party. Premium means: one thought at a time, a few plain words in sentence case, much empty room, black, white and one calm accent colour, movement that is soft and exact and lands once. Premium is not empty: those films are full of carefully designed motion that shows how a thing works. Never use the name, logo or slogan of those brands."),
+    (set(), "The user mostly gives no instructions, or very few. Then you decide, like a senior motion designer who was handed the raw video and is trusted: find the idea of the video, the strongest line for its first two seconds, what has to be explained, shown or felt in every sentence, and make an edit that looks like days of work. A plain cut with captions is not an answer."),
     ({"look"}, '"feel": "premium" makes every movement on screen soft and slow. Give it with "grade": "clean" or "cinema", "music": "calm" and "trSound": "". "free" for every other feel.'),
-    ({"scenes"}, 'In the premium feel take the scenes marked premium, "stat" for a number, and "ending". One to four of them in a video of 30 seconds, 2 to 4 seconds each, never two of the same in a row, and a "product" scene when something is sold. In every other feel leave the premium ones out.'),
+    ({"scenes"}, 'Something designed is on screen in every stretch of 5 seconds: in a video of 30 seconds 5 to 8 scenes, at least two thirds of them "design", 2 to 6 seconds each, about half of them "over" the video so that the person stays in sight, no two built the same way. Go through the speech sentence by sentence and ask what a viewer would have to see to understand it at once; build that. Ready templates only for a single number ("stat"), a short line ("reveal", "words"), a product picture ("product") and the "ending"; those marked premium belong to the premium feel.'),
     ({"big_words"}, "In the premium feel write big words in sentence case, not in capitals."),
     ({"caption"}, 'In the premium feel: one clean font (inter), sentence case, white or nearly black, 3 to 6 words, the key word only by colour or weight and at most 1.4 times as large, "enter": "fade" or "rise" with "enterTime" 0.3 or more, no tilt, no outline, no box, a soft shadow at most.'),
     ({"transitions"}, 'In the premium feel only "fade", and at most two in the whole video.'),
-    ({"sounds"}, "In the premium feel nearly silent: soft low sounds, at most one every 6 seconds, never a boom, a cash till or a whoosh."),
+    ({"sounds"}, "In the premium feel the sounds are soft, short and low, but clearly heard: a soft sweep with a scene, a light tick or tap with what lands, a warm thud with the strongest word. Never a cash till or a cartoon sound."),
     ({"look"}, '"clean" takes steady background noise (a fan, traffic, hiss) out of the whole sound, on the user\'s computer. It would take music and wanted atmosphere out too. Set it when the user asks for it, or when the sound between the words is less than 25 dB under the speech and nothing tells you that this is music or belongs there; then say so in "about".'),
     ({"look"}, "One look for the whole video: at most three fonts, and one accent colour for captions, scenes and graphics, best taken from something in the picture (clothes, the product). It has to stand out clearly from what is behind the captions: light colours on dark pictures, dark or strong ones on bright pictures."),
     ({"look"}, '"grade" suits the mood and keeps skin natural: teal-orange or cinema for most talking videos, clean for products and food, moody for serious ones; "" when the colours are already made. "music" only when nobody asked for silence, there is no music in the video, and the video is a reel, an ad or a story; never under something sad unless it is calm.'),
@@ -211,16 +247,16 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     ({"caption"}, 'Make a caption style of its own for this video: letters, colours, arrangement, marks and movement that fit its subject, its mood and the pace of the speech, and that a viewer would remember. Not the usual white capitals with a yellow word. It must be easy to read on this picture at a glance: strong contrast, or an outline, shadow or box; one or two fonts; calm for calm speech, bold for fast speech. The key word stands out by size, font or colour. Leave "caption" out when the user asks for one of the STYLES or for captions as they were.'),
     ({"icons"}, '"icon" is an emoji (any animal, food, object, place, planet, weather, feeling: it is shown as a big coloured picture, not as a character) or one of LOGOS when the speaker names that app or brand. When neither shows exactly what is said, draw it yourself with "draw" instead of "icon": 3 to 16 filled shapes in a box of 100 x 100, back to front, each {"d": SVG path, "fill": "#rrggbb" or ["#top", "#bottom"], or "stroke" and "width"}; clear big forms, soft shading, no letters, never a logo. Every animal, planet, app, food or thing that the speaker names and the picture does not show deserves one.'),
     ({"icons"}, '"icons": when a word names something that can be pictured (money, time, phone, a place, a feeling) and it can NOT be seen in the video at that moment, show it as that word is said. Never on a face or on the product, and no text that repeats the big word of the caption. Choose by meaning in the sentence, not by the word alone. Leave at least a second between them, and none during a scene.'),
-    ({"scenes", "big_words"}, 'The video itself comes first: text goes over it, in the free room. Cover it with a full-screen scene only when the line describes something that has to be seen to be understood and the picture shows nothing useful: never when the director wrote "keep", never in the first second, never on an emotional line. Between two scenes the speaker is seen for at least 2 seconds.'),
+    ({"scenes", "big_words"}, 'The video itself comes first: text goes over it, in the free room. Fill the screen with a scene when the line describes something that has to be seen to be understood and the picture does not show it; otherwise lay it over the video. Never full-screen in the first second, never on an emotional line. Between two scenes the speaker is seen for at least 2 seconds.'),
     ({"scenes", "big_words"}, 'One idea at a time, and only one thing that moves: first the thing, then its label beside it, a list line by line as it is spoken. Movements are quick and settle once; nothing keeps bouncing, glowing or spinning. No template talk ("Did you know?"), only words from this video.'),
     ({"big_words"}, 'For a number, a name or the one word of a sentence, a big word behind the person is stronger than a scene: "9/10", "MICROMANAGING" with the "sub" "the truth about". One to three words, at most one every 6 seconds.'),
     ({"scenes"}, 'If the speaker says what to do at the end (order, follow, comment, call, visit), or the video sells something, close with one "ending" scene over the last 2 seconds: the last line and that one action in their words. Never make up an address, a link or an offer.'),
-    ({"scenes"}, '"scenes" cover the picture, so use them where the speech explains, counts, lists or asks, and not where the picture itself matters. Usually 1 to 5 seconds, together under 40% of the video, never overlapping. "behind": true keeps the speaker in front of a kinetic or title3d scene.'),
+    ({"scenes"}, '"scenes" cover the picture, so use them where the speech explains, counts, lists or asks, and not where the picture itself matters. Scenes that fill the screen take 2 to 6 seconds, together under 45% of the video; scenes "over" the video can be longer. They never overlap. "behind": true keeps the speaker in front of a kinetic or title3d scene.'),
     ({"big_words"}, '"big_words" sit behind a person facing the camera, for the few strongest moments. Give them a "color" that stands out from the background there, and a word the caption is not already showing large.'),
     ({"broll"}, '"broll" shows another video over the whole picture while the speech goes on, 1.5 to 4 seconds each, where the words name something that can be filmed and the picture shows only the speaker. "search" finds a free stock clip: 2 to 4 English words for a common thing that can be seen (hands counting cash, busy city street), never a name, a brand, a certain person or an idea. Not in the first 2 seconds, never during a scene, at most one every 6 seconds, together under 30% of the video. No icon or big word at the same time. Add "photo": true to a "search" where a still photo shows it better than a moving clip (a dish, a building, an object, a place): it gets a slow move of its own.'),
     ({"broll"}, "A clip has to show exactly what the words say. The same thing is never shown twice, and nothing that the video already shows."),
     ({"sounds"}, "Every sound belongs to a change that is seen at that moment, and starts with it: a whoosh with something that moves in, a pop or a click with something small, a boom with the strongest word. When the video ends without speech, let one soft sound close it."),
-    ({"sounds"}, '"sounds" make a moment land: when an icon, scene or big word appears, or when a word or something in the picture calls for one (money: cash, a photo: shutter, a wrong answer: wrong). Choose by meaning. Usually one every 3 to 6 seconds at most, "vol" 0.2-0.4 under speech, never two at once, and none in sad or serious moments. You cannot hear the video, only its words and how loud it is, so do not claim to have listened to it.'),
+    ({"sounds"}, '"sounds" make a moment land: when an icon, scene or big word appears, or when a word or something in the picture calls for one (money: cash, a photo: shutter, a wrong answer: wrong). Choose by meaning. About one every 2 to 4 seconds, "vol" 0.35-0.6 under speech, never two at once, and few in sad or serious moments. The computer adds the taps and ticks inside designed scenes by itself. You cannot hear the video, only its words and how loud it is, so do not claim to have listened to it.'),
     ({"new_sounds"}, 'Make one to four "new_sounds" that belong to this video and that the list does not have: the thing it is about (a clink, a splash, a zip, a spark), or its own little signature that comes back. Build each from 2 to 8 short layers: noise for air, friction and hits, tone for body and pitch, metal for ringing. Give them a clear beginning, and use them in "sounds".'),
     ({"kit"}, '"kit" says which sound goes with every scene, big word, icon and clip that the others are placing right now: the computer lays it exactly where each one appears. One of SOUNDS or of your new_sounds for each, short and soft ones for icons; leave one out for silence. So in "sounds" give only what belongs to a spoken word or to something in the picture.'),
     (set(), 'Everything on screen must come from this video. Never make up a number, price, result, quote or chat. Every number has to be among the spoken words; if it was said in words, add "said": "fifty percent" with the exact words.'),
@@ -438,6 +474,68 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
                 out[k] = v
         return out
 
+    def design(o: dict, s: tuple[float, float], where: str) -> dict | None:
+        """A scene that Claude built out of layers. What can't be used is left out; the page checks everything again, see recipe.js.
+        Every time in it is made one from the beginning of the scene."""
+        long = s[1] - s[0]
+
+        def when(q: dict, word: str, at: str, other=None):
+            w, t = q.get(word), q.get(at)
+            if isinstance(w, int) and not isinstance(w, bool) and 0 <= w < len(words):
+                t = words[w]["start"] - s[0]
+            return round(min(long, max(0.0, float(t))), 3) if isinstance(t, (int, float)) and not isinstance(t, bool) else other
+
+        def numbers(q: dict, limits: dict) -> dict:
+            return {k: round(min(hi, max(lo, float(q[k]))), 4) for k, (lo, hi) in limits.items() if isinstance(q.get(k), (int, float)) and not isinstance(q[k], bool)}
+
+        paint = lambda c: isinstance(c, str) and (c in ("main", "ink", "soft", "panel", "bg", "on") or re.fullmatch(r"#[0-9a-fA-F]{6}", c))  # noqa: E731
+        move = {"x": (-1.5, 1.5), "y": (-1.5, 1.5), "w": (0.005, 3), "h": (0.005, 3), "size": (0.01, 1.2), "scale": (0, 5), "rotate": (-360, 360), "opacity": (0, 1), "value": (0, 1)}
+        out = []
+        for q in o.get("items") if isinstance(o.get("items"), list) else []:
+            if not isinstance(q, dict) or q.get("type") not in DESIGN_TYPES:
+                continue
+            one = {"type": q["type"], **numbers(q, {k: v for k, v in move.items() if k != "scale"} | {"x2": (-1.5, 1.5), "y2": (-1.5, 1.5), "thick": (0.001, 0.2), "radius": (0, 1), "shadow": (0, 1), "glow": (0, 1)}),
+                   "enter": q["enter"] if q.get("enter") in DESIGN_ENTERS else "fade", "at": min(max(0.0, long - 0.4), when(q, "word", "at", 0.0)), **(numbers(q, {"time": (0.05, 3)}) or {"time": 0.55})}
+            for k in ("color", "border"):
+                if paint(q.get(k)):
+                    one[k] = q[k]
+            if isinstance(q.get("gradient"), list) and len(q["gradient"]) >= 2 and all(map(paint, q["gradient"])):
+                one["gradient"] = q["gradient"][:4]
+            if q["type"] == "text":
+                if not str(q.get("text") or "").strip():
+                    continue
+                one |= {"text": str(q["text"])[:200], "weight": "normal" if q.get("weight") == "normal" else "bold", "align": q["align"] if q.get("align") in ("left", "right") else "center"}
+                if q.get("font") in FONTS:
+                    one["font"] = q["font"]
+            if q["type"] in ("picture", "icon"):
+                name = picture(q.get("art") or q.get("icon"))
+                if not name:
+                    continue
+                one |= {"type": "picture", "art": name} if ":" in name else {"type": "icon", "icon": name}
+            if q["type"] == "path":
+                if not (isinstance(q.get("d"), str) and len(q["d"]) <= 1500 and re.fullmatch(r"\s*[Mm][MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]+", q["d"])):
+                    continue
+                one |= {"d": q["d"], "filled": q.get("filled") is True}
+            if (gone := when(q, "until_word", "until")) is not None and gone > one["at"] + 0.2:
+                one["until"] = gone
+            steps = [{"at": t, **n, **numbers(p, {"time": (0.05, 3)})} for p in (q.get("to") if isinstance(q.get("to"), list) else [])[:12]
+                     if isinstance(p, dict) and (t := when(p, "word", "at")) is not None and (n := numbers(p, move))]
+            if steps:
+                one["to"] = steps
+            if q["type"] == "cursor":
+                clicks = [when({"w": w}, "w", "-") for w in q.get("click_words") or [] if isinstance(w, int)] if isinstance(q.get("click_words"), list) else q.get("clicks")
+                if clicks := [c for c in clicks or [] if isinstance(c, (int, float))][:12]:
+                    one["clicks"] = clicks
+            out.append(one)
+        if len(out) < 2:
+            wrong.append(f"{where}: a design scene needs at least two items, written as shown in DESIGNED SCENES")
+            return None
+        cam = [{"at": t, "x": 0.0, "y": 0.0, "zoom": 1.0, **numbers(c, {"x": (-1, 1), "y": (-1, 1), "zoom": (0.5, 3)})} for c in (o.get("camera") if isinstance(o.get("camera"), list) else [])[:8]
+               if isinstance(c, dict) and (t := when(c, "word", "at")) is not None]
+        texts = [re.sub(r"(?<![\d.,])\d(?![\d.,])", "", q["text"]) for q in out if q["type"] == "text"]  # 1, 2, 3 may count the steps
+        spoken_numbers(o, texts, where)
+        return {"name": str(o.get("name") or "Designed scene")[:60], "over": o.get("over") is True, **numbers(o, {"dim": (0, 0.6)}), "items": out[:40], **({"camera": cam} if cam else {})}
+
     scenes = []
     for where, o in items("scenes"):
         s = span(o, where)
@@ -445,6 +543,10 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
             continue
         _, need, can = TEMPLATES[o["tpl"]]
         scene = {"tpl": o["tpl"], **extras(o, where), **color(o, "bg", where), "behind": o.get("behind") is True}
+        if o["tpl"] == "design":
+            if s and (made := design(o, (s[0], min(length, max(s[1], s[0] + 1.2))), where)):
+                scenes.append({**scene, "behind": False, **made, "start": s[0], "end": min(length, max(s[1], s[0] + 1.2))})
+            continue
         if o.get("theme") is not None and one_of(o["theme"], THEMES, f"{where}.theme"):
             scene["theme"] = o["theme"]
         if o.get("back") == "plain":
@@ -494,7 +596,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
             scenes.append({**scene, "start": s[0], "end": min(length, max(s[1], s[0] + 1.2))})
     scenes.sort(key=lambda o: o["start"])
     for a, b in zip(scenes, scenes[1:]):
-        if b["start"] < a["end"] - 0.3:
+        if b["start"] < a["end"] - 0.8:
             wrong.append(f"scenes: the ones at {a['start']:.2f} and {b['start']:.2f} overlap")
         a["end"] = min(a["end"], b["start"])
 
@@ -515,7 +617,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
     for a, b in zip(broll, broll[1:]):
         a["end"] = min(a["end"], b["start"])
     # a scene has the screen to itself, and so has a clip against icons
-    broll = [b for b in broll if b["end"] - b["start"] > 0.5 and not any(b["start"] < s["end"] and b["end"] > s["start"] for s in scenes)]
+    broll = [b for b in broll if b["end"] - b["start"] > 0.5 and not any(b["start"] < s["end"] and b["end"] > s["start"] for s in scenes if not s.get("over"))]
 
     big = []
     for where, o in items("big_words"):
@@ -544,7 +646,9 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
     cards.sort(key=lambda o: o["start"])
     for a, b in zip(cards, cards[1:]):
         a["end"] = min(a["end"], max(a["start"] + 0.5, b["start"]))
-    # a scene has the screen to itself
+    # a scene has the screen to itself; a card that comes well before it goes in time
+    for c in cards:
+        c["end"] = min([c["end"], *(s["start"] for s in [*scenes, *broll] if c["start"] + 0.8 <= s["start"] < c["end"])])
     cards = [c for c in cards if not any(c["start"] < s["end"] and c["end"] > s["start"] + 0.2 for s in [*scenes, *broll])]
 
     made = {}  # by the name that Claude gave it, and by the one it has in the editor

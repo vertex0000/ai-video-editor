@@ -43,6 +43,13 @@ elif "There is no picture this time" in prompt:
     answer = {"kind": "text", "name": "Blue jump", "by": "letters", "ease": "back", "dur": 0.5, "each": 0.05, "from": {"y": 1, "opacity": 0}}
 elif "You cut Shorts out of a long video" in prompt:
     answer = {"about": "Two good moments", "look": {"style": "bold"}, "shorts": [{"title": "The first half", "why": "It opens strong", "words": [0, 19]}, {"title": "The second half", "why": "It ends well", "words": [20, 39]}]}
+elif "This is a chat about the edit" in prompt and "and you talk with the user" in prompt:  # the director in the chat gives the work away
+    answer = {"reply": "Abhi clean style laga hai."} if "kaunsa" in wish else \
+        {"reply": "Naya text animation bana diya, 1 second par.", "looks": [{"kind": "text", "make": "letters jump in", "start": 1, "end": 3, "text": "NAMASTE", "color": "#3399ff"}]} if "naya" in wish else \
+        {"reply": "Captions bold hain aur title aa gaya.", "agents": {"Captions": "Make the captions bold", "Motion": "Add a title at 3 s"}}
+elif "The edit is there already" in prompt:
+    answer = {"note": "Captions ab bold hain.", "look": {"style": "bold"}, "caption": {}} if "You look after the captions" in prompt else \
+        {"note": "Title laga diya.", "scenes": [{"tpl": "reveal", "text": "Namaste dosto", "start": 2.6, "end": 4}, *([{"same": 0}] if "Test scene" in prompt else [])]} if "You make the motion graphics" in prompt else {"note": "Ho gaya."}
 elif "You are the director" in prompt:
     answer = {"about": "A team test", "look": {"style": "clean", "feel": "premium", "highlight": "#7a4dff", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
     all_there()
@@ -50,6 +57,9 @@ elif "You are the director" in prompt:
 elif "You are one of a team of agents" in prompt:
     answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {}),
               **({"key": [0, 3], "caption": {"name": "Test label", "maxWords": 3, "arrange": "keyline", "text": {"font": "serif", "size": 0.08, "color": "#ffffff"}, "key": {"size": 0.16, "color": "#ffcc00"}, "enter": "rise"}} if "You look after the captions" in prompt else {}),
+              **({"scenes": [{"tpl": "design", "name": "Test scene", "start": 5.7, "end": 8.2, "items": [
+                  {"type": "box", "w": 0.4, "h": 0.2, "enter": "blur", "to": [{"at": 0.8, "w": 0.7}]}, {"type": "picture", "icon": "📦", "size": 0.1, "at": 0.6, "enter": "pop"},
+                  {"type": "path", "d": "<script>"}, {"type": "cursor", "at": 0.2, "clicks": [1.2]}]}]} if "You make the motion graphics" in prompt else {}),
               **({"icons": [{"icon": "🦁", "text": "Lion", "start": 1.2, "end": 2.4}, {"icon": "instagram", "start": 3, "end": 4}, {"text": "Sign", "start": 4.4, "end": 5, "draw": [{"d": "M10 90 L50 10 L90 90 Z", "fill": "#ff8800"}, {"d": "<script>", "fill": "#ff0000"}]}]} if "You choose the pictures" in prompt else {}),
               **({"new_sounds": [{"name": "puff", "layers": [{"type": "noise", "from": 300, "to": 900, "len": 0.3}]}], "kit": {"icons": "puff"}, "sounds": [{"at": 2, "sound": "pop"}, {"at": 2.1, "sound": "ding"}]} if "You make the sound" in prompt else {})}
     all_there()

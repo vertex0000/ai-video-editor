@@ -43,7 +43,7 @@ const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move && !g.roll;
 
 import { allArt, artLabel, isPicture, loadArt } from "./art.js?v=31";
 import { SOUNDS, addMadeSound, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=31";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, register, styleOf, promptFor, recipeFonts } from "./recipe.js?v=31";
+import { KINDS, designed, mine, readRecipe, saveRecipe, dropRecipe, register, styleOf, promptFor, recipeFonts } from "./recipe.js?v=31";
 import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=31";
 import { startPanels, openPanel, placePanels, menu, compSlot } from "./panels.js?v=31";
 import { startLook, showFolder, zoomComp, panComp } from "./aelook.js?v=31";
@@ -282,11 +282,11 @@ function onScreen(t) {
   const scene = on.filter((o) => o.tpl).reduce(front, null);
   const over = on.filter((o) => (o.icon && !o.tpl) || o.move);
   const shown = !word ? over : P.ordered ? on.filter((o) => o === word || over.includes(o)) : [word, ...over];
-  const roll = scene ? null : rollAt(on, t); // a clip over the whole picture
+  const roll = scene && !scene.recipe?.over ? null : rollAt(on, t); // a clip over the whole picture
   const own = cap?.chunk.words.find((w) => w.at)?.at; // [x, y, behind the person]
   const capBehind = cap && stackBehind() && !word && !scene && !roll && (!own || own[2]); // a big word or a scene already fills that place
   const room = view.height > view.width * 1.2; // only an upright video has space for a scene and captions
-  return { cap: cap && (!scene || (room && TEMPLATES[scene.tpl].captions)) ? cap : null, capBehind, scene, roll, shown };
+  return { cap: cap && (!scene || scene.recipe?.over || (room && TEMPLATES[scene.tpl].captions)) ? cap : null, capBehind, scene, roll, shown };
 }
 
 // something half clear is drawn by itself first, so that its parts don't shine through each other
@@ -686,7 +686,7 @@ const isOn = (type, id) => selected?.type === type && selected.id === id;
 // each sound, then the video, with a row for each of its clips. On a phone it stays four rows.
 const layered = () => !phone.matches;
 const unfolded = new Set(["clips"]); // "clips", "captions", and the ids of graphics that show their numbers
-const nameOf = (g) => (g.sound ? soundName(g.sound) : g.text?.replace(/\s+/g, " ") || (g.icon ? artLabel(g.icon) : g.roll ? rollFile(g.roll)?.name || "Clip" : TEMPLATES[g.tpl]?.label) || "Graphic");
+const nameOf = (g) => (g.sound ? soundName(g.sound) : g.text?.replace(/\s+/g, " ") || (g.icon ? artLabel(g.icon) : g.roll ? rollFile(g.roll)?.name || "Clip" : g.recipe?.name || TEMPLATES[g.tpl]?.label) || "Graphic");
 const iconOf = (g) => (g.sound ? "note" : g.roll ? "film" : g.tpl ? "motion" : g.icon ? "word" : "text");
 const kindOf = (g) => (g.sound ? "snd" : g.tpl ? "scene" : g.roll ? "vid" : "gfx");
 
@@ -1488,7 +1488,7 @@ const PART_NUMBERS = [
   ["Position", [{ k: "x", by: 100, min: -1.5, max: 1.5 }, { k: "y", by: 100, min: -1.5, max: 1.5 }]],
   ["Scale", [{ k: "scale", by: 100, min: 0, max: 6, unit: "%" }]], TURN, CLEAR,
 ];
-const PART_NAMES = { box: "Box", circle: "Circle", line: "Line", icon: "Icon", image: "Picture", bar: "Bar", ring: "Ring" };
+const PART_NAMES = { picture: "Picture", path: "Drawing", cursor: "Cursor", box: "Box", circle: "Circle", line: "Line", icon: "Icon", image: "Picture", bar: "Bar", ring: "Ring" };
 const FIELD_NAMES = { text: "Text", sub: "Small text", lines: "Lines", values: "Numbers", icon: "Icon", icons: "Icons", image: "Picture", photo: "Photo", graph: "Graph" };
 const partId = (id) => (/^\d+$/.test(id) ? +id : id);
 /** Which of the texts an item shows. */
@@ -2728,7 +2728,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
       ...items.broll.filter(wanted).map(({ film: _f, search, clip, stock, picture, photo: _p, ...o }) => ({ id: uid(), text: search || "Your clip", roll: picture || (stock ? `stock-${stock}` : photoIds.get(clip)), ...o })).filter((g) => hasRoll(g.roll))
         .map((g) => ({ ...g, end: Math.min(g.end, g.start + Math.max(1, rollLength(g.roll) - 0.05)) })),
       ...items.icons.filter(wanted).map(({ film: _f, ...o }) => makeCard({ color, ...o })),
-      ...items.scenes.filter(wanted).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
+      ...items.scenes.filter(wanted).map((o) => (o.tpl === "design" ? designed(o) : o)).filter(Boolean).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
       ...items.sounds.filter(wanted).map(({ film: _f, ...o }) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
       ...(SOUNDS[`music-${music}`] && !off.has("sounds") && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ sound: `music-${music}`, start: 0, end: total, vol: 0.12, duck: true, auto: true, from: "music" })] : []),
     ].sort((a, b) => a.start - b.start);
@@ -2767,9 +2767,10 @@ async function fetchRolls(edits) {
   return bad ? `${bad} free clip${bad > 1 ? "s" : ""} or photo${bad > 1 ? "s" : ""} could not be opened, so ${bad > 1 ? "they are" : "it is"} not in the video.` : "";
 }
 
+const teamOn = () => $("autoTeam").checked && chosenAi() === "claude";
 /** What Claude gets to know about a video for a new edit. */
 const forClaude = (m, more = {}) => ({
-  model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), ai: chosenAi(), team: $("autoTeam").checked && chosenAi() === "claude", agentsOff: prefs.agentsOff, photos, speech: $("autoSpeech").checked, liked: liked.id(), skill: skills.id(), chat: hasProject ? chatId : "", clips: $("autoClips").checked, shape: P.aspect, ready: readyLooks(),
+  model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), ai: chosenAi(), team: teamOn(), agentsOff: prefs.agentsOff, photos, speech: $("autoSpeech").checked, liked: liked.id(), skill: skills.id(), chat: hasProject ? chatId : "", clips: $("autoClips").checked, shape: P.aspect, ready: readyLooks(),
   words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })), ...more,
 });
 /** Run one request with the live screen. ask(status, events) gives the id of the edit, or several. */
@@ -2823,7 +2824,7 @@ async function claudeEdit(wish = "", { fresh = false, aspect } = {}) {
   const status = sayStop, edits = [];
   for (const m of list) {
     const id = await watchClaude(m, status, (both, events) => (again
-      ? changeEdit(made.get(m.id).id, { wish, ai: chosenAi(), skill: skills.id(), ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, events)
+      ? changeEdit(made.get(m.id).id, { wish, ai: chosenAi(), team: teamOn(), agentsOff: prefs.agentsOff, skill: skills.id(), ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, events)
       : editWithClaude(m.file, forClaude(m, aspect && { shape: aspect }), both, events).then((made) => reviewed(m, made, aspect, both, events))));
     edits.push({ m, id, ...(await getEdit(id)) });
   }
@@ -2906,7 +2907,7 @@ const shorts = shortsPanel({
 /** The looks Claude may choose by name in the chat: { kind: { id: label } }. */
 function readyLooks() {
   const names = (o) => Object.fromEntries(offered(o).filter(([k]) => !gone.has(k)).map(([k, v]) => [k, v.label || v]));
-  return { caption: names(STYLES), text: names(MOVES), scene: Object.fromEntries(offered(TEMPLATES).filter(([, t]) => t.recipe).map(([k, t]) => [k, t.label])), transition: names(TRANSITIONS), grade: names(GRADES) };
+  return { caption: names(STYLES), text: names(MOVES), scene: Object.fromEntries(offered(TEMPLATES).filter(([, o]) => !o.hidden).filter(([, t]) => t.recipe).map(([k, t]) => [k, t.label])), transition: names(TRANSITIONS), grade: names(GRADES) };
 }
 /** Put a look on the video that Claude chose, or first let it write a new one. */
 async function useLook(o, m, status) {
@@ -3684,7 +3685,7 @@ function renderLooks() {
   }
   colour.renderLooks();
   $("groups").replaceChildren();
-  const groups = ["All", ...new Set(offered(TEMPLATES).filter(([k]) => !gone.has(k)).map(([, t]) => t.group))];
+  const groups = ["All", ...new Set(offered(TEMPLATES).filter(([, o]) => !o.hidden).filter(([k]) => !gone.has(k)).map(([, t]) => t.group))];
   for (const name of groups) {
     const b = el("button", name === "All" ? "on" : "", name);
     b.onclick = () => {
@@ -3693,7 +3694,7 @@ function renderLooks() {
     };
     $("groups").append(b);
   }
-  for (const [k, tpl] of offered(TEMPLATES)) {
+  for (const [k, tpl] of offered(TEMPLATES).filter(([, o]) => !o.hidden)) {
     if (gone.has(k)) continue;
     const b = el("button"), c = el("canvas");
     c.width = c.height = 260;

@@ -40,7 +40,7 @@ export function likedBox(box, h) {
       go.onclick = () => h.task(h.edit);
       off.onclick = () => { URL.revokeObjectURL(liked.url); liked = null; draw(); };
       row.append(go, off);
-      card.append(img, el("small", "", `${liked.short}. The whole edit takes one request to Claude, without the team.`), row);
+      card.append(img, el("small", "", `${liked.short}. The team of agents follows it. With the team switched off, one Claude does it all in one request.`), row);
       return box.replaceChildren(head, card);
     }
     const pick = el("label", "btn block", "Choose its file or a screen recording"), input = Object.assign(el("input", "sr"), { type: "file", accept: "video/*", id: "likedFile" });

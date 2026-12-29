@@ -145,6 +145,9 @@ def use(page: Page, data: Path) -> None:
     assert all(g.get("soft") for g in icons.values()) and now["trSound"] == "", "the premium feel did not reach the edit"
     assert now["style"].startswith("made-") and now["madeStyle"]["name"] == "Test label", "the captions did not get their own style"
     assert [g for g in now["graphics"] if g.get("made") and g["made"]["label"] == "puff"], "the new sound is missing"
+    made = [g["recipe"]["items"] for g in now["graphics"] if g.get("tpl") == "design"]
+    assert len(made) == 1 and [o["type"] for o in made[0]] == ["box", "picture", "cursor"] and made[0][0]["keys"]["w"][-1]["v"] == 0.7, "the scene that Claude designed is not as it should be"
+    assert [g for g in now["graphics"] if g.get("sound") == "click"], "the click inside the designed scene makes no sound"
     assert now["zoom"] == 1, "the picture still zooms with every other caption"
     words = [w["word"] for list_ in chat["project"]["words"].values() for w in list_]
     print("heard:", " ".join(words).encode("ascii", "backslashreplace").decode())
@@ -155,7 +158,17 @@ def use(page: Page, data: Path) -> None:
     say(page, "kaunsa style hai?")
     say(page, "naya text animation daalo")
     assert "New look" in page.locator("#talk").inner_text(), "the new look was not made"
+    asked = lambda: {p.name: p.read_text(encoding="utf-8") for p in (FAKE / "prompts").glob("*.txt")}  # noqa: E731
+    before = asked()
     assert "bold" in say(page, "captions bold karo").lower()
+    new = [text for name, text in asked().items() if name not in before]
+    assert len(new) == 1 and "You look after the captions" in new[0], "a small change is for one agent, in one request"
+    before = asked()
+    say(page, "captions bold karo aur ek title bhi daalo")
+    new = [text for name, text in asked().items() if name not in before]
+    assert len(new) == 3 and sum("The edit is there already" in text for text in new) == 2, "the director must give the work to two agents"
+    now = newest_chat(data)["project"]
+    assert now["style"] == "bold" and [g for g in now["graphics"] if g.get("tpl") == "reveal"], "the work of the two agents is not in the edit"
     picture("3-chat")
     page.fill("#wish", "ruko")
     page.click("#sendBtn")

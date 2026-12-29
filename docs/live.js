@@ -4,6 +4,7 @@
 import { THEMES, TEMPLATES, drawScene } from "./scenes.js?v=31";
 import { drawBigWord, drawCard, loadFonts } from "./draw.js?v=31";
 import { artLabel, loadArt } from "./art.js?v=31";
+import { designed } from "./recipe.js?v=31";
 
 const COLOUR = { Director: "#ffd35c", Cuts: "#ff7a6b", Captions: "#4fd1b8", Motion: "#b59bff", "B-roll": "#ffa24d", Sound: "#7ddc6f", Reviewer: "#6bb8ff", Claude: "#ff9a6b", Gemini: "#7aa7ff" };
 const LANES = ["Plan", "Cuts", "Captions", "Motion", "B-roll", "Sound"];
@@ -63,7 +64,12 @@ class Preview {
   async draw(ctx, o, t, W, H) {
     const { theme, ...item } = typeof o.item === "object" ? o.item : {};
     const at = { start: t - 2.5, end: t + 2 };
-    if (o.part === "scenes" && TEMPLATES[item.tpl]) {
+    if (o.part === "scenes" && item.tpl === "design") { // its words are places in the speech; here everything has already come in
+      const made = designed({ ...item, items: (item.items || []).map(({ word: _w, at: _a, until: _u, until_word: _v, to: _t, clicks: _c, click_words: _d, ...q }) => ({ ...q, at: 0, ...(q.icon && { art: q.icon }) })) });
+      if (!made) return;
+      await Promise.all([loadArt([made]), loadFonts(made.texts.join("") || "Aa", ["inter", ...made.recipe.items.map((q) => q.font)])]);
+      drawScene(ctx, { size: 1, tilt: 0, x: 0.5, y: 0.5, color: "#7aa8ff", back: "plain", bg: "#000000", ...made, start: at.start, end: at.end }, t, W, H);
+    } else if (o.part === "scenes" && TEMPLATES[item.tpl]) {
       const { look, start } = TEMPLATES[item.tpl], g = { size: 1, tilt: 0, x: 0.5, y: 0.42, ...look, ...THEMES[theme], ...start, ...item, ...at };
       for (const f of ["lines", "values"]) if (Array.isArray(g[f])) g[f] = g[f].join(f === "lines" ? "\n" : ", ");
       if (typeof g.icons === "string") g.icons = g.icons.split(",").map((s) => s.trim());
@@ -270,7 +276,7 @@ export function liveScreen({ file, photoOf, onStop }) {
       if (finalItems) {
         const by = Object.fromEntries(marks.map((m) => [m.part, m.who]));
         wipe((m) => m.part !== "shots");
-        for (const o of finalItems) mark(o, agents.has(laneOf(o)) ? laneOf(o) : by[o.part] || names[0]);
+        for (const o of finalItems) mark(o, agents.has(laneOf(o)) ? laneOf(o) : by[o.part] || [...agents.keys()][0]);
       }
       ui.status.textContent = "The edit is ready";
       if (!root.hidden) await wait(1600);

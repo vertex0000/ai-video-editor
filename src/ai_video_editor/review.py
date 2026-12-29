@@ -31,7 +31,7 @@ def make_review(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict
     agent, plan, seen, photos = Agent(live, "Reviewer"), edit["raw"], edit["seen"], list(edit["seen"].get("photos") or {})
     if skill := skills.picked(seen, plan):  # the one that the director took
         seen = {**seen, "skill": skill}
-    keys = [k for k in plan if k not in ("about", "skill", "looks", "caption", "new_sounds")]
+    keys = [k for k in plan if k not in ("about", "skill", "looks", "like", "caption", "new_sounds")]
     level = seen.get("levels")
     sound = f"the voice went up and down by about {level['spread']} dB, and the editor has evened it out." if level and level["spread"] >= 2 else "the voice is even."
     marks = {j for j in edit.get("jumps", [])}
