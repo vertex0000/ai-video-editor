@@ -1,20 +1,20 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=30";
-import { drawCaption, isLight, loadFonts } from "../draw.js?v=30";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=30";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=30";
-import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=30";
-import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=30";
-import { ICONS } from "../icons.js?v=30";
-import { hinglishWords } from "../hinglish.js?v=30";
-import { transcribe, hindiTip } from "../media.js?v=30";
-import { place } from "../place.js?v=30";
-import { MOVES, drawMove } from "../moves.js?v=30";
-import { drawTry } from "../tryout.js?v=30";
-import { findBeats } from "./beats.js?v=30";
-import { agentSheet } from "./agent.js?v=30";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=30";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=31";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=31";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=31";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=31";
+import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=31";
+import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=31";
+import { ICONS } from "../icons.js?v=31";
+import { hinglishWords } from "../hinglish.js?v=31";
+import { transcribe, hindiTip } from "../media.js?v=31";
+import { place } from "../place.js?v=31";
+import { MOVES, drawMove } from "../moves.js?v=31";
+import { drawTry } from "../tryout.js?v=31";
+import { findBeats } from "./beats.js?v=31";
+import { agentSheet } from "./agent.js?v=31";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=31";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {

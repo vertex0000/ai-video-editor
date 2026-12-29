@@ -1,7 +1,7 @@
 // Everything that is painted on top of a video frame: captions, big words, and the person cut-out.
-import { strongest, isStrong, graphemes } from "./core.js?v=30";
-import { ICONS } from "./icons.js?v=30";
-import { drawArt, isPicture } from "./art.js?v=30";
+import { strongest, isStrong, graphemes } from "./core.js?v=31";
+import { ICONS } from "./icons.js?v=31";
+import { drawArt, isPicture } from "./art.js?v=31";
 
 const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const PERSON_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";

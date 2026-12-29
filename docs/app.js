@@ -1,33 +1,33 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt, skipIds,
-} from "./core.js?v=30";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=30";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=30";
-import { ICONS } from "./icons.js?v=30";
-import { THEMES, TEMPLATES, BACKS, colours, drawScene } from "./scenes.js?v=30";
-import { place as scenery } from "./place.js?v=30";
-import { preparePhoto, previewOf } from "./photo.js?v=30";
-import { drawTry } from "./tryout.js?v=30";
-import { MOVES, drawMove } from "./moves.js?v=30";
-import { buildEdit } from "./auto.js?v=30";
-import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=30";
-import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=30";
-import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=30";
-import { chatId, goTo, hasFile, isOldChat, keepExport, keepWith, listChats, newFile, newFiles, openChat, openFile, saveSoon, showProject } from "./chats.js?v=30";
-import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=30";
-import { cleanSound, isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, reviewEdit, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=30";
-import { hinglishWords } from "./hinglish.js?v=30";
-import { liveScreen } from "./live.js?v=30";
-import { JOBS } from "./templates.js?v=30";
-import { addRoll, addStock, hasRoll, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=30";
-import { follow, rise } from "./level.js?v=30";
-import { momentsOf, sheetsOf } from "./stills.js?v=30";
-import { review } from "./review.js?v=30";
-import { shortsPanel } from "./shorts.js?v=30";
-import { skillsBox } from "./skills.js?v=30";
-import { likedBox, likedGrade, linkIn } from "./reference.js?v=30";
-import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=30";
+} from "./core.js?v=31";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=31";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=31";
+import { ICONS } from "./icons.js?v=31";
+import { THEMES, TEMPLATES, BACKS, colours, drawScene } from "./scenes.js?v=31";
+import { place as scenery } from "./place.js?v=31";
+import { preparePhoto, previewOf } from "./photo.js?v=31";
+import { drawTry } from "./tryout.js?v=31";
+import { MOVES, drawMove } from "./moves.js?v=31";
+import { buildEdit } from "./auto.js?v=31";
+import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=31";
+import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=31";
+import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=31";
+import { chatId, goTo, hasFile, isOldChat, keepExport, keepWith, listChats, newFile, newFiles, openChat, openFile, saveSoon, showProject } from "./chats.js?v=31";
+import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=31";
+import { cleanSound, isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, reviewEdit, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=31";
+import { hinglishWords } from "./hinglish.js?v=31";
+import { liveScreen } from "./live.js?v=31";
+import { JOBS } from "./templates.js?v=31";
+import { addRoll, addStock, hasRoll, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=31";
+import { follow, rise } from "./level.js?v=31";
+import { momentsOf, sheetsOf } from "./stills.js?v=31";
+import { review } from "./review.js?v=31";
+import { shortsPanel } from "./shorts.js?v=31";
+import { skillsBox } from "./skills.js?v=31";
+import { likedBox, likedGrade, linkIn } from "./reference.js?v=31";
+import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=31";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -40,16 +40,16 @@ const photoFiles = new Map(); // id of a title's photo -> its file, to prepare i
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move && !g.roll;
 
-import { allArt, artLabel, isPicture, loadArt } from "./art.js?v=30";
-import { SOUNDS, addMadeSound, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=30";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, register, styleOf, promptFor, recipeFonts } from "./recipe.js?v=30";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=30";
-import { startPanels, openPanel, placePanels, menu, compSlot } from "./panels.js?v=30";
-import { startLook, showFolder, zoomComp, panComp } from "./aelook.js?v=30";
-import { startMenus, prefs } from "./menu.js?v=30";
-import { FPS, timecode, layerHead, groupHead, propHead, startNavigator } from "./layers.js?v=30";
+import { allArt, artLabel, isPicture, loadArt } from "./art.js?v=31";
+import { SOUNDS, addMadeSound, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=31";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, register, styleOf, promptFor, recipeFonts } from "./recipe.js?v=31";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=31";
+import { startPanels, openPanel, placePanels, menu, compSlot } from "./panels.js?v=31";
+import { startLook, showFolder, zoomComp, panComp } from "./aelook.js?v=31";
+import { startMenus, prefs } from "./menu.js?v=31";
+import { FPS, timecode, layerHead, groupHead, propHead, startNavigator } from "./layers.js?v=31";
 
-import { BASE, dropKeys, hasKeys, keyNear, keysOf, moved, putKey, setNow, shiftKeys, slideKeys, stopKeys, valueAt } from "./keys.js?v=30";
+import { BASE, dropKeys, hasKeys, keyNear, keysOf, moved, putKey, setNow, shiftKeys, slideKeys, stopKeys, valueAt } from "./keys.js?v=31";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */
