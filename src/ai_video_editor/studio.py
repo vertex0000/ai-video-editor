@@ -28,7 +28,7 @@ from .plan import WEB, check
 from .review import make_review
 from .shorts import make_shorts
 from .speech_model import home, is_here
-from .tidy import as_raw, tidy
+from .tidy import as_raw, settle, tidy
 from .team import ORDER, make_team_change, make_team_plan
 from .transcribe import HINDI_MODEL, transcribe
 from .watch import watch
@@ -103,6 +103,7 @@ class Studio:
             if put_right:
                 team = [*(team or []), {"who": "Checked on this computer", "note": "; ".join(put_right)}]
         plan["cuts"] = polish.clean_cuts(plan["cuts"], seen["words"], seen["length"])
+        plan = settle(plan)
         if trouble := stock.fill(plan, seen.get("upright", False), self.found, on_status):
             team = [*(team or []), {"who": "Free clips", "note": trouble}]
         key = uuid.uuid4().hex

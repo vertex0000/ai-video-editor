@@ -42,7 +42,7 @@ const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move && !g.roll;
 
 import { allArt, artLabel, isPicture, loadArt } from "./art.js?v=31";
 import { SOUNDS, addMadeSound, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=31";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, register, styleOf, promptFor, recipeFonts } from "./recipe.js?v=31";
+import { KINDS, designed, mine, readRecipe, saveRecipe, dropRecipe, register, styleOf, promptFor, recipeFonts } from "./recipe.js?v=31";
 import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=31";
 import { startPanels, openPanel, placePanels, menu, compSlot } from "./panels.js?v=31";
 import { startLook, showFolder, zoomComp, panComp } from "./aelook.js?v=31";
@@ -285,7 +285,7 @@ function onScreen(t) {
   const own = cap?.chunk.words.find((w) => w.at)?.at; // [x, y, behind the person]
   const capBehind = cap && stackBehind() && !word && !scene && !roll && (!own || own[2]); // a big word or a scene already fills that place
   const room = view.height > view.width * 1.2; // only an upright video has space for a scene and captions
-  return { cap: cap && (!scene || (room && TEMPLATES[scene.tpl].captions)) ? cap : null, capBehind, scene, roll, shown };
+  return { cap: cap && (!scene || scene.recipe?.over || (room && TEMPLATES[scene.tpl].captions)) ? cap : null, capBehind, scene, roll, shown };
 }
 
 // something half clear is drawn by itself first, so that its parts don't shine through each other
@@ -1487,7 +1487,7 @@ const PART_NUMBERS = [
   ["Position", [{ k: "x", by: 100, min: -1.5, max: 1.5 }, { k: "y", by: 100, min: -1.5, max: 1.5 }]],
   ["Scale", [{ k: "scale", by: 100, min: 0, max: 6, unit: "%" }]], TURN, CLEAR,
 ];
-const PART_NAMES = { box: "Box", circle: "Circle", line: "Line", icon: "Icon", image: "Picture", bar: "Bar", ring: "Ring" };
+const PART_NAMES = { picture: "Picture", path: "Drawing", cursor: "Cursor", box: "Box", circle: "Circle", line: "Line", icon: "Icon", image: "Picture", bar: "Bar", ring: "Ring" };
 const FIELD_NAMES = { text: "Text", sub: "Small text", lines: "Lines", values: "Numbers", icon: "Icon", icons: "Icons", image: "Picture", photo: "Photo", graph: "Graph" };
 const partId = (id) => (/^\d+$/.test(id) ? +id : id);
 /** Which of the texts an item shows. */
@@ -2726,7 +2726,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
       ...items.broll.filter(wanted).map(({ film: _f, search, clip, stock, ...o }) => ({ id: uid(), text: search || "Your clip", roll: stock ? `stock-${stock}` : photoIds.get(clip), ...o })).filter((g) => hasRoll(g.roll))
         .map((g) => ({ ...g, end: Math.min(g.end, g.start + Math.max(1, rollLength(g.roll) - 0.05)) })),
       ...items.icons.filter(wanted).map(({ film: _f, ...o }) => makeCard({ color, ...o })),
-      ...items.scenes.filter(wanted).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
+      ...items.scenes.filter(wanted).map((o) => (o.tpl === "design" ? designed(o) : o)).filter(Boolean).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
       ...items.sounds.filter(wanted).map(({ film: _f, ...o }) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
       ...(SOUNDS[`music-${music}`] && !off.has("sounds") && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ sound: `music-${music}`, start: 0, end: total, vol: 0.12, duck: true, auto: true, from: "music" })] : []),
     ].sort((a, b) => a.start - b.start);
@@ -2905,7 +2905,7 @@ const shorts = shortsPanel({
 /** The looks Claude may choose by name in the chat: { kind: { id: label } }. */
 function readyLooks() {
   const names = (o) => Object.fromEntries(offered(o).filter(([k]) => !gone.has(k)).map(([k, v]) => [k, v.label || v]));
-  return { caption: names(STYLES), text: names(MOVES), scene: Object.fromEntries(offered(TEMPLATES).filter(([, t]) => t.recipe).map(([k, t]) => [k, t.label])), transition: names(TRANSITIONS), grade: names(GRADES) };
+  return { caption: names(STYLES), text: names(MOVES), scene: Object.fromEntries(offered(TEMPLATES).filter(([, o]) => !o.hidden).filter(([, t]) => t.recipe).map(([k, t]) => [k, t.label])), transition: names(TRANSITIONS), grade: names(GRADES) };
 }
 /** Put a look on the video that Claude chose, or first let it write a new one. */
 async function useLook(o, m, status) {
@@ -3647,7 +3647,7 @@ function renderLooks() {
   }
   colour.renderLooks();
   $("groups").replaceChildren();
-  const groups = ["All", ...new Set(offered(TEMPLATES).filter(([k]) => !gone.has(k)).map(([, t]) => t.group))];
+  const groups = ["All", ...new Set(offered(TEMPLATES).filter(([, o]) => !o.hidden).filter(([k]) => !gone.has(k)).map(([, t]) => t.group))];
   for (const name of groups) {
     const b = el("button", name === "All" ? "on" : "", name);
     b.onclick = () => {
@@ -3656,7 +3656,7 @@ function renderLooks() {
     };
     $("groups").append(b);
   }
-  for (const [k, tpl] of offered(TEMPLATES)) {
+  for (const [k, tpl] of offered(TEMPLATES).filter(([, o]) => !o.hidden)) {
     if (gone.has(k)) continue;
     const b = el("button"), c = el("canvas");
     c.width = c.height = 260;

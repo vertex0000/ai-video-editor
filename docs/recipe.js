@@ -2,6 +2,7 @@
 // The code is a list of settings (JSON). It is read and checked here and never run as a program.
 import { STYLES } from "./core.js?v=31";
 import { FONTS } from "./draw.js?v=31";
+import { isPath, isPicture } from "./art.js?v=31";
 import { ICONS } from "./icons.js?v=31";
 import { TRANSITIONS } from "./transitions.js?v=31";
 import { TEMPLATES, BACKS } from "./scenes.js?v=31";
@@ -158,12 +159,15 @@ const RULES = {
   grade: object({ kind: text(20), name: text(24, "My colours"), strength: num(0, 1, 1), out: nodeId, nodes: list(gradeNode, 1, MOST, []), ...sliders(FINISH) }),
   scene: object({
     kind: text(20), name: text(24, "My scene"), bg: color("#0b0d12"), bg2: color(), color: color("#5b8cff"), back: pick(Object.keys(BACKS), "plain"), captions: yes(false),
+    over: yes(false), dim: num(0, 0.8, 0), cam: list(object({ at: num(0, 60, 0), x: num(-1, 1, 0), y: num(-1, 1, 0), zoom: num(0.5, 3, 1) }), 1, 8),
     items: list(object({
-      type: pick(["text", "box", "circle", "line", "icon", "image", "bar", "ring"], "box"), x: num(-1.5, 1.5, 0), y: num(-1.5, 1.5, 0), x2: num(-1.5, 1.5, 0), y2: num(-1.5, 1.5, 0),
+      type: pick(["text", "box", "circle", "line", "icon", "image", "bar", "ring", "picture", "path", "cursor"], "box"), x: num(-1.5, 1.5, 0), y: num(-1.5, 1.5, 0), x2: num(-1.5, 1.5, 0), y2: num(-1.5, 1.5, 0),
       w: num(0.005, 3), h: num(0.005, 3), size: num(0.01, 1.2), text: text(200), font: pick(fonts, "inter"), weight: pick(["bold", "normal"], "bold"),
       align: pick(["left", "center", "right"], "center"), color: paint(), gradient: list(paint(), 2, 4), border: paint(), thick: num(0.001, 0.2, 0.006), radius: num(0, 1, 0.15),
       opacity: num(0, 1, 1), rotate: num(-180, 180, 0), glow: num(0, 1, 0), shadow: num(0, 1, 0), icon: pick(Object.keys(ICONS), "star"), value: num(0, 1, 0.7),
-      enter: pick(["none", "fade", "pop", "rise", "drop", "left", "right", "grow", "type", "count", "spin"], "fade"), at: num(0, 6, 0), time: num(0.05, 3, 0.4),
+      enter: pick(["none", "fade", "pop", "rise", "drop", "left", "right", "grow", "type", "count", "spin", "blur"], "fade"), at: num(0, 60, 0), time: num(0.05, 3, 0.4),
+      art: (v) => (isPicture(v) && v !== "drawn" ? v : undefined), d: (v) => (isPath(v) ? v : undefined), filled: yes(false), until: num(0, 60), clicks: list(num(0, 60), 1, 12),
+      to: list(object({ at: num(0, 60, 0), time: num(0.05, 3, 0.55), x: num(-1.5, 1.5), y: num(-1.5, 1.5), w: num(0.005, 3), h: num(0.005, 3), size: num(0.01, 1.2), scale: num(0, 5), rotate: num(-360, 360), opacity: num(0, 1), value: num(0, 1) }), 1, 12),
       loop: pick(["none", "float", "pulse", "spin", "blink", "drift"], "none"),
     }), 1, 40, []),
   }),
@@ -202,6 +206,26 @@ export function readRecipe(answer, kind) {
     for (const [k, v] of Object.entries(recipe.new)) if (v.at(-1) !== rest[k] && !(k === "rotate" && v.at(-1) % 360 === 0)) recipe.new[k] = [...v, rest[k]];
   }
   return { recipe, problems };
+}
+
+// ---------- scenes that Claude designs for one video ----------
+const SIZES = { w: (o) => (o.type === "text" ? 0.9 : 0.3), h: (o) => (o.type === "bar" ? 0.03 : 0.3), size: (o) => (o.type === "text" ? 0.1 : 0.2), scale: () => 1, rotate: () => 0, opacity: () => 1, value: () => 0.7, x: () => 0, y: () => 0 };
+/** An item with "to" (where it goes, and when) as one with keyframes. */
+function withKeys({ to, ...o }) {
+  if (!to) return o;
+  const keys = {};
+  for (const { at, time, ...next } of [...to].sort((a, b) => a.at - b.at)) for (const [k, v] of Object.entries(next)) {
+    const list = keys[k] ||= [{ t: 0, v: o[k] ?? SIZES[k](o) }], from = Math.max(at, list.at(-1).t + 0.02);
+    list.push({ t: from, v: list.at(-1).v, ease: true }, { t: from + time, v, ease: true });
+  }
+  return { ...o, keys };
+}
+/** The graphic for a "design" scene of a plan, or null when nothing in it can be used. */
+export function designed({ items, name, over, dim, camera, ...g }) {
+  const { recipe } = readRecipe(JSON.stringify({ kind: "scene", name: name || "Designed scene", ...(g.bg && { bg: g.bg }), ...(g.color && { color: g.color }), over: !!over, dim: dim || 0, ...(camera?.length && { cam: camera }), items }), "scene");
+  if (!recipe) return null;
+  recipe.items = recipe.items.map(withKeys);
+  return { ...g, tpl: "design", recipe, texts: recipe.items.filter((o) => o.type === "text").map((o) => o.text) };
 }
 
 // ---------- the saved ones ----------
