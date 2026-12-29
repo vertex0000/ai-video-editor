@@ -20,6 +20,11 @@ export const BACKS = { glow: "Soft glow", grid: "Grid", dots: "Dots", rays: "Sun
  * captions: whether spoken captions stay on over the scene (in upright videos). thumb: shorter texts for the small picture in the panel.
  */
 export const TEMPLATES = {
+  reveal: { label: "Soft reveal", group: "Premium", fields: ["text", "sub"], captions: false, look: { bg: "#000000", color: "#7aa8ff", back: "plain" }, start: { text: "Made simple.\nMade for you.", sub: "", y: 0.48 }, thumb: { y: 0.5 } },
+  words: { label: "One by one", group: "Premium", fields: ["text"], captions: false, look: { bg: "#f5f5f7", color: "#5b3df5", back: "plain" }, start: { text: "Lighter.\nFaster.\nYours.", y: 0.48 }, thumb: { y: 0.5 } },
+  product: { label: "Product card", group: "Premium", fields: ["text", "sub", "image"], captions: false, look: { bg: "#f5f5f7", color: "#5b3df5", back: "plain" }, start: { text: "Look closer.", sub: "", y: 0.48 }, thumb: { y: 0.5 } },
+  bento: { label: "Feature tiles", group: "Premium", fields: ["lines"], captions: false, look: { bg: "#f5f5f7", color: "#5b3df5", back: "plain" }, start: { lines: "Soft | all day\nLight | to carry\nCool | in summer", y: 0.48 }, thumb: { y: 0.5 } },
+  shapes: { label: "Friendly shapes", group: "Premium", fields: ["text", "sub"], captions: false, look: { bg: "#ffffff", color: "#3b6cf6", back: "plain" }, start: { text: "Here to help", sub: "", y: 0.48 }, thumb: { y: 0.5 } },
   title3d: { label: "3D title", group: "Text", fields: ["text", "sub", "photo"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#12c4c2", color: "#ff4fa6", back: "rays" }, start: { text: "Before\nlaunch", sub: "", y: 0.22, photoSize: 1 }, thumb: { y: 0.5 } },
   tiles: { label: "Day tiles", group: "Numbers", fields: ["lines", "text"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#ff86d2", color: "#14bdbb", back: "beach" }, start: { text: "Sold out", lines: "Day | 1\nDay | 2\nDay | 3", y: 0.24 }, thumb: { y: 0.5 } },
   ticket: { label: "Ticket", group: "Text", fields: ["text", "sub"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#ff86d2", color: "#ff3f9e", back: "beach" }, start: { text: "Admit one", sub: "Tonight only", y: 0.26 }, thumb: { y: 0.5 } },
@@ -56,6 +61,7 @@ export function colours({ bg, color }) {
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const out = (p) => 1 - (1 - clamp(p)) ** 3;
+const calm = (p) => 1 - (1 - clamp(p)) ** 5; // a long, soft landing
 const spring = (p) => { const q = clamp(p); return 1 + 2.2 * (q - 1) ** 3 + 1.2 * (q - 1) ** 2; };
 
 /** Shrink the font until the text fits, then return the size used. */
@@ -64,6 +70,56 @@ function fit(ctx, text, font, size, maxW, light) {
   const w = ctx.measureText(text).width;
   if (w > maxW) setFont(ctx, font, size *= maxW / w, light);
   return size;
+}
+const blur = (ctx, px) => { if (px > 0.4) ctx.filter = `blur(${px.toFixed(1)}px)`; };
+function shade(ctx, [a, b], from, to) {
+  const g = ctx.createLinearGradient(from, 0, to, 0);
+  g.addColorStop(0, a);
+  g.addColorStop(1, b);
+  return g;
+}
+/** The colour, turned round the colour circle. */
+function turned(hex, degrees) {
+  const [r, g, b] = rgb(hex).map((v) => v / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo || 1e-6;
+  const h = (hi === r ? (g - b) / d : hi === g ? 2 + (b - r) / d : 4 + (r - g) / d) * 60 + degrees, l = Math.min(0.62, Math.max(0.5, (hi + lo) / 2)), s = 0.8;
+  const f = (n) => { const k = (((n + h / 30) % 12) + 12) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0"); };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+const pair = (color) => [color, mix(color, turned(color, 40), 0.65)]; // the accent, running into its neighbour
+/** One centred line at y. Its words come out of a soft blur, one shortly after the other. */
+function softRow(ctx, text, y, size, fill, age, light = false, first = 0) {
+  setFont(ctx, "inter", size, light);
+  const list = text.split(/\s+/).filter(Boolean), space = ctx.measureText(" ").width, wide = list.map((w) => ctx.measureText(w).width);
+  let x = -(wide.reduce((a, b) => a + b, 0) + space * (list.length - 1)) / 2;
+  const paint = Array.isArray(fill) ? shade(ctx, fill, x, -x) : fill;
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.fillStyle = paint;
+  list.forEach((w, i) => {
+    const now = age - (first + i) * 0.08, p = calm(now / 0.95);
+    if (now > 0) {
+      ctx.save();
+      ctx.globalAlpha *= clamp(now / 0.4);
+      blur(ctx, size * 0.1 * (1 - p));
+      ctx.fillText(w, x, y + (1 - p) * size * 0.28);
+      ctx.restore();
+    }
+    x += wide[i] + space;
+  });
+  ctx.restore();
+  return list.length;
+}
+/** Lines of one size around the middle; last: two colours for the last line, sub: a quiet line under them. */
+function softLines(ctx, lines, { u, size, ink, last, age, sub, soft }) {
+  if (!lines.length) return;
+  size = Math.min(...lines.map((l) => fit(ctx, l, "inter", size, u * 0.88)));
+  const step = size * 1.12;
+  let y = (-step * (lines.length - 1)) / 2 - (sub ? size * 0.3 : 0), n = 0;
+  lines.forEach((l, i) => {
+    n += softRow(ctx, l, y, size, last && i === lines.length - 1 ? last : ink, age, false, n) + 1;
+    y += step;
+  });
+  if (sub) softRow(ctx, sub, y - step + size * 0.62 + u * 0.075, fit(ctx, sub, "inter", u * 0.055, u * 0.84, true), soft, age - n * 0.08 - 0.1, true);
 }
 const linesOf = (g) => (g.lines || "").split("\n").map((l) => l.trim()).filter(Boolean);
 function box(ctx, x, y, w, h, r) {
@@ -563,6 +619,101 @@ const DRAW = {
       }
       ctx.restore();
     });
+  },
+
+  // ---------- premium: few words, much room, everything lands softly and then stands still ----------
+  reveal(ctx, g, th, u, age) {
+    const lines = g.text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 3), long = Math.max(1, g.end - g.start);
+    ctx.scale(1 + 0.04 * clamp(age / long), 1 + 0.04 * clamp(age / long));
+    softLines(ctx, lines, { u, size: u * 0.16, ink: th.ink, last: lines.length > 1 ? pair(g.color) : null, age, sub: g.sub, soft: th.soft });
+  },
+
+  words(ctx, g, th, u, age) { // one thought at a time, each in the same place
+    const lines = g.text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 8), each = Math.max(0.35, (g.end - g.start - 0.4) / Math.max(1, lines.length));
+    lines.forEach((l, i) => {
+      const from = i * each, end = i === lines.length - 1, p = calm((age - from) / Math.min(0.8, each)), q = end ? 0 : clamp((age - from - each + 0.12) / 0.16);
+      if (age < from || q >= 1) return;
+      const size = fit(ctx, l, "inter", u * 0.24, u * 0.86), s = 0.93 + 0.07 * p + 0.04 * q;
+      ctx.save();
+      ctx.globalAlpha *= clamp((age - from) / 0.18) * (1 - q);
+      ctx.scale(s, s);
+      blur(ctx, size * (0.09 * (1 - p) + 0.05 * q));
+      ctx.fillStyle = end ? shade(ctx, pair(g.color), -u * 0.4, u * 0.4) : th.ink;
+      ctx.fillText(l, 0, 0);
+      ctx.restore();
+    });
+  },
+
+  product(ctx, g, th, u, age, room, image) { // the picture on a rounded card that comes slowly closer
+    const long = Math.max(1, g.end - g.start), p = calm(age / 1.1);
+    const ratio = image ? Math.min(1.6, Math.max(0.8, image.width / image.height)) : 1, high = Math.min(room * 0.78, (u * 0.84) / ratio), wide = high * ratio;
+    const title = g.text.replace(/\s*\n\s*/g, " ").trim(), size = title ? fit(ctx, title, "inter", u * 0.1, u * 0.86) : 0, top = -high / 2 + size * 0.75;
+    ctx.save();
+    ctx.globalAlpha *= clamp(age / 0.4);
+    ctx.translate(0, top + high / 2 + (1 - p) * u * 0.12);
+    ctx.scale(0.94 + 0.06 * p, 0.94 + 0.06 * p);
+    ctx.shadowColor = th.light ? "rgba(20,24,50,0.22)" : "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = u * 0.09;
+    ctx.shadowOffsetY = u * 0.035;
+    ctx.fillStyle = th.panel;
+    box(ctx, -wide / 2, -high / 2, wide, high, u * 0.07);
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    if (image) {
+      const k = Math.max(wide / image.width, high / image.height) * (1 + 0.07 * clamp(age / long));
+      ctx.clip();
+      ctx.drawImage(image, (-image.width * k) / 2, (-image.height * k) / 2, image.width * k, image.height * k);
+    }
+    ctx.restore();
+    if (title) softRow(ctx, title, top - size * 0.95, size, th.ink, age - 0.25);
+    if (g.sub) softRow(ctx, g.sub, top + high + u * 0.09, fit(ctx, g.sub, "inter", u * 0.052, u * 0.84, true), th.soft, age - 0.55, true);
+  },
+
+  bento(ctx, g, th, u, age, room) { // rounded tiles, one feature on each
+    const list = linesOf(g).slice(0, 6).map(pairOf), gap = u * 0.03, wide = u * 0.86, odd = list.length % 2, rows = Math.ceil((list.length + odd) / 2);
+    const high = Math.min(u * 0.4, (room * 1.05 - gap * (rows - 1)) / Math.max(1, rows)), top = -(rows * high + (rows - 1) * gap) / 2;
+    list.forEach(([big, small], i) => {
+      const n = i + (odd && i > 0 ? 1 : 0), full = (odd && i === 0), w = full ? wide : (wide - gap) / 2, p = calm((age - i * 0.13) / 0.9);
+      if (age < i * 0.13) return;
+      const x = -wide / 2 + (full || n % 2 === 0 ? 0 : w + gap), y = top + Math.floor(n / 2) * (high + gap), strong = i === 0, pad = u * 0.05;
+      ctx.save();
+      ctx.globalAlpha *= clamp((age - i * 0.13) / 0.35);
+      ctx.translate(x + w / 2, y + high / 2 + (1 - p) * u * 0.1);
+      ctx.scale(0.95 + 0.05 * p, 0.95 + 0.05 * p);
+      ctx.fillStyle = strong ? shade(ctx, pair(g.color), -w / 2, w / 2) : th.light ? "#ffffff" : mix(th.base, "#ffffff", 0.11);
+      box(ctx, -w / 2, -high / 2, w, high, u * 0.06);
+      ctx.fill();
+      ctx.textAlign = "left";
+      const size = fit(ctx, big, "inter", Math.min(u * (full ? 0.13 : 0.095), high * 0.36), w - pad * 2);
+      ctx.fillStyle = strong ? th.on : th.ink;
+      ctx.fillText(big, -w / 2 + pad, high / 2 - pad - (small ? u * 0.062 : 0) - size * 0.42);
+      if (small) {
+        fit(ctx, small, "inter", u * 0.043, w - pad * 2, true);
+        ctx.fillStyle = strong ? alpha(th.on, 0.8) : th.soft;
+        ctx.fillText(small, -w / 2 + pad, high / 2 - pad - u * 0.02);
+      }
+      ctx.restore();
+    });
+  },
+
+  shapes(ctx, g, th, u, age) { // plain coloured shapes meet in a row on round paths, and the words follow
+    const lines = g.text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 2), r = u * 0.062, colors = [0, 45, 150, 215].map((d) => turned(g.color, d));
+    [[-1.1, -0.9], [0.9, -1.2], [-0.8, 1.2], [1.2, 0.8]].forEach(([sx, sy], i) => {
+      const p = calm((age - i * 0.07) / 1.2), far = (1 - p) * u * 0.6, a = Math.atan2(sy, sx) + (1 - p) * 1.6;
+      ctx.save();
+      ctx.globalAlpha *= clamp((age - i * 0.07) / 0.25);
+      ctx.translate((i - 1.5) * r * 2.5 + Math.cos(a) * far, -u * 0.2 + Math.sin(a) * far);
+      ctx.rotate((1 - p) * (i % 2 ? 2.4 : -2.4));
+      ctx.fillStyle = colors[i];
+      ctx.beginPath();
+      if (i === 0) ctx.arc(0, 0, r, 0, Math.PI * 2);
+      else if (i === 1) ctx.roundRect(-r, -r, r * 2, r * 2, r * 0.5);
+      else if (i === 2) { ctx.moveTo(-r, r); ctx.arc(-r, r, r * 2, -Math.PI / 2, 0); ctx.closePath(); } else ctx.roundRect(-r, -r * 0.5, r * 2, r, r * 0.5);
+      ctx.fill();
+      ctx.restore();
+    });
+    ctx.translate(0, u * 0.08);
+    softLines(ctx, lines, { u, size: u * 0.13, ink: th.ink, last: null, age: age - 0.55, sub: g.sub, soft: th.soft });
   },
 
   paper(ctx, g, th, u, age, room, image) { // a tilted black and white photo, capitals over its edge, handwriting under it
@@ -1126,7 +1277,8 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
  * bare: without its background, to find out where its contents are.
  */
 export function drawScene(ctx, g, t, W, H, image, bare = false) {
-  const age = (t - g.start) * (g.speed || 1), th = colours(g), u = Math.min(W, H), rise = out(age / 0.38), left = clamp((g.end - t) / 0.2);
+  const age = (t - g.start) * (g.speed || 1), th = colours(g), u = Math.min(W, H), soft = g.soft || TEMPLATES[g.tpl]?.group === "Premium";
+  const rise = soft ? 1 : out(age / 0.38), left = soft ? clamp(age / 0.35) * clamp((g.end - t) / 0.35) : clamp((g.end - t) / 0.2);
   ctx.save();
   ctx.globalAlpha = left;
   if (rise < 1) {

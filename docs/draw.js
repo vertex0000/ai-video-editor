@@ -576,13 +576,18 @@ export function iconPath(name) {
 export function drawCard(ctx, g, t, W, H) {
   if (isPicture(g.icon)) return drawPicture(ctx, g, t, W, H);
   const u = Math.min(W, H) * 0.27 * g.size, into = Math.min(1, Math.max(0, (t - g.start) / 0.35)), left = Math.min(1, Math.max(0, (g.end - t) / 0.2));
-  const back = 1 + 2.2 * (into - 1) ** 3 + 1.2 * (into - 1) ** 2; // overshoots a little
+  const back = g.soft ? 1 - (1 - into) ** 3 : 1 + 2.2 * (into - 1) ** 3 + 1.2 * (into - 1) ** 2; // overshoots a little
   const side = g.x < 0.5 ? -1 : 1;
   ctx.save();
   ctx.globalAlpha = Math.min(into * 2, left);
-  ctx.translate(W * g.x + side * (1 - back) * u, H * g.y + Math.sin((t - g.start) * 1.8) * u * 0.03);
-  ctx.rotate(side * 0.11);
-  ctx.scale(0.6 + 0.4 * back, 0.6 + 0.4 * back);
+  if (g.soft) { // arrives quietly and stands straight
+    ctx.translate(W * g.x, H * g.y + (1 - back) * u * 0.2);
+    ctx.scale(0.92 + 0.08 * back, 0.92 + 0.08 * back);
+  } else {
+    ctx.translate(W * g.x + side * (1 - back) * u, H * g.y + Math.sin((t - g.start) * 1.8) * u * 0.03);
+    ctx.rotate(side * 0.11);
+    ctx.scale(0.6 + 0.4 * back, 0.6 + 0.4 * back);
+  }
   ctx.shadowColor = alpha(g.color, 0.45);
   ctx.shadowBlur = u * 0.18;
   const fill = ctx.createLinearGradient(0, -u / 2, 0, u / 2);
@@ -620,15 +625,17 @@ export function drawCard(ctx, g, t, W, H) {
 
 /** A coloured picture that lands by itself, with a short label under it. It settles once and then stands still. */
 function drawPicture(ctx, g, t, W, H) {
-  const u = Math.min(W, H) * 0.27 * g.size, into = Math.min(1, Math.max(0, (t - g.start) / 0.4)), left = Math.min(1, Math.max(0, (g.end - t) / 0.18));
-  const back = 1 + 2.4 * (into - 1) ** 3 + 1.4 * (into - 1) ** 2, high = g.text ? u * 0.74 : u * 0.9; // overshoots a little
+  const u = Math.min(W, H) * 0.27 * g.size, into = Math.min(1, Math.max(0, (t - g.start) / (g.soft ? 0.8 : 0.4))), left = Math.min(1, Math.max(0, (g.end - t) / (g.soft ? 0.35 : 0.18)));
+  const back = g.soft ? 1 - (1 - into) ** 5 : 1 + 2.4 * (into - 1) ** 3 + 1.4 * (into - 1) ** 2, high = g.text ? u * 0.74 : u * 0.9; // overshoots a little
   ctx.save();
   ctx.globalAlpha = Math.min(into * 3, left);
   ctx.translate(W * g.x, H * g.y);
   ctx.save();
   ctx.translate(0, g.text ? -u * 0.13 : 0);
-  ctx.rotate((1 - back) * (g.x < 0.5 ? -0.5 : 0.5));
-  ctx.scale(Math.max(0.01, 0.35 + 0.65 * back) * (0.85 + 0.15 * left), Math.max(0.01, 0.35 + 0.65 * back) * (0.85 + 0.15 * left));
+  if (g.soft) ctx.translate(0, (1 - back) * u * 0.18);
+  else ctx.rotate((1 - back) * (g.x < 0.5 ? -0.5 : 0.5));
+  const small = g.soft ? 0.88 : 0.35, now = Math.max(0.01, small + (1 - small) * back) * (0.85 + 0.15 * left);
+  ctx.scale(now, now);
   ctx.shadowColor = "rgba(0,0,0,0.38)";
   ctx.shadowBlur = g.icon === "drawn" ? 0 : u * 0.12; // a drawing has many shapes, and each would throw a shadow on the others
   ctx.shadowOffsetY = g.icon === "drawn" ? 0 : u * 0.045;
@@ -653,29 +660,29 @@ function drawPicture(ctx, g, t, W, H) {
 
 // ---------- big word ----------
 export function drawBigWord(ctx, g, t, W, H) {
-  const text = g.text.toUpperCase();
+  const text = g.soft ? g.text : g.text.toUpperCase(), big = (px) => (g.soft ? setFont(ctx, "inter", px) : (ctx.font = `400 ${px}px ${BIG_FONT}`));
   if (!text.trim()) return;
   ctx.save();
-  ctx.font = `400 100px ${BIG_FONT}`;
-  const size = Math.min(((W * 0.94) / ctx.measureText(text).width) * 100, H * 0.5) * g.size;
-  ctx.font = `400 ${size}px ${BIG_FONT}`;
+  big(100);
+  const size = Math.min(((W * (g.soft ? 0.86 : 0.94)) / ctx.measureText(text).width) * 100, H * (g.soft ? 0.2 : 0.5)) * g.size;
+  big(size);
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   const m = ctx.measureText(text);
-  const into = Math.min(1, Math.max(0, (t - g.start) / 0.22));
-  const left = Math.min(1, Math.max(0, (g.end - t) / 0.12));
-  const ease = 1 - (1 - into) ** 3;
+  const into = Math.min(1, Math.max(0, (t - g.start) / (g.soft ? 0.9 : 0.22)));
+  const left = Math.min(1, Math.max(0, (g.end - t) / (g.soft ? 0.35 : 0.12)));
+  const ease = 1 - (1 - into) ** (g.soft ? 5 : 3), from = g.soft ? 0.94 : 1.18;
   ctx.globalAlpha = Math.min(ease, left);
   const over = g.sub ? Math.min(Math.max(size * 0.3, Math.min(W, H) * 0.1), Math.min(W, H) * 0.15) * 1.1 : 0; // room for the words above it
   ctx.translate(W * g.x, over ? Math.max(H * g.y, H * 0.05 + over + (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) / 2) : H * g.y);
-  ctx.scale(1.18 - 0.18 * ease, 1.18 - 0.18 * ease);
+  ctx.scale(from + (1 - from) * ease, from + (1 - from) * ease);
   if (into < 1) ctx.filter = `blur(${((1 - ease) * size * 0.05).toFixed(1)}px)`;
   ctx.fillStyle = g.color;
   const base = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
   ctx.fillText(text, 0, base);
   if (g.sub) { // a few handwritten words on top of it
     const font = ctx.font, high = Math.min(Math.max(size * 0.3, Math.min(W, H) * 0.1), Math.min(W, H) * 0.15);
-    setFont(ctx, "hand", high);
+    setFont(ctx, g.soft ? "inter" : "hand", g.soft ? high * 0.6 : high, g.soft);
     ctx.shadowColor = "rgba(0,0,0,0.45)";
     ctx.shadowBlur = high * 0.2;
     ctx.fillText(g.sub, 0, base - m.actualBoundingBoxAscent - high * 0.22, W * 0.9);

@@ -37,8 +37,15 @@ GRADES = re.findall(r'^  "colour-([\w-]+)": \{ label', (WEB / "grade.js").read_t
 MOVES = {"in": "comes slowly closer", "out": "goes slowly back", "close": "stands clearly closer for this moment, like a second camera", "still": "doesn't move"}
 MUSIC = {"calm": "soft slow chords", "beat": "a light steady beat"}
 THEMES = ["green", "purple", "blue", "light", "teal", "pink"]
-PHOTO_TEMPLATES = ["title3d", "paper", "ending"]
+PHOTO_TEMPLATES = ["title3d", "paper", "product", "ending"]
+FROM_VIDEO = ("paper", "product")  # scenes that show a picture of the video itself
+PREMIUM = ("reveal", "words", "product", "bento", "shapes")
 TEMPLATES = {  # name: (what it shows, the texts it needs, the texts it can have)
+    "reveal": ("premium: one to three short lines coming softly out of a blur on a plain ground, the last one in the accent colour; \\n between lines, sub is one quiet line under them", ["text"], ["sub"]),
+    "words": ("premium: single words or very short lines, one after the other in the same place; \\n between them, 2 to 6, at least half a second for each", ["text"], []),
+    "product": ("premium: the thing itself on a large rounded card that comes slowly closer, a few words above it (text) and a quiet line under it (sub). The picture is taken from the video at the second \"at\": the one where the product is seen best, sharp and whole", ["text"], ["sub"]),
+    "bento": ("premium: rounded tiles with one feature each, 2 to 6 of them; every line is \"one or two strong words | what it means in a few words\", the most important first", ["lines"], []),
+    "shapes": ("premium and friendly: four plain coloured shapes glide together and a short line follows, for a hello, a new idea or something that helps people", ["text"], ["sub"]),
     "title3d": ("huge slanted 3D letters dropping in, 1 or 2 short lines with \\n between, the second one yellow; a number counts up; sub is a small label above", ["text"], ["sub"]),
     "tiles": ("tiles unfolding one by one for days, dates or a countdown; every line is \"small word | number\", text is a short 3D line under them", ["lines"], ["text"]),
     "ticket": ("a cinema ticket with a short text; sub is small above it", ["text"], ["sub"]),
@@ -149,7 +156,7 @@ LETTERS = f"""LETTERS: {{"font": one of {LETTER_FONTS}; "size": 0.05-0.3 of the 
 
 SHAPE = {  # what a plan consists of
     "about": '"2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video\'s."',
-    "look": '{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, headline, strike, steel only), "zoom": 1-1.2 only when the user asks for a zoom with every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition, "clean": true takes noise out of the sound, "grade": one of GRADES or "" for the colours of the whole video, "music": one of MUSIC or "" for soft music under the voice}',
+    "look": '{"style": one of STYLES, "feel": "premium" or "free" (see below), "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, headline, strike, steel only), "zoom": 1-1.2 only when the user asks for a zoom with every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition, "clean": true takes noise out of the sound, "grade": one of GRADES or "" for the colours of the whole video, "music": one of MUSIC or "" for soft music under the voice}',
     "camera": '[{"words": [0, 12], "move": one of MOVES, "dim": true darkens the background behind the person}]',
     "caption": CAPTION,
     "fixes": '[{"words": [3, 5], "text": "what was really said"}]',
@@ -185,6 +192,13 @@ def _lists() -> list[tuple[set, str]]:
 
 RULES = [  # (the parts of a plan it is about, or nothing for all of them; the rule)
     (set(), "Read the pictures. Keep captions, icons and big words off faces and off text that is already in the video. x and y are the middle of an icon, scene or big word, 0 to 1 from the left and the top; leave them out of scenes and big words unless something is in the way."),
+    (set(), "The feel is premium, like the adverts of the best technology brands, unless the user asks for another one (fun, loud, fast, a meme, a game, a certain style, or an edit like another video) or the video is clearly a joke or a party. Premium means: one thought at a time, a few plain words in sentence case, much empty room, black, white and one calm accent colour. Everything arrives slowly and softly, lands once and stands still. Leave out more than you put in. Never use the name, logo or slogan of those brands."),
+    ({"look"}, '"feel": "premium" makes every movement on screen soft and slow. Give it with "grade": "clean" or "cinema", "music": "calm" and "trSound": "". "free" for every other feel.'),
+    ({"scenes"}, 'In the premium feel take the scenes marked premium, "stat" for a number, and "ending". One to four of them in a video of 30 seconds, 2 to 4 seconds each, never two of the same in a row, and a "product" scene when something is sold. In every other feel leave the premium ones out.'),
+    ({"big_words"}, "In the premium feel write big words in sentence case, not in capitals."),
+    ({"caption"}, 'In the premium feel: one clean font (inter), sentence case, white or nearly black, 3 to 6 words, the key word only by colour or weight and at most 1.4 times as large, "enter": "fade" or "rise" with "enterTime" 0.3 or more, no tilt, no outline, no box, a soft shadow at most.'),
+    ({"transitions"}, 'In the premium feel only "fade", and at most two in the whole video.'),
+    ({"sounds"}, "In the premium feel nearly silent: soft low sounds, at most one every 6 seconds, never a boom, a cash till or a whoosh."),
     ({"look"}, '"clean" takes steady background noise (a fan, traffic, hiss) out of the whole sound, on the user\'s computer. It would take music and wanted atmosphere out too. Set it when the user asks for it, or when the sound between the words is less than 25 dB under the speech and nothing tells you that this is music or belongs there; then say so in "about".'),
     ({"look"}, "One look for the whole video: at most three fonts, and one accent colour for captions, scenes and graphics, best taken from something in the picture (clothes, the product). It has to stand out clearly from what is behind the captions: light colours on dark pictures, dark or strong ones on bright pictures."),
     ({"look"}, '"grade" suits the mood and keeps skin natural: teal-orange or cinema for most talking videos, clean for products and food, moody for serious ones; "" when the colours are already made. "music" only when nobody asked for silence, there is no music in the video, and the video is a reel, an ad or a story; never under something sad unless it is calm.'),
@@ -348,6 +362,8 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
         look["trSound"] = given["trSound"]
     if (grade := str(given.get("grade") or "").removeprefix("colour-")) in GRADES:
         look["grade"] = grade
+    if given.get("feel") == "premium":
+        look["feel"] = "premium"
     if given.get("music") in MUSIC:
         look["music"] = given["music"]
     if given.get("frontY") is not None and (v := num(given, "frontY", 0.1, 0.92, "look")) is not None:
@@ -435,7 +451,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
             scene["back"] = "plain"
         if o.get("said"):
             scene["said"] = str(o["said"])
-        if o["tpl"] == "paper" and isinstance(o.get("at"), (int, float)) and not isinstance(o["at"], bool):
+        if o["tpl"] in FROM_VIDEO and isinstance(o.get("at"), (int, float)) and not isinstance(o["at"], bool):
             scene["at"] = min(length, max(0.0, o["at"]))
         if o.get("photo") is not None:
             if o["tpl"] not in PHOTO_TEMPLATES:
@@ -473,7 +489,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
                 scene[k] = str(v)
         spoken_numbers(o, [str(scene.get(k, "")) for k in ("text", "sub", "lines", "values")], where)
         if s:
-            if o["tpl"] == "paper":
+            if o["tpl"] in FROM_VIDEO:
                 scene.setdefault("at", s[0])
             scenes.append({**scene, "start": s[0], "end": min(length, max(s[1], s[0] + 1.2))})
     scenes.sort(key=lambda o: o["start"])

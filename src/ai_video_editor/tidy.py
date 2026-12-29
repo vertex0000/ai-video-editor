@@ -12,7 +12,8 @@ from .room import View
 
 SHORT = set("a an the my now so and but or is are was were to of in on at it we he she me you our its not no yes ok too as by if do did has had can all any one get got let up out off hai ho ka ki ke ko se ye wo jo ek bhi na ji ab hi aur par tab jab".split())
 BEHIND = ("stack", "tall", "strike", "steel", "headline")  # styles whose big word can stand behind the person
-SPOKEN = ("kinetic", "title3d", "highlight", "stat")  # scenes that are only a few words, so the video can stay in sight under them
+QUIET = {"boom": "thud", "impact": "thud", "drum": "thud", "whoosh": "swoosh", "swipe": "swoosh", "cash": "chime", "pop": "tick", "glitch": "blip"}  # for the premium feel
+SPOKEN = ("kinetic", "title3d", "highlight", "stat", "reveal")  # scenes that are only a few words, so the video can stay in sight under them
 SAFE = {True: (0.14, 0.72), False: (0.08, 0.86)}  # upright: the app's own buttons and texts lie above and below this
 
 
@@ -109,6 +110,16 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         if n:
             notes.append(one if n == 1 else many.format(n))
 
+    soft = look.get("feel") == "premium"
+    if soft:  # nothing jumps, bangs or bounces
+        harsh = [t for t in plan["transitions"] if t["type"] != "fade"]
+        told(len(harsh), "a transition made softer", "{} transitions made softer")
+        plan["transitions"] = [{**t, "type": "fade"} for t in plan["transitions"]]
+        look["trSound"], look["trLen"] = "", max(0.4, look.get("trLen", 0.5))
+        plan["sounds"] = [{**s, "sound": QUIET.get(s["sound"], s["sound"]), "vol": min(s["vol"], 0.25)} for s in plan["sounds"]]
+        if own := plan.get("caption"):
+            plan["caption"] = {**own, "tilt": 0, "enter": own["enter"] if own.get("enter") in ("fade", "rise") else "fade", "enterTime": max(0.3, own["enterTime"]) if isinstance(own.get("enterTime"), (int, float)) else 0.35}
+
     # ---------- camera: it moves towards the face ----------
     camera, wild = [], plan.get("camera", [])
     if wild:
@@ -170,7 +181,7 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
     scenes, big, moved = [], list(plan["big_words"]), 0
     for s in plan["scenes"]:
         covered = sum(max(0.0, min(s["end"], k["end"]) - max(s["start"], k["start"])) for k in keep)
-        if covered < 0.4 * (s["end"] - s["start"]) or s["tpl"] == "ending":
+        if covered < 0.4 * (s["end"] - s["start"]) or s["tpl"] in ("ending", "product"):
             scenes.append(s)
             continue
         moved += 1
@@ -179,11 +190,12 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
             above = s.get("sub") or " ".join(str(s["text"]).split("\n")[:-1])
             big.append({"text": line, "sub": above[:40], "start": s["start"], "end": s["end"], "behind": bool(faces(s))})
     told(moved, "a full-screen scene made way for the video", "{} full-screen scenes made way for the video")
+    bright = soft and (view.light([0.05, 0.05, 0.95, 0.95], 0, length) or 0) > 0.5  # the ground goes with the pictures around it
     accent = look.get("highlight") or _style_color(look["style"]) or "#ffffff"
     for s in scenes:  # one family of colours: the captions' colour on dark or on paper
         if not s.get("theme") and not s.get("bg") and s["tpl"] not in ("title3d", "tiles", "ticket"):
             color = s.get("color") or accent
-            s["bg"] = "#f3f0ea" if s["tpl"] == "paper" or _lum(color) < 0.25 else "#0d0e12"
+            s["bg"] = ("#f5f5f7" if bright else "#000000") if soft else "#f3f0ea" if s["tpl"] == "paper" or _lum(color) < 0.25 else "#0d0e12"
             s["color"] = readable(color, _lum(s["bg"]) ** (1 / 2.2), 3)
             s["back"] = "plain"
     plan["scenes"] = scenes
@@ -280,6 +292,11 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
             sounds.append({**one, "vol": 0.28, "start": t, "end": min(length, t + 0.3)})
             last = t
     plan["sounds"] = sorted(sounds, key=lambda s: s["start"])
+
+    if soft:
+        for k in ("scenes", "big_words", "icons"):
+            plan[k] = [{**o, "soft": True} for o in plan[k]]
+        plan["sounds"] = [{**s, "vol": min(s["vol"], 0.25)} for s in plan["sounds"]]
 
     # ---------- the end ----------
     if whole and words:

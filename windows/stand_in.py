@@ -28,7 +28,7 @@ elif "There is no picture this time" in prompt:
 elif "You cut Shorts out of a long video" in prompt:
     answer = {"about": "Two good moments", "look": {"style": "bold"}, "shorts": [{"title": "The first half", "why": "It opens strong", "words": [0, 19]}, {"title": "The second half", "why": "It ends well", "words": [20, 39]}]}
 elif "You are the director" in prompt:
-    answer = {"about": "A team test", "look": {"style": "clean", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
+    answer = {"about": "A team test", "look": {"style": "clean", "feel": "premium", "highlight": "#7a4dff", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
     time.sleep(3)  # the others must not wait for it
 elif "You are one of a team of agents" in prompt:
     answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {}),

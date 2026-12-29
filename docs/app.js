@@ -2069,7 +2069,7 @@ function sceneProps(box, s, only) {
       return d;
     },
     graph: () => field("Graph", choice({ bars: "Bars", line: "Line" }, s.graph, (v) => put({ graph: v }, "graph"))),
-    image: () => field(s.tpl === "orbit" ? "Your logo in the middle" : s.tpl === "paper" ? "Photo" : s.tpl === "ending" ? "Your logo" : "Your screenshot", picture),
+    image: () => field(s.tpl === "orbit" ? "Your logo in the middle" : ["paper", "product"].includes(s.tpl) ? "Photo" : s.tpl === "ending" ? "Your logo" : "Your screenshot", picture),
   };
   const { x, y, size, tilt, behind, photoSize, graph } = makeScene({ tpl: s.tpl });
   box.replaceChildren(
@@ -2681,7 +2681,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   });
 
   // the photo on a paper page is a picture from the video
-  for (const g of items.scenes) if (g.tpl === "paper" && !g.photo && media.get(g.film)?.video.videoWidth) {
+  for (const g of items.scenes) if (["paper", "product"].includes(g.tpl) && !g.photo && media.get(g.film)?.video.videoWidth) {
     const key = `${g.film}:${g.at}:${view.width}x${view.height}:${P.focus}`;
     try {
       if (!filmed.has(key)) {

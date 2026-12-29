@@ -133,6 +133,7 @@ def use(page: Page, data: Path) -> None:
     icons = {g["icon"]: g for g in now["graphics"] if g.get("icon")}
     print("icons:", *icons)
     assert {"emoji:lion", "logo:instagram", "drawn"} == set(icons) and len(icons["drawn"]["draw"]) == 1, "the icons are not as they should be"
+    assert all(g.get("soft") for g in icons.values()) and now["trSound"] == "", "the premium feel did not reach the edit"
     assert now["style"].startswith("made-") and now["madeStyle"]["name"] == "Test label", "the captions did not get their own style"
     assert [g for g in now["graphics"] if g.get("made") and g["made"]["label"] == "puff"], "the new sound is missing"
     assert now["zoom"] == 1, "the picture still zooms with every other caption"
