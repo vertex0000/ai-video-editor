@@ -19,6 +19,15 @@ asked.mkdir(exist_ok=True)
 mine = asked / f"{time.time_ns()}.txt"
 mine.write_text(prompt, encoding="utf-8")
 
+
+
+def all_there():
+    """Wait until the whole team has started, however slowly this computer starts programs. If they come one by one, it gives up."""
+    until = time.time() + 20
+    while time.time() < until and sum("You are the director" in t or "You are one of a team of agents" in t for t in (p.read_text(encoding="utf-8", errors="ignore") for p in asked.glob("*.txt"))) < 6:
+        time.sleep(0.2)
+
+
 wish = prompt.rsplit("The user says:", 1)[-1][:300] if "The user says:" in prompt else ""
 plan = {"about": "A short test", "look": {"style": "clean"}, "cuts": [{"start": 0.5, "end": 1, "why": "pause"}], "sounds": [{"at": 2, "sound": "boom"}]}
 if "You are the motion designer" in prompt:
@@ -29,13 +38,14 @@ elif "You cut Shorts out of a long video" in prompt:
     answer = {"about": "Two good moments", "look": {"style": "bold"}, "shorts": [{"title": "The first half", "why": "It opens strong", "words": [0, 19]}, {"title": "The second half", "why": "It ends well", "words": [20, 39]}]}
 elif "You are the director" in prompt:
     answer = {"about": "A team test", "look": {"style": "clean", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
-    time.sleep(3)  # the others must not wait for it
+    all_there()
+    time.sleep(1)  # the others must not wait for it
 elif "You are one of a team of agents" in prompt:
     answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {}),
               **({"key": [0, 3], "caption": {"name": "Test label", "maxWords": 3, "arrange": "keyline", "text": {"font": "serif", "size": 0.08, "color": "#ffffff"}, "key": {"size": 0.16, "color": "#ffcc00"}, "enter": "rise"}} if "You look after the captions" in prompt else {}),
               **({"icons": [{"icon": "🦁", "text": "Lion", "start": 1.2, "end": 2.4}, {"icon": "instagram", "start": 3, "end": 4}, {"text": "Sign", "start": 4.4, "end": 5, "draw": [{"d": "M10 90 L50 10 L90 90 Z", "fill": "#ff8800"}, {"d": "<script>", "fill": "#ff0000"}]}]} if "You choose the pictures" in prompt else {}),
               **({"new_sounds": [{"name": "puff", "layers": [{"type": "noise", "from": 300, "to": 900, "len": 0.3}]}], "kit": {"icons": "puff"}, "sounds": [{"at": 2, "sound": "pop"}, {"at": 2.1, "sound": "ding"}]} if "You make the sound" in prompt else {})}
-    time.sleep(2)
+    all_there()
 elif "You are the senior editor who checks" in prompt:
     answer = {"note": "It was fine"}
 elif "This is a chat about the edit" in prompt and "kaunsa" in wish:
