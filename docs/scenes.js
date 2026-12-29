@@ -1245,9 +1245,11 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
       });
     } else if (o.type === "box") {
       const k = o.enter === "grow" ? q : 1;
-      box(ctx, -w / 2, -h / 2, w * k, h, (Math.min(w * k, h) / 2) * o.radius);
+      const corner = (Math.min(w * k, h) / 2) * o.radius; // a pill that grows into a card gets the corners of a card
+      box(ctx, -w / 2, -h / 2, w * k, h, g.tpl === "design" ? Math.min(corner, u * 0.075) : corner);
       ctx.fill();
       edge();
+      if (g.tpl === "design" && !o.border && (o.color || "panel") === "panel") { ctx.shadowColor = "transparent"; ctx.strokeStyle = alpha(th.ink, 0.12); ctx.lineWidth = u * 0.003; ctx.stroke(); }
     } else if (o.type === "circle") {
       ctx.beginPath();
       ctx.arc(0, 0, (size / 2) * (o.enter === "grow" ? q : 1), 0, 7);
@@ -1350,7 +1352,15 @@ export function drawScene(ctx, g, t, W, H, image, bare = false) {
   }
   const over = g.recipe?.over; // it lies on the video instead of taking its place
   if (over && g.recipe.dim && !bare) { ctx.fillStyle = `rgba(0,0,0,${g.recipe.dim})`; ctx.fillRect(0, 0, W, H); }
+  if (g.tpl === "design" && !th.light) th.panel = mix(th.base, "#ffffff", 0.11);
   if (!bare && !over) background(ctx, th, g.back, age, W, H * 1.5, g.bg2);
+  if (g.tpl === "design" && !bare && !over && g.back === "plain") { // a soft light behind it, so that black isn't flat
+    const f = ctx.createRadialGradient(W / 2, H * 0.46, 0, W / 2, H * 0.46, Math.max(W, H) * 0.6);
+    f.addColorStop(0, alpha(g.color, th.light ? 0.14 : 0.2));
+    f.addColorStop(1, alpha(g.color, 0));
+    ctx.fillStyle = f;
+    ctx.fillRect(0, 0, W, H);
+  }
   ctx.save();
   ctx.translate(W * g.x, H * g.y);
   ctx.scale(g.size, g.size);

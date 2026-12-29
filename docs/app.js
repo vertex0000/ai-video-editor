@@ -282,7 +282,7 @@ function onScreen(t) {
   const scene = on.filter((o) => o.tpl).reduce(front, null);
   const over = on.filter((o) => (o.icon && !o.tpl) || o.move);
   const shown = !word ? over : P.ordered ? on.filter((o) => o === word || over.includes(o)) : [word, ...over];
-  const roll = scene ? null : rollAt(on, t); // a clip over the whole picture
+  const roll = scene && !scene.recipe?.over ? null : rollAt(on, t); // a clip over the whole picture
   const own = cap?.chunk.words.find((w) => w.at)?.at; // [x, y, behind the person]
   const capBehind = cap && stackBehind() && !word && !scene && !roll && (!own || own[2]); // a big word or a scene already fills that place
   const room = view.height > view.width * 1.2; // only an upright video has space for a scene and captions
@@ -686,7 +686,7 @@ const isOn = (type, id) => selected?.type === type && selected.id === id;
 // each sound, then the video, with a row for each of its clips. On a phone it stays four rows.
 const layered = () => !phone.matches;
 const unfolded = new Set(["clips"]); // "clips", "captions", and the ids of graphics that show their numbers
-const nameOf = (g) => (g.sound ? soundName(g.sound) : g.text?.replace(/\s+/g, " ") || (g.icon ? artLabel(g.icon) : g.roll ? rollFile(g.roll)?.name || "Clip" : TEMPLATES[g.tpl]?.label) || "Graphic");
+const nameOf = (g) => (g.sound ? soundName(g.sound) : g.text?.replace(/\s+/g, " ") || (g.icon ? artLabel(g.icon) : g.roll ? rollFile(g.roll)?.name || "Clip" : g.recipe?.name || TEMPLATES[g.tpl]?.label) || "Graphic");
 const iconOf = (g) => (g.sound ? "note" : g.roll ? "film" : g.tpl ? "motion" : g.icon ? "word" : "text");
 const kindOf = (g) => (g.sound ? "snd" : g.tpl ? "scene" : g.roll ? "vid" : "gfx");
 

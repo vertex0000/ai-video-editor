@@ -52,11 +52,13 @@ ITEM: {"type": "text" | "box" | "circle" | "line" | "icon" | "picture" | "path" 
   "word": the position of the spoken word it appears on, "enter": %s, "time": 0.3-0.9 seconds, "until_word": the word on which it goes,
   "to": [{"word": 25, "x", "y", "w", "h", "size", "scale", "rotate", "opacity", "value"}, ...] what it turns into, and on which word: this is what makes it alive,
   "value": 0-1 of a bar or ring; "click_words": [26] for a cursor, the words on which it clicks}
+Where nobody speaks: "start" and "end" for the scene in place of "words", and in the items "at", "until" and "clicks" in seconds from the beginning of the scene, in place of the word positions. A plan that is made already is written that way too.
 How a good one is made:
 - One idea, told in 2 to 5 states, each on its spoken word. The best kind is one shape that never cuts: a pill grows into a card, the card's content changes, the card shrinks into a tick.
 - Show the real thing from the sentence: a phone with a message, an order, a slider pulled up, a switch, a search being typed, a list being ticked off, a chart that draws itself, two sides compared, a path from A to B with something travelling on it, a calendar, a map pin, parts of a product with thin lines to their names. Build it out of boxes with shadow, bars, circles, lines, pictures and short texts.
 - A cursor that moves, clicks, and makes something change is the clearest way to show "do this".
 - 6 to 20 items. Big enough for a phone: nothing smaller than 0.045. Space things evenly, line them up, leave room. Group what belongs together on one card and move the parts of a card together.
+- The camera may come closer to one part, but what is being talked about stays completely in the picture.
 - Movement: "blur", "rise" or "grow" to come in, 0.08 s apart when several come at once; "pop" for small things that are clicked. Something changes every 0.5 to 1.2 seconds, on a word. Everything lands and stands still.
 - No made-up facts: unknown numbers become bars without a number, unknown texts become soft grey lines (thin boxes).
 Example, for "just open the app, pick your colour and it is at your door" (words 20 to 31, upright):
@@ -594,7 +596,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
             scenes.append({**scene, "start": s[0], "end": min(length, max(s[1], s[0] + 1.2))})
     scenes.sort(key=lambda o: o["start"])
     for a, b in zip(scenes, scenes[1:]):
-        if b["start"] < a["end"] - 0.3:
+        if b["start"] < a["end"] - 0.8:
             wrong.append(f"scenes: the ones at {a['start']:.2f} and {b['start']:.2f} overlap")
         a["end"] = min(a["end"], b["start"])
 
@@ -615,7 +617,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
     for a, b in zip(broll, broll[1:]):
         a["end"] = min(a["end"], b["start"])
     # a scene has the screen to itself, and so has a clip against icons
-    broll = [b for b in broll if b["end"] - b["start"] > 0.5 and not any(b["start"] < s["end"] and b["end"] > s["start"] for s in scenes)]
+    broll = [b for b in broll if b["end"] - b["start"] > 0.5 and not any(b["start"] < s["end"] and b["end"] > s["start"] for s in scenes if not s.get("over"))]
 
     big = []
     for where, o in items("big_words"):
@@ -644,7 +646,9 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
     cards.sort(key=lambda o: o["start"])
     for a, b in zip(cards, cards[1:]):
         a["end"] = min(a["end"], max(a["start"] + 0.5, b["start"]))
-    # a scene has the screen to itself
+    # a scene has the screen to itself; a card that comes well before it goes in time
+    for c in cards:
+        c["end"] = min([c["end"], *(s["start"] for s in [*scenes, *broll] if c["start"] + 0.8 <= s["start"] < c["end"])])
     cards = [c for c in cards if not any(c["start"] < s["end"] and c["end"] > s["start"] + 0.2 for s in [*scenes, *broll])]
 
     made = {}  # by the name that Claude gave it, and by the one it has in the editor

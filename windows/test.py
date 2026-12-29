@@ -138,6 +138,9 @@ def use(page: Page, data: Path) -> None:
     assert all(g.get("soft") for g in icons.values()) and now["trSound"] == "", "the premium feel did not reach the edit"
     assert now["style"].startswith("made-") and now["madeStyle"]["name"] == "Test label", "the captions did not get their own style"
     assert [g for g in now["graphics"] if g.get("made") and g["made"]["label"] == "puff"], "the new sound is missing"
+    made = [g["recipe"]["items"] for g in now["graphics"] if g.get("tpl") == "design"]
+    assert len(made) == 1 and [o["type"] for o in made[0]] == ["box", "picture", "cursor"] and made[0][0]["keys"]["w"][-1]["v"] == 0.7, "the scene that Claude designed is not as it should be"
+    assert [g for g in now["graphics"] if g.get("sound") == "click"], "the click inside the designed scene makes no sound"
     assert now["zoom"] == 1, "the picture still zooms with every other caption"
     words = [w["word"] for list_ in chat["project"]["words"].values() for w in list_]
     print("heard:", " ".join(words).encode("ascii", "backslashreplace").decode())

@@ -217,7 +217,8 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         if s.get("over") and view.rooms:
             x0, y0, x1, y1 = extent(s["items"], view.upright)
             here = (s.get("x", 0.5), s.get("y", 0.5))
-            for size in (1, 0.85, 0.7, 0.55):
+            now = s.get("size", 1)
+            for size in (now, now * 0.85, max(min(now, 0.7), now * 0.7)):
                 w, h = (x1 - x0) * size, (y1 - y0) * size
                 off = ((x0 + x1) / 2 * size, (y0 + y1) / 2 * size)
                 rows = [top + h / 2 + i * 0.03 for i in range(30)]
@@ -225,12 +226,19 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
                 if at:
                     break
             if not at:
-                out += 1
+                if s["start"] >= 1 and s["end"] - s["start"] <= 6 and not any(_during(s, k) for k in keep):
+                    placed.append({**s, "over": False, "x": 0.5, "y": 0.5, "size": 1})  # it gets the screen to itself
+                else:
+                    out += 1
                 continue
             new = (round(at[0] - off[0], 3), round(at[1] - off[1], 3))
-            if size != 1 or max(abs(new[0] - here[0]), abs(new[1] - here[1])) > 0.01:
+            if size != now or max(abs(new[0] - here[0]), abs(new[1] - here[1])) > 0.01:
                 moved += 1
-                s = {**s, "x": new[0], "y": new[1], "size": size * s.get("size", 1)}
+                s = {**s, "x": new[0], "y": new[1], "size": round(size, 3)}
+        elif s["tpl"] == "design" and not s.get("over"):
+            x0, y0, x1, y1 = extent(s["items"], view.upright)
+            if (reach := max(-x0, x1, -y0, y1)) > 0.48:  # it reaches over the edge of the screen
+                s = {**s, "size": round(0.48 / reach, 3)}
         placed.append(s)
     told(moved, "a scene moved to free room", "{} scenes moved to free room")
     told(out, "a scene left out, there was no room beside the face", "{} scenes left out, there was no room beside the face")
@@ -300,6 +308,8 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         notes.append("the noise stays, because taking it out would take the music out too")
     if look.get("music") and seen.get("music"):
         look["music"] = ""
+    inside = hits(plan["scenes"])  # what happens inside a designed scene is heard, exactly then
+    plan["sounds"] = [s for s in plan["sounds"] if not any(s["sound"] == name and abs(s["start"] - t) < 0.02 for t, name, _ in inside)]  # from last time
     sounds: list[dict] = []
     shown = [o["start"] for k in ("scenes", "big_words", "icons", "broll") for o in plan[k]]
     for s in sorted(plan["sounds"], key=lambda o: o["start"]):
@@ -318,7 +328,7 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         if t - last >= 1.2 and all(abs(t - s["start"]) >= 0.7 for s in sounds):  # what appears gets its sound, exactly then
             sounds.append({**one, "vol": 0.4, "start": t, "end": min(length, t + 0.3)})
             last = t
-    for t, name, vol in hits(plan["scenes"]):  # what happens inside a designed scene is heard, exactly then
+    for t, name, vol in inside:
         if t < length - 0.1 and all(abs(t - s["start"]) >= 0.4 for s in sounds):
             sounds.append({"sound": name, "vol": vol, "start": round(t, 3), "end": min(length, t + 0.3)})
     plan["sounds"] = sorted(sounds, key=lambda s: s["start"])

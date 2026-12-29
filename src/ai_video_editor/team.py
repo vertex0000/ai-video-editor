@@ -15,6 +15,7 @@ from . import reference, skills
 from .brain import MATERIAL, _chat, ask_json, check_looks, lay_out, more_looks, need_claude
 from .live import Agent, Cancelled, Live
 from .plan import TIMES, PlanError, check, details, parts, shape
+from .tidy import hits
 
 LIGHT = "sonnet"  # Claude Code's name for the current smaller model
 PICTURES, ONE_PICTURE = "all", "one"  # what an agent looks at
@@ -271,6 +272,13 @@ def make_team_change(seen: dict, wish: str, before: dict, ready: dict, talk: lis
     def mine(answer: dict, who: str, keys) -> dict:
         """What an agent may change, out of its answer."""
         own = {k: answer[k] for k in keys if k in answer}
+        for k, new in own.items():
+            old = base.get(k)
+            if isinstance(new, list) and isinstance(old, list):
+                same = [o["same"] for o in new if isinstance(o, dict) and set(o) == {"same"}]
+                if any(not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(old) for i in same):
+                    raise PlanError(f'{k}: "same" must be a position in the list as it is now, 0 to {len(old) - 1}')
+                own[k] = [old[o["same"]] if isinstance(o, dict) and set(o) == {"same"} else o for o in new]
         if isinstance(answer.get("look"), dict) and (look := {k: v for k, v in answer["look"].items() if (k in LOOK_OF[who] if who in LOOK_OF else who == "Director" and k not in taken)}):
             own["look"] = look
         return own
@@ -312,7 +320,7 @@ def make_team_change(seen: dict, wish: str, before: dict, ready: dict, talk: lis
                 own_look += ' When the user asks for one of the STYLES, answer "caption": {} too, so that the style made for this video goes.'
             prompt = "\n\n".join(filter(None, [
                 f"You are one of a team of agents editing a video. {task} The edit is there already and the user wants something changed. The director gives you this to do: {work[who]}",
-                f"Do that and nothing else. Answer with JSON: \"note\", one short sentence for the user on what you changed, and every part of yours that changes, the whole part as it should be then, with everything else in it copied exactly. Leave out the parts that stay.{own_look}",
+                f"Do that and nothing else. Answer with JSON: \"note\", one short sentence for the user on what you changed, and every part of yours that changes, the whole part as it should be then. In a list, write {{\"same\": 3}} for an entry that stays exactly as it is (3 is its position in that list now, counted from 0) and never copy it out. Leave out the parts that stay.{own_look}",
                 TIMES, shape([*(["look"] if who in LOOK_OF else []), *keys]), details([*(["look"] if who in LOOK_OF else []), *keys], photos, stock), seen["brief"],
                 pictures if looks_at else "", follow, MATERIAL, skill.replace('Add one more part to the JSON: "skill": "the id of the skill you follow, or empty".', ""), now, f"The user said: {wish.strip()}", "Answer with the JSON only.",
             ]))
@@ -349,6 +357,11 @@ def make_team_change(seen: dict, wish: str, before: dict, ready: dict, talk: lis
     if not set(done) - {"skill", "like"}:
         done = {}
     if done:
+        if "scenes" in done and base.get("sounds"):  # what was heard inside the old scenes goes with them, and the new ones get their own
+            inside = hits(test({})["scenes"])
+            done["sounds"] = [s for s in done.get("sounds", base["sounds"]) if not any(s.get("sound") == name and abs(s.get("start", s.get("at", -9)) - t) < 0.02 for t, name, _ in inside)]
+            taken = [s["start"] for s in test(done)["sounds"]]
+            done["sounds"] += [{"sound": name, "vol": vol, "at": round(t, 3)} for t, name, vol in hits(test(done)["scenes"]) if t < seen["length"] - 0.35 and all(abs(t - at) >= 0.4 for at in taken)]
         test(done)
     reply = lead["reply"].strip() or (f"{one}: {team[0]['note']}" if team else "")
     return {"reply": reply, "looks": looks, "plan": {**joined(done), "about": before.get("about") or reply} if done else None, "team": sorted(team, key=lambda a: ORDER.index(a["who"])) if work and not one else []}
