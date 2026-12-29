@@ -1,7 +1,7 @@
 // The same job as whisper-worker.js for browsers from before 2022, such as the one inside After Effects 2024.
 // The older library also runs where the processor shortcuts (SIMD) of the new one are missing.
 import { pipeline, env, Tensor } from "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2";
-import { spokenLanguage } from "./whisper-language.js?v=28";
+import { spokenLanguage } from "./whisper-language.js?v=29";
 
 env.allowLocalModels = false;
 let asr = null, loaded = null;

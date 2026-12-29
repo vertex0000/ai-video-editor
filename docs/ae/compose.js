@@ -1,8 +1,8 @@
 // Turns the plan that Claude wrote (checked by src/ai_video_editor/ae.py) into steps that After Effects builds one after the other.
 // A step: { who, label, at, end, plan }. who is the agent that is shown, plan is what after-effects/host.jsx gets.
-import { retimeText } from "../core.js?v=28";
-import { captionPlan, captionLook } from "./plan.js?v=28";
-import { lookOf, makeScene, lum } from "./scenes.js?v=28";
+import { retimeText } from "../core.js?v=29";
+import { captionPlan, captionLook } from "./plan.js?v=29";
+import { lookOf, makeScene, lum } from "./scenes.js?v=29";
 
 /** The parts of the video that stay: [{ from, to, at }], in seconds of the video and of the edit. */
 export function keep(length, cuts, fps, from = 0, to = length) {

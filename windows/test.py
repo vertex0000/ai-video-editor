@@ -181,8 +181,15 @@ def use(page: Page, data: Path) -> None:
     picture("3-project")
 
     step("Taking the noise out")
+    size = "[...document.querySelectorAll('#view')].map((c) => `${c.width}x${c.height}`)[0]"
+    before = page.evaluate(size)
+    # something changes just while the clean video takes the other's place and has no size yet
+    page.evaluate("""() => { const v = document.querySelector('#sources video'), load = v.load;
+        v.load = () => { load.call(v); delete v.load; document.querySelector('#aspect').dispatchEvent(new Event('input', { bubbles: true })); }; }""")
     page.click("#cleanBtn")
     page.locator("#cleanBtn", has_text="Bring the noise back").wait_for(timeout=120_000)
+    page.wait_for_timeout(500)
+    assert page.evaluate(size) == before != "2x2", f"the picture went from {before} to {page.evaluate(size)}"
     page.wait_for_timeout(2500)
     kept = [p for p in (data / "chats").glob("*/files/*-clean") if p.stat().st_size > 50_000]
     assert kept, "the clean video was not made"
