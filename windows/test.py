@@ -129,7 +129,8 @@ def use(page: Page, data: Path) -> None:
     texts = {p: p.read_text(encoding="utf-8") for p in (FAKE / "prompts").glob("*.txt")}
     team = [p for p, text in texts.items() if "You are the director" in text or "You are one of a team of agents" in text]
     ends = [p.with_suffix(".done").stat().st_mtime for p in team]
-    assert len(team) == 6 and max(int(p.stem) / 1e9 for p in team) < min(ends), "the agents did not all work at the same time"
+    begun = [int(p.stem) / 1e9 for p in team]
+    assert len(team) == 6 and max(begun) < min(ends), f"the agents did not all work at the same time: {len(team)} began within {max(begun) - min(begun):.1f} s, the first was done after {min(ends) - min(begun):.1f} s"
     icons = {g["icon"]: g for g in now["graphics"] if g.get("icon")}
     print("icons:", *icons)
     assert {"emoji:lion", "logo:instagram", "drawn"} == set(icons) and len(icons["drawn"]["draw"]) == 1, "the icons are not as they should be"
