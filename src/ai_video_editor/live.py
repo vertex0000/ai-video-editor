@@ -4,14 +4,21 @@ nothing is made up or played back from the finished plan."""
 from __future__ import annotations
 
 import json
+import re
 import time
 from threading import Lock
 
-NAMES = {"scenes": "scene", "big_words": "big word", "icons": "icon", "broll": "clip", "shorts": "Short", "sounds": "sound", "cuts": "cut", "transitions": "transition", "fixes": "correction", "key": "key word", "shots": "shot"}
+from .plan import picture
+
+NAMES = {"camera": "camera", "scenes": "scene", "big_words": "big word", "icons": "icon", "broll": "clip", "shorts": "Short", "sounds": "sound", "cuts": "cut", "transitions": "transition", "fixes": "correction", "key": "key word", "shots": "shot"}
 
 
 class Stopped(Exception):
     """The user pressed Stop."""
+
+
+class Cancelled(RuntimeError):
+    """This one agent isn't needed after all."""
 
 
 class Pieces:
@@ -57,6 +64,10 @@ class Pieces:
                 self.stack.pop()
         return out
 
+    def begun(self) -> tuple[str, str]:
+        """The entry that is being written right now: its list, and what there is of it."""
+        return (self.key, self.text[self.begin:]) if self.stack[:2] == ["{", "["] else ("", "")
+
     def _entry(self, text: str) -> list[tuple[str, object]]:
         try:
             return [(self.key, json.loads(text))]
@@ -82,10 +93,10 @@ def place(part: str, o, words: list[dict], length: float) -> dict | None:
             start, end = float(o["start"]), float(o["end"])
         if not 0 <= start <= length:
             return None
-        text = o.get("title") or o.get("search") or o.get("clip") or o.get("text") or o.get("sound") or o.get("type") or o.get("icon") or o.get("why") or o.get("lines") or o.get("seen") or o.get("tpl") or NAMES[part]
+        text = o.get("title") or o.get("search") or o.get("clip") or o.get("text") or o.get("sound") or o.get("move") or o.get("type") or o.get("icon") or o.get("why") or o.get("lines") or o.get("seen") or o.get("tpl") or NAMES[part]
         if isinstance(text, list):
             text = ", ".join(map(str, text))
-        return {"part": part, "label": " ".join(str(text).split())[:80], "start": round(start, 2), "end": round(min(length, max(start, end)), 2), "item": o}
+        return {"part": part, "label": re.sub("^(emoji|logo):", "", " ".join(str(text).split()))[:80], "start": round(start, 2), "end": round(min(length, max(start, end)), 2), "item": o}
     except (KeyError, IndexError, TypeError, ValueError):
         return None
 
@@ -138,6 +149,14 @@ class Agent:
 
     def __init__(self, live: Live | None, who: str):
         self.live, self.who, self.pieces, self.doing = live or Live(), who, Pieces(), ""
+        self.run, self.cancelled = None, False
+        self.aimed = -1
+
+    def cancel(self) -> None:
+        """Its work isn't needed: end it, without ending the others."""
+        self.cancelled = True
+        if self.run:
+            self.run.kill()
 
     def state(self, doing: str) -> None:
         """start, think, read, write, fix, done, failed or skip (not needed)"""
@@ -152,12 +171,31 @@ class Agent:
     def wrote(self, text: str) -> None:
         self.state("write")
         for part, o in self.pieces.feed(text):
+            if part == "new_sounds" and isinstance(o, dict):
+                self.live.add("made", self.who, what="sound", name=str(o.get("name") or "")[:40])
             if at := place(part, o, self.live.words, self.live.length):
+                if part == "icons":
+                    at["picture"] = picture(o.get("icon")) or ""
+                    if at["picture"] and not o.get("text"):
+                        at["label"] = at["picture"].split(":")[-1].replace("-", " ")
                 self.live.add("item", self.who, **at)
+        part, now = self.pieces.begun()
+        if part in NAMES and self.pieces.begin != self.aimed and (t := self._time(now)) is not None:
+            self.aimed = self.pieces.begin
+            self.live.add("aim", self.who, part=part, start=round(t, 2))  # it has said where, and is still writing what
+
+    def _time(self, text: str) -> float | None:
+        """Where in the video an unfinished entry will be, as soon as that is written."""
+        if not (hit := re.search(r'"(words?|start|at)"\s*:\s*\[?\s*(\d+(?:\.\d+)?)\s*[,\]}]', text)):
+            return None
+        words, n = self.live.words, float(hit[2])
+        if hit[1].startswith("word"):
+            return words[int(n)]["start"] if int(n) < len(words) else None
+        return n if n <= self.live.length else None
 
     def again(self, why: str = "") -> None:
         """Its answer had mistakes, and it writes the whole of it once more."""
-        self.pieces = Pieces()
+        self.pieces, self.aimed = Pieces(), -1
         self.state("fix")
         self.live.add("again", self.who, why=why.replace("The plan needs these corrections:\n- ", "").split("\n")[0][:160])
 

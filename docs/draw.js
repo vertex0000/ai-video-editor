@@ -1,6 +1,7 @@
 // Everything that is painted on top of a video frame: captions, big words, and the person cut-out.
 import { strongest, isStrong, graphemes } from "./core.js?v=30";
 import { ICONS } from "./icons.js?v=30";
+import { drawArt, isPicture } from "./art.js?v=30";
 
 const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const PERSON_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
@@ -573,6 +574,7 @@ export function iconPath(name) {
 }
 /** A small tilted glass card with an icon and a label. g.x and g.y are its centre. */
 export function drawCard(ctx, g, t, W, H) {
+  if (isPicture(g.icon)) return drawPicture(ctx, g, t, W, H);
   const u = Math.min(W, H) * 0.27 * g.size, into = Math.min(1, Math.max(0, (t - g.start) / 0.35)), left = Math.min(1, Math.max(0, (g.end - t) / 0.2));
   const back = 1 + 2.2 * (into - 1) ** 3 + 1.2 * (into - 1) ** 2; // overshoots a little
   const side = g.x < 0.5 ? -1 : 1;
@@ -612,6 +614,39 @@ export function drawCard(ctx, g, t, W, H) {
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#fff";
     ctx.fillText(g.text, 0, u * 0.29);
+  }
+  ctx.restore();
+}
+
+/** A coloured picture that lands by itself, with a short label under it. It settles once and then stands still. */
+function drawPicture(ctx, g, t, W, H) {
+  const u = Math.min(W, H) * 0.27 * g.size, into = Math.min(1, Math.max(0, (t - g.start) / 0.4)), left = Math.min(1, Math.max(0, (g.end - t) / 0.18));
+  const back = 1 + 2.4 * (into - 1) ** 3 + 1.4 * (into - 1) ** 2, high = g.text ? u * 0.74 : u * 0.9; // overshoots a little
+  ctx.save();
+  ctx.globalAlpha = Math.min(into * 3, left);
+  ctx.translate(W * g.x, H * g.y);
+  ctx.save();
+  ctx.translate(0, g.text ? -u * 0.13 : 0);
+  ctx.rotate((1 - back) * (g.x < 0.5 ? -0.5 : 0.5));
+  ctx.scale(Math.max(0.01, 0.35 + 0.65 * back) * (0.85 + 0.15 * left), Math.max(0.01, 0.35 + 0.65 * back) * (0.85 + 0.15 * left));
+  ctx.shadowColor = "rgba(0,0,0,0.38)";
+  ctx.shadowBlur = g.icon === "drawn" ? 0 : u * 0.12; // a drawing has many shapes, and each would throw a shadow on the others
+  ctx.shadowOffsetY = g.icon === "drawn" ? 0 : u * 0.045;
+  drawArt(ctx, g, high);
+  ctx.restore();
+  if (g.text) {
+    const a = Math.min(1, Math.max(0, (t - g.start - 0.14) / 0.2));
+    let size = u * 0.17;
+    setFont(ctx, "inter", size);
+    size *= Math.min(1, (u * 1.15) / ctx.measureText(g.text).width);
+    setFont(ctx, "inter", size);
+    ctx.globalAlpha = Math.min(a, left);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = size * 0.35;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(g.text, 0, u * 0.39 + (1 - a) * size * 0.4);
   }
   ctx.restore();
 }

@@ -161,5 +161,9 @@ def jumps(plan: dict, shots: list[float], length: float) -> list[float]:
             continue
         if any(o["start"] < a - 0.1 and o["end"] > b + 0.1 for o in covers):
             continue
+        if any(a - 0.3 <= c.get("over", [c["start"]])[0] <= b + 0.3 for c in plan.get("camera", [])[1:]):  # the camera begins another move here
+            continue
+        if out and b - out[-1] < 4:  # not closer and back again all the time
+            continue
         out.append(b)
     return out

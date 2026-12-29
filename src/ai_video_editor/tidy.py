@@ -62,6 +62,37 @@ def _during(a: dict, b: dict, gap: float = 0.0) -> bool:
     return a["start"] < b["end"] + gap and a["end"] > b["start"] - gap
 
 
+def calm(camera: list[dict], cuts: list[dict], shots: list[float], length: float) -> list[dict]:
+    """One slow move in each shot. Another one begins only where the picture changes anyway, at a cut or a new shot, or where the
+    camera stands closer for one strong moment; everything else goes on with the move before it. "over" is the whole of a move."""
+    def turn(a: float, b: float) -> bool:
+        return any(a - 0.3 <= s <= b + 0.3 for s in shots) or any(c["start"] <= b + 0.3 and c["end"] >= a - 0.3 for c in cuts)
+
+    groups: list[list[dict]] = []
+    close = -99.0
+    for c in camera:
+        c = {**c}
+        last = groups[-1] if groups else None
+        if c["move"] == "close" and c["start"] - close < 12:
+            c["move"] = "in"
+        if last is None or c["move"] == "close" or last[0]["move"] == "close" or (last[0]["move"] == "still" and c["move"] == "in") or (turn(last[-1]["end"], c["start"]) and c["start"] - last[0]["start"] >= 4):
+            groups.append([c])
+        elif c["dim"] == last[-1]["dim"]:
+            last[-1]["end"] = c["end"]
+        else:
+            last[-1]["end"] = c["start"]
+            c["move"] = last[0]["move"]
+            last.append(c)
+        if c["move"] == "close":
+            close = c["end"]
+    if groups and groups[-1][0]["move"] != "close" and not turn(groups[-1][-1]["end"], length):
+        groups[-1][-1]["end"] = length
+    for g in groups:
+        for c in g:
+            c["over"] = [round(g[0]["start"], 3), round(g[-1]["end"], 3)]
+    return [c for g in groups for c in g]
+
+
 def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = True) -> tuple[dict, list[str]]:
     """plan: as check() gives it. shots: the director's, with "keep" where the picture itself matters. whole: the edit is of the
     whole video, not a Short. Returns the plan and what was put right, in short pieces of text."""
@@ -79,9 +110,14 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
             notes.append(one if n == 1 else many.format(n))
 
     # ---------- camera: it moves towards the face ----------
-    camera = []
-    for c in plan.get("camera", []):
-        boxes = view.faces(c["start"], c["end"])
+    camera, wild = [], plan.get("camera", [])
+    if wild:
+        look["zoom"] = 1  # the camera moves already
+    steady = calm(wild, plan["cuts"], seen.get("shots", []), length)
+    if len(steady) < len(wild):
+        notes.append("the camera keeps to one slow move in each shot")
+    for c in steady:
+        boxes = view.faces(*c["over"])
         x, y = ((boxes[0][0] + boxes[0][2]) / 2, (boxes[0][1] + boxes[0][3]) / 2) if boxes else (0.5, 0.45)
         camera.append({**c, "at": [round(min(0.85, max(0.15, x)), 3), round(min(0.8, max(0.15, y)), 3)], "dim": c["dim"] and bool(boxes)})
     plan["camera"] = camera
@@ -105,8 +141,8 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
     boxes = [q for r in view.rooms if not gone(r["t"]) for q in faces({"start": r["t"], "end": r["t"]})]
     if look["behind"] and (look["style"] not in BEHIND or (view.rooms and not boxes)):
         look["behind"] = False
-    size = look.get("capSize", 1)
-    high = (0.13 if look["style"] in BEHIND and not look["behind"] else 0.075) * size  # half the height of the captions
+    size, own = look.get("capSize", 1), plan.get("caption")
+    high = _tall(own, view.upright) if own else (0.13 if look["style"] in BEHIND and not look["behind"] else 0.075) * size  # half the height of the captions
     place = "frontY" if look["behind"] else "capY"
     y = look.get("capY", 0.88 if look["style"] == "pill" and not view.upright else 0.72) if place == "capY" else 0.66
     least, most = (0.2, low + 0.03) if view.upright else (0.12, 0.88)
@@ -119,10 +155,12 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
             y = min((s for s in spots if on(s) <= few + len(boxes) * 0.02), key=lambda s: (s < 0.45, abs(s - y)))
             notes.append("captions moved off the face")
     look[place] = look["capY"] = round(y, 3)
-    if view.rooms and look["style"] not in ("pill", "boxed"):
+    if view.rooms and not (own.get("box") if own else look["style"] in ("pill", "boxed")):
         light = view.light([0.15, y - high, 0.85, y + high], 0, length)
         from_style = "highlight" not in look
-        color = look.get("highlight") or _style_color(look["style"])
+        color = look.get("highlight") or (((own.get("key") or {}).get("color") or own["text"].get("color")) if own else _style_color(look["style"]))
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(color or "")):
+            color = ""
         if color and light is not None and (better := readable(color, light)) != color:
             look["highlight"] = better
             notes.append("caption colour made easier to read" if not from_style else "captions got a colour that can be read here")
@@ -193,6 +231,8 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
     cards, moved, out = [], 0, 0
     width = 0.27 if view.upright else 0.27 * 9 / 16
     for c in plan["icons"]:
+        if cards and cards[-1]["end"] + 0.3 > c["start"] >= cards[-1]["start"] + 1.3:
+            cards[-1] = {**cards[-1], "end": round(c["start"] - 0.3, 3)}  # the one before goes a little sooner
         if any(_during(c, o) for o in [*kept, *rolls]) or (cards and c["start"] < cards[-1]["end"] + 0.3):
             out += 1
             continue
@@ -234,7 +274,12 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
             continue
         sounds.append(s)
     told(len(plan["sounds"]) - len(sounds), "a sound left out, two came at once", "{} sounds left out, they came at once")
-    plan["sounds"] = sounds
+    kit, last = plan.pop("kit", {}), -9.0
+    for t, one in sorted(((o["start"], kit[k]) for k in ("scenes", "big_words", "icons", "broll") if k in kit for o in plan[k]), key=lambda p: p[0]):
+        if t - last >= 1.2 and all(abs(t - s["start"]) >= 0.7 for s in sounds):  # what appears gets its sound, exactly then
+            sounds.append({**one, "vol": 0.28, "start": t, "end": min(length, t + 0.3)})
+            last = t
+    plan["sounds"] = sorted(sounds, key=lambda s: s["start"])
 
     # ---------- the end ----------
     if whole and words:
@@ -247,6 +292,15 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         if ending and any(c["end"] > ending["start"] for c in plan["cuts"]):  # it needs its time on screen
             plan["cuts"] = [{**c, "end": min(c["end"], ending["start"])} for c in plan["cuts"] if c["start"] < ending["start"] - 0.05]
     return plan, notes
+
+
+def _tall(caption: dict, upright: bool) -> float:
+    """About half the height of captions in a style that was made for this video, as a part of the picture's height."""
+    size = lambda o, other: o["size"] if isinstance(o, dict) and isinstance(o.get("size"), (int, float)) else other  # noqa: E731
+    text = size(caption["text"], 0.08)
+    key, n = size(caption.get("key"), text), caption.get("maxWords")
+    lines = {"stacked": (n if isinstance(n, int) else 3) * max(text, key * 0.8), "keyline": key + 2 * text}.get(caption.get("arrange"), max(2 * text, key + text * 0.5))
+    return min(0.2, max(0.05, lines * 1.1 * (9 / 16 if upright else 1) / 2))
 
 
 @lru_cache(maxsize=None)
@@ -264,5 +318,7 @@ def as_raw(plan: dict, raw: dict) -> dict:
             del own[k]
     own["cuts"] = [dict(c) for c in plan["cuts"]]
     own["scenes"] = [{k: v for k, v in s.items() if v != ""} for s in plan["scenes"]]
+    raw = {k: v for k, v in raw.items() if k != "kit"}  # its sounds have their places now
+    own.pop("kit", None)
     return {**raw, **{k: v for k, v in own.items() if v or k in raw}}
 

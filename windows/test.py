@@ -126,6 +126,16 @@ def use(page: Page, data: Path) -> None:
     assert all(c.get("push") for c in now["clips"]), "the camera does not move"
     assert (now.get("grade") or {}).get("look") == "colour-cinema", "the video has no colours"
     assert [g for g in now["graphics"] if g.get("sound") == "music-calm" and g.get("duck")], "there is no music under the voice"
+    texts = {p: p.read_text(encoding="utf-8") for p in (FAKE / "prompts").glob("*.txt")}
+    team = [p for p, text in texts.items() if "You are the director" in text or "You are one of a team of agents" in text]
+    ends = [p.with_suffix(".done").stat().st_mtime for p in team]
+    assert len(team) == 6 and max(int(p.stem) / 1e9 for p in team) < min(ends), "the agents did not all work at the same time"
+    icons = {g["icon"]: g for g in now["graphics"] if g.get("icon")}
+    print("icons:", *icons)
+    assert {"emoji:lion", "logo:instagram", "drawn"} == set(icons) and len(icons["drawn"]["draw"]) == 1, "the icons are not as they should be"
+    assert now["style"].startswith("made-") and now["madeStyle"]["name"] == "Test label", "the captions did not get their own style"
+    assert [g for g in now["graphics"] if g.get("made") and g["made"]["label"] == "puff"], "the new sound is missing"
+    assert now["zoom"] == 1, "the picture still zooms with every other caption"
     words = [w["word"] for list_ in chat["project"]["words"].values() for w in list_]
     print("heard:", " ".join(words).encode("ascii", "backslashreplace").decode())
     assert len(words) > 8, "the Hindi speech was not heard"

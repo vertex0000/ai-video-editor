@@ -34,7 +34,7 @@ from .transcribe import HINDI_MODEL, transcribe
 from .watch import watch
 
 PORT = 8765
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".ogg": "audio/ogg"}
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".ogg": "audio/ogg", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8"}
 
 
 class Job:

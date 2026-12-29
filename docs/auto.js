@@ -60,8 +60,8 @@ function moveCamera(clips, camera, mediaId) {
   return splitAtSource(clips, mediaId, [...new Set(edges)].sort((a, b) => a - b), 0.4).map((c) => {
     const o = camera.find((q) => (c.s + c.e) / 2 >= q.start && (c.s + c.e) / 2 < q.end);
     if (!o) return c;
-    const far = 1 + Math.min(0.12, 0.022 * (o.end - o.start)), way = { in: [1, far], out: [far, 1], close: [1, 1.04] }[o.move];
-    return { ...c, ...(o.move === "close" && { near: 1.2 }), ...(way && { mid: o.at || [0.5, 0.4], push: { a: o.start, b: o.end, from: way[0], to: way[1] } }), ...(o.dim && { dim: true }) };
+    const [a, b] = o.over || [o.start, o.end], far = 1 + Math.min(0.12, 0.022 * (b - a)), way = { in: [1, far], out: [far, 1], close: [1, 1.04] }[o.move];
+    return { ...c, ...(o.move === "close" && { near: 1.2 }), ...(way && { mid: o.at || [0.5, 0.4], push: { a, b, from: way[0], to: way[1] } }), ...(o.dim && { dim: true }) };
   });
 }
 

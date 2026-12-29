@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -27,6 +29,9 @@ SOUNDS = {  # the same names as in docs/sounds.js
     "click": "a tap or a choice", "ding": "right, done, a good idea", "bell": "attention, a reminder", "cash": "money comes in or is spent",
     "sparkle": "magic, something new or beautiful", "shutter": "a photo", "typing": "text being typed", "boom": "a heavy moment, a big number",
     "riser": "tension before a reveal (2 s, so it starts 2 s before it)", "wrong": "a mistake, a no",
+    "swoosh": "a low, soft movement", "impact": "a film-like hit, 4 s", "thud": "something soft lands", "drum": "a dull hit", "tick": "a small light tick", "glass": "a clear little tap",
+    "chime": "two friendly notes", "softbell": "a gentle notification", "triangle": "a long clear ring", "plop": "a round plop", "blip": "a tiny digital blip", "glitch": "a digital disturbance, 3 s",
+    "powerup": "something gets stronger", "keyboard": "fast typing, 4 s",
 }
 GRADES = re.findall(r'^  "colour-([\w-]+)": \{ label', (WEB / "grade.js").read_text(encoding="utf-8"), re.M)
 MOVES = {"in": "comes slowly closer", "out": "goes slowly back", "close": "stands clearly closer for this moment, like a second camera", "still": "doesn't move"}
@@ -64,20 +69,102 @@ def icons() -> list[str]:
     return re.findall(r'^  "([\w-]+)":', (WEB / "icons.js").read_text(encoding="utf-8"), re.M)
 
 
+@lru_cache(maxsize=1)
+def pictures() -> tuple[dict[str, str], list[str]]:
+    """The coloured pictures by their emoji, and the names of the app logos. See pictures.js."""
+    text = (WEB / "pictures.js").read_text(encoding="utf-8")
+    emoji = json.loads(re.search(r"EMOJI = (\{.*?\});", text)[1])
+    return {_plain(c): name for name, c in emoji.items()}, re.findall(r'^  "([\w-]+)": \[', text, re.M)
+
+
+def _plain(c: str) -> str:
+    """An emoji without its skin tone, its gender and the invisible sign that asks for colour."""
+    return re.sub("^[\U0001f468\U0001f469](?=\u200d)", "\U0001f9d1", re.sub("[\ufe0f\U0001f3fb-\U0001f3ff]|\u200d[\u2640\u2642]", "", c))
+
+
+def picture(name) -> str | None:
+    """What the page calls this icon: emoji:lion, logo:instagram or the name of a line icon."""
+    emoji, logos = pictures()
+    name = _plain(str(name or "").strip())
+    if name in emoji:
+        return f"emoji:{emoji[name]}"
+    name = re.sub(r"^(emoji|logo):", "", name.lower()).replace(" ", "-")
+    if name.replace("-", "") in logos:
+        return f"logo:{name.replace('-', '')}"
+    if name in emoji.values():
+        return f"emoji:{name}"
+    return name if name in icons() else None
+
+
+PATH = re.compile(r"[MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]{4,1500}")
+
+
+def drawing(shapes) -> list[dict] | None:
+    """A picture that Claude drew: only shapes, colours and numbers. None if it can't be used."""
+    if not isinstance(shapes, list) or not shapes:
+        return None
+    color = lambda v: isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v)  # noqa: E731
+    out = []
+    for o in shapes[:24]:
+        if not isinstance(o, dict) or not isinstance(o.get("d"), str) or not PATH.fullmatch(o["d"]) or o["d"].strip()[0] not in "Mm":
+            continue
+        one: dict = {"d": o["d"]}
+        fill = o.get("fill")
+        if color(fill) or (isinstance(fill, list) and len(fill) == 2 and all(map(color, fill))):
+            one["fill"] = fill
+        if color(o.get("stroke")):
+            width = o.get("width")
+            one |= {"stroke": o["stroke"], "width": min(20, max(0.5, width)) if isinstance(width, (int, float)) and not isinstance(width, bool) else 4}
+        if len(one) > 1:
+            out.append(one)
+    return out or None
+
+
+def new_sound(o) -> dict | None:
+    """A sound that Claude made up, as numbers for the page's own tone and noise makers. None if it can't be used."""
+    if not isinstance(o, dict) or not isinstance(o.get("layers"), list):
+        return None
+
+    def num(v, lo: float, hi: float, other: float) -> float:
+        return round(min(hi, max(lo, v)), 4) if isinstance(v, (int, float)) and not isinstance(v, bool) else other
+
+    layers = []
+    for a in o["layers"][:12]:
+        if not isinstance(a, dict) or a.get("type") not in ("tone", "noise", "metal"):
+            continue
+        begin = num(a.get("from"), 25, 14000, 600)
+        layers.append({"type": a["type"], "from": begin, "to": num(a.get("to"), 25, 14000, begin), "at": num(a.get("at"), 0, 2.5, 0), "len": num(a.get("len"), 0.02, 2.5, 0.3), "vol": num(a.get("vol"), 0.02, 1, 0.8),
+                       "peak": num(a.get("peak"), 0.01, 0.98, 0.02), "q": num(a.get("q"), 0.3, 12, 1.2), "wave": a["wave"] if a.get("wave") in ("sine", "triangle", "square", "sawtooth") else "sine"})
+    if not layers:
+        return None
+    key = hashlib.md5(json.dumps(layers, sort_keys=True).encode()).hexdigest()[:10]
+    return {"id": f"made-{key}", "label": str(o.get("name") or "New sound").replace("-", " ")[:40], "layers": layers}
+
+
+CAPTION_KEYS = {"name", "maxWords", "arrange", "align", "width", "lineGap", "tilt", "text", "words", "key", "active", "mark", "box", "enter", "enterTime"}
+LETTER_FONTS = "inter, montserrat, poppins, anton (tall, heavy), bebas (tall capitals), exo (slanted), serif (Instrument Serif), oswald (narrow), archivo (wide and heavy), playfair (elegant serif), grotesk (technical), bangers (comic), marker (rough marker), script (round script), hand (handwriting)"
+CAPTION = """{"name": "short name", "maxWords": 1-6 on screen at a time, "arrange": "lines" | "keyline" (the key word on a line of its own, the others small above and below) | "stacked" (every word on its own line), "align": "left" | "center" | "right", "width": 0.5-0.9 of the picture, "lineGap": 0.7-1.4, "tilt": -8 to 8 degrees, "text": LETTERS of all words, "words": [LETTERS, ...] what is different for the first word, the second, ... then from the beginning again (optional), "key": what is different for the key word, "active": what is different for the word being spoken, and "pop": 1-1.3 (optional), "mark": {"type": "underline" | "strike" | "marker" | "circle", "on": "key" | "active", "color", "width": 0.02-0.3} (optional), "box": {"color", "opacity": 0-1, "radius": 0-1, "pad": 0-1} behind the whole caption (optional), "enter": "fade" | "pop" | "rise" | "drop" | "slide" | "type" | "zoom" | "swing" | "none", "enterTime": 0.1-0.4}"""
+LETTERS = f"""LETTERS: {{"font": one of {LETTER_FONTS}; "size": 0.05-0.3 of the picture's short side (normal words 0.07-0.1), "weight": "bold" | "normal", "color": "#rrggbb" or "gradient": ["#top", "#bottom"], "upper": true, "italic": true, "spacing": -0.05 to 0.3, "stretch": 0.8-1.6 taller, "tilt": degrees, "opacity": 0-1, "outline": {{"color", "width": 0-0.15}}, "shadow": {{"color", "opacity", "blur", "x", "y"}}, "glow": {{"color", "strength": 0-1}}, "box": {{"color", "opacity", "radius", "pad"}} behind the word}}. Leave out what isn't needed."""
+
+
 SHAPE = {  # what a plan consists of
     "about": '"2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video\'s."',
-    "look": '{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, headline, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition, "clean": true takes noise out of the sound, "grade": one of GRADES or "" for the colours of the whole video, "music": one of MUSIC or "" for soft music under the voice}',
+    "look": '{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, headline, strike, steel only), "zoom": 1-1.2 only when the user asks for a zoom with every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition, "clean": true takes noise out of the sound, "grade": one of GRADES or "" for the colours of the whole video, "music": one of MUSIC or "" for soft music under the voice}',
     "camera": '[{"words": [0, 12], "move": one of MOVES, "dim": true darkens the background behind the person}]',
+    "caption": CAPTION,
     "fixes": '[{"words": [3, 5], "text": "what was really said"}]',
     "key": "[positions of the words that carry the meaning, at most one per caption]",
     "cuts": '[{"start": 4.1, "end": 5.0, "why": "pause"}]',
     "transitions": '[{"at": 12.4, "type": one of TRANSITIONS}]',
     "scenes": '[{"tpl": one of TEMPLATES, "words": [20, 27], "theme": one of THEMES (optional), "color" and "bg": "#rrggbb" (optional), ...its texts}]',
     "big_words": '[{"text": "FREEDOM", "sub": "a few small handwritten words above it (optional)", "words": [30, 33], "behind": true}]',
-    "icons": '[{"word": 14, "icon": "banknote", "text": "Money", "x": 0.2, "y": 0.25}]',
+    "icons": '[{"word": 14, "icon": "🦁", "text": "Lion", "x": 0.2, "y": 0.25}, {"word": 20, "icon": "instagram"}, {"word": 31, "text": "Rangoli", "draw": [{"d": "M50 5 L95 95 L5 95 Z", "fill": "#ff8800"}, ...]}]',
     "broll": '[{"search": "counting cash close up", "words": [20, 27]}, {"clip": "clip-1", "words": [31, 36]}]',
-    "sounds": '[{"word": 14, "sound": one of SOUNDS, "vol": 0.1-0.8}, {"at": 12.4, "sound": "boom"}]',
+    "new_sounds": '[{"name": "ice-clink", "layers": [{"type": "tone" | "noise" | "metal", "from": 25-14000 Hz, "to": Hz where it slides to, "at": seconds, "len": 0.02-2.5 s, "vol": 0-1, "wave": "sine" | "triangle" | "square" | "sawtooth" (tone), "peak": 0-1 how far in it is loudest (noise), "q": 0.3-12 how narrow (noise)}]}]',
+    "sounds": '[{"word": 14, "sound": one of SOUNDS or of your new_sounds, "vol": 0.1-0.8}, {"at": 12.4, "sound": "boom"}]',
+    "kit": '{"scenes": sound, "big_words": sound, "icons": sound, "broll": sound}',
 }
+TEAM_ONLY = ("kit",)  # one plan by one Claude knows what is on screen and doesn't need it
 
 
 def _lists() -> list[tuple[set, str]]:
@@ -90,7 +177,9 @@ def _lists() -> list[tuple[set, str]]:
         ({"sounds", "look"}, f"SOUNDS: {'; '.join(f'{k} ({v})' for k, v in SOUNDS.items())}"),
         ({"scenes"}, f"THEMES: {', '.join(THEMES)} (the first three are dark with a glow; teal and pink are a bright Miami pair with sun rays and a beach, made for title3d, tiles and ticket: change between the two from scene to scene. Without a theme each template keeps its own colours. Keep the scenes of one video in one family of colours that suits it)"),
         ({"scenes"}, "TEMPLATES:\n" + "\n".join(f"- {k}: {what}. Needs {', '.join(need)}{'; can have ' + ', '.join(can) if can else ''}" for k, (what, need, can) in TEMPLATES.items())),
-        ({"icons", "scenes"}, f"ICONS: {', '.join(icons())}"),
+        ({"scenes"}, f"ICONS (for scenes): {', '.join(icons())}"),
+        ({"icons"}, f"LOGOS: {', '.join(pictures()[1])}"),
+        ({"caption"}, LETTERS),
     ]
 
 
@@ -99,12 +188,14 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     ({"look"}, '"clean" takes steady background noise (a fan, traffic, hiss) out of the whole sound, on the user\'s computer. It would take music and wanted atmosphere out too. Set it when the user asks for it, or when the sound between the words is less than 25 dB under the speech and nothing tells you that this is music or belongs there; then say so in "about".'),
     ({"look"}, "One look for the whole video: at most three fonts, and one accent colour for captions, scenes and graphics, best taken from something in the picture (clothes, the product). It has to stand out clearly from what is behind the captions: light colours on dark pictures, dark or strong ones on bright pictures."),
     ({"look"}, '"grade" suits the mood and keeps skin natural: teal-orange or cinema for most talking videos, clean for products and food, moody for serious ones; "" when the colours are already made. "music" only when nobody asked for silence, there is no music in the video, and the video is a reel, an ad or a story; never under something sad unless it is calm.'),
-    ({"camera"}, 'A talking head should never stand still for long: give nearly every shot a slow "in" or "out", change between them, and use "close" for the one or two sentences that matter most, for 1.5 to 4 seconds. "still" where something moves by itself or has to be read. "dim" only with a big word behind the person or on the strongest line, at most twice.'),
+    ({"camera"}, 'One slow move in each shot, never in and out again: give nearly every shot a slow "in" or "out" from its beginning to its end, start another move only where the picture changes or a cut is, and use "close" for the one or two sentences that matter most, for 1.5 to 4 seconds. "still" where something moves by itself or has to be read. "dim" only with a big word behind the person or on the strongest line, at most twice.'),
     ({"fixes", "key"}, 'Captions show the words by themselves; do not write them again. Use "fixes" for misheard words, names, spelling and full stops (a full stop also ends a caption). Keep the speaker\'s language and meaning; Hindi stays Hinglish in Roman letters, with English words in their usual English spelling.'),
     ({"key"}, 'A key word carries the meaning when it stands alone: a thing, a name, a number, a strong verb or feeling. Never a filler or connecting word (just, even, now, my, the, and, really, very; bas, bhi, toh, hai, aur). A caption with nothing but such words gets no key word. Not in every caption: leave some quiet, so that the big ones count.'),
     ({"cuts"}, 'Every sentence has to make sense after the cut: never take out a "not", a name or the end of a thought. Cut in the pause between two sentences.'),
     ({"cuts"}, "Cut long pauses, false starts and repeats. Leave about 0.1 s around words, and never cut into a word you keep. Leave pauses that carry feeling or show something."),
     ({"transitions"}, "Transitions belong where the subject, place or shot changes, not on every cut. Use one or two kinds."),
+    ({"caption"}, 'Make a caption style of its own for this video: letters, colours, arrangement, marks and movement that fit its subject, its mood and the pace of the speech, and that a viewer would remember. Not the usual white capitals with a yellow word. It must be easy to read on this picture at a glance: strong contrast, or an outline, shadow or box; one or two fonts; calm for calm speech, bold for fast speech. The key word stands out by size, font or colour. Leave "caption" out when the user asks for one of the STYLES or for captions as they were.'),
+    ({"icons"}, '"icon" is an emoji (any animal, food, object, place, planet, weather, feeling: it is shown as a big coloured picture, not as a character) or one of LOGOS when the speaker names that app or brand. When neither shows exactly what is said, draw it yourself with "draw" instead of "icon": 3 to 16 filled shapes in a box of 100 x 100, back to front, each {"d": SVG path, "fill": "#rrggbb" or ["#top", "#bottom"], or "stroke" and "width"}; clear big forms, soft shading, no letters, never a logo. Every animal, planet, app, food or thing that the speaker names and the picture does not show deserves one.'),
     ({"icons"}, '"icons": when a word names something that can be pictured (money, time, phone, a place, a feeling) and it can NOT be seen in the video at that moment, show it as that word is said. Never on a face or on the product, and no text that repeats the big word of the caption. Choose by meaning in the sentence, not by the word alone. Leave at least a second between them, and none during a scene.'),
     ({"scenes", "big_words"}, 'The video itself comes first: text goes over it, in the free room. Cover it with a full-screen scene only when the line describes something that has to be seen to be understood and the picture shows nothing useful: never when the director wrote "keep", never in the first second, never on an emotional line. Between two scenes the speaker is seen for at least 2 seconds.'),
     ({"scenes", "big_words"}, 'One idea at a time, and only one thing that moves: first the thing, then its label beside it, a list line by line as it is spoken. Movements are quick and settle once; nothing keeps bouncing, glowing or spinning. No template talk ("Did you know?"), only words from this video.'),
@@ -116,6 +207,8 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     ({"broll"}, "A clip has to show exactly what the words say. The same thing is never shown twice, and nothing that the video already shows."),
     ({"sounds"}, "Every sound belongs to a change that is seen at that moment, and starts with it: a whoosh with something that moves in, a pop or a click with something small, a boom with the strongest word. When the video ends without speech, let one soft sound close it."),
     ({"sounds"}, '"sounds" make a moment land: when an icon, scene or big word appears, or when a word or something in the picture calls for one (money: cash, a photo: shutter, a wrong answer: wrong). Choose by meaning. Usually one every 3 to 6 seconds at most, "vol" 0.2-0.4 under speech, never two at once, and none in sad or serious moments. You cannot hear the video, only its words and how loud it is, so do not claim to have listened to it.'),
+    ({"new_sounds"}, 'Make one to four "new_sounds" that belong to this video and that the list does not have: the thing it is about (a clink, a splash, a zip, a spark), or its own little signature that comes back. Build each from 2 to 8 short layers: noise for air, friction and hits, tone for body and pitch, metal for ringing. Give them a clear beginning, and use them in "sounds".'),
+    ({"kit"}, '"kit" says which sound goes with every scene, big word, icon and clip that the others are placing right now: the computer lays it exactly where each one appears. One of SOUNDS or of your new_sounds for each, short and soft ones for icons; leave one out for silence. So in "sounds" give only what belongs to a spoken word or to something in the picture.'),
     (set(), 'Everything on screen must come from this video. Never make up a number, price, result, quote or chat. Every number has to be among the spoken words; if it was said in words, add "said": "fifty percent" with the exact words.'),
     (set(), "Match the energy: calm speech gets few, soft effects; fast speech can take more."),
     (set(), "No speech? Then edit to the pictures: cuts, transitions, a few big words or icons about what is seen."),
@@ -128,7 +221,7 @@ def shape(keys) -> str:
 
 def parts(photos=(), stock: bool = False) -> list[str]:
     """What a plan can have for this user: B-roll only with a key for free clips, or with clips of their own."""
-    return [k for k in SHAPE if k != "broll" or stock or any(p.startswith("clip-") for p in photos)]
+    return [k for k in SHAPE if k not in TEAM_ONLY and (k != "broll" or stock or any(p.startswith("clip-") for p in photos))]
 
 
 def details(keys, photos=(), stock: bool = False) -> str:
@@ -261,6 +354,16 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
         look["frontY"] = v
     look["behind"], look["clean"] = given.get("behind") is True, given.get("clean") is True
 
+    caption = None
+    if (style := plan.get("caption")) not in (None, {}, ""):
+        if not isinstance(style, dict) or not isinstance(style.get("text"), dict):
+            wrong.append('caption: needs "text" with the LETTERS of all words')
+        else:  # the page checks every setting in it, see recipe.js
+            caption = {k: v for k, v in style.items() if k in CAPTION_KEYS}
+            look["behind"] = False
+            for k in ("font", "textColor", "maxWords", "capSize"):  # the style decides these
+                look.pop(k, None)
+
     fixes, taken = [], set()
     for where, o in items("fixes"):
         if span(o, where) is None or "words" not in o:
@@ -298,6 +401,9 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
     for where, o in items("camera"):
         if s := span(o, where):
             camera.append({"start": s[0], "end": s[1], "move": o["move"] if o.get("move") in MOVES else "still", "dim": o.get("dim") is True})
+            for k in ("at", "over"):  # what tidy() worked out before
+                if isinstance(v := o.get(k), list) and len(v) == 2 and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in v):
+                    camera[-1][k] = v
     camera.sort(key=lambda o: o["start"])
     for a, b in zip(camera, camera[1:]):
         a["end"] = min(a["end"], b["start"])
@@ -408,7 +514,8 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
 
     cards = []
     for where, o in items("icons"):
-        ok = one_of(o.get("icon"), icons(), where)
+        name, shapes = picture(o.get("icon")), drawing(o.get("draw"))
+        ok = bool(name or shapes)  # one that nobody knows is left out: not worth asking again
         if "word" in o:
             s = (max(0.0, words[o["word"]]["start"] - 0.1),) * 2 if position(o["word"], where) else None
         else:
@@ -417,16 +524,25 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
         spoken_numbers(o, [text], where)
         if ok and s:
             place = {k: min(0.9, max(0.1, float(o[k]))) for k in ("x", "y") if isinstance(o.get(k), (int, float))}
-            cards.append({"icon": o["icon"], "text": text, "start": s[0], "end": min(length, max(s[1], s[0] + 1.6)), "behind": o.get("behind") is True, **extras(o, where), **place})
+            cards.append({"icon": name or "drawn", **({} if name else {"draw": shapes}), "text": text, "start": s[0], "end": min(length, max(s[1], s[0] + 1.6)), "behind": o.get("behind") is True, **extras(o, where), **place})
     cards.sort(key=lambda o: o["start"])
     for a, b in zip(cards, cards[1:]):
         a["end"] = min(a["end"], max(a["start"] + 0.5, b["start"]))
     # a scene has the screen to itself
     cards = [c for c in cards if not any(c["start"] < s["end"] and c["end"] > s["start"] + 0.2 for s in [*scenes, *broll])]
 
+    made = {}  # by the name that Claude gave it, and by the one it has in the editor
+    for where, o in items("new_sounds"):
+        if one := new_sound(o):
+            made[str(o.get("name"))] = made[one["id"]] = one
+
+    def sounding(name: str) -> dict:
+        return {"sound": made[name]["id"], "made": {k: made[name][k] for k in ("label", "layers")}} if name in made else {"sound": name}
+
+    kit = {k: sounding(v) for k, v in plan["kit"].items() if k in ("scenes", "big_words", "icons", "broll") and isinstance(v, str) and (v in SOUNDS or v in made)} if isinstance(plan.get("kit"), dict) else {}
     sounds = []
     for where, o in items("sounds"):
-        ok = one_of(o.get("sound"), list(SOUNDS), f"{where}.sound")
+        ok = one_of(o.get("sound"), [*SOUNDS, *made], f"{where}.sound")
         if "word" in o:
             at = words[o["word"]]["start"] if position(o["word"], where) else None
         else:
@@ -434,9 +550,9 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
         vol = 0.35 if o.get("vol") is None else num(o, "vol", 0.05, 0.8, where)
         if ok and at is not None and vol is not None:
             at = min(at, max(0.0, length - 0.3))
-            sounds.append({"sound": o["sound"], "vol": vol, "start": at, "end": min(length, at + 0.3)})  # the editor gives it its full length
+            sounds.append({**sounding(o["sound"]), "vol": vol, "start": at, "end": min(length, at + 0.3)})  # the editor gives it its full length
 
     if wrong:
         raise PlanError("The plan needs these corrections:\n- " + "\n- ".join(dict.fromkeys(wrong)))
     return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions, "camera": camera,
-            "scenes": scenes, "big_words": big, "broll": broll, "icons": cards, "sounds": sounds}
+            "scenes": scenes, "big_words": big, "broll": broll, "icons": cards, "sounds": sounds, **({"caption": caption} if caption else {}), **({"kit": kit} if kit else {})}

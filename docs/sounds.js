@@ -92,6 +92,30 @@ export const SOUNDS = {
   } },
 };
 
+Object.assign(SOUNDS, Object.fromEntries([ // recorded, see sfx/CREDITS.txt; the second part is what is played when the file can't be loaded
+  ["swoosh", "Low swoosh", 0.35, "whoosh"], ["impact", "Film impact", 4, "boom"], ["thud", "Soft thud", 0.53, "boom"], ["drum", "Dull drum", 0.66, "boom"], ["tick", "Small tick", 0.13, "click"], ["glass", "Glass tap", 0.28, "ding"],
+  ["chime", "Two notes", 0.54, "ding"], ["softbell", "Soft bell", 0.76, "bell"], ["triangle", "Triangle", 4, "bell"], ["plop", "Plop", 0.24, "pop"], ["blip", "Digital blip", 0.22, "click"], ["glitch", "Glitch", 2.99, "typing"],
+  ["powerup", "Power up", 1.11, "sparkle"], ["keyboard", "Fast typing", 3.8, "typing"],
+].map(([k, label, len, other]) => [k, { label, len, file: k, make: SOUNDS[other].make }])));
+
+const within = (v, lo, hi, other) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : other);
+/** A sound that Claude made up for this video. made: { label, layers }, only numbers and names, checked here again. */
+export function addMadeSound(name, made) {
+  if (SOUNDS[name] || !/^made-\w+$/.test(name) || !Array.isArray(made?.layers)) return;
+  const layers = made.layers.slice(0, 12).filter((o) => ["tone", "noise", "metal"].includes(o?.type)).map((o) => ({
+    type: o.type, f: [within(o.from, 25, 14000, 600), within(o.to, 25, 14000, within(o.from, 25, 14000, 600))], at: within(o.at, 0, 2.5, 0), len: within(o.len, 0.02, 2.5, 0.3), vol: within(o.vol, 0.02, 1, 0.8),
+    peak: within(o.peak, 0.01, 0.98, 0.02), q: within(o.q, 0.3, 12, 1.2), wave: ["sine", "triangle", "square", "sawtooth"].includes(o.wave) ? o.wave : "sine",
+  }));
+  if (!layers.length) return;
+  SOUNDS[name] = { label: String(made.label || "New sound").slice(0, 40), len: Math.max(...layers.map((o) => o.at + o.len)) + 0.02, make: (ac) => {
+    for (const { type, f, at, len, vol, peak, q, wave } of layers) {
+      if (type === "tone") tone(ac, { f, at, len, vol, type: wave });
+      else if (type === "metal") metal(ac, f[0], len, at, vol);
+      else noise(ac, { f, at, len, vol, q, peak });
+    }
+  } };
+}
+
 const ready = new Map(); // name -> AudioBuffer
 const loading = new Map();
 export const isReady = (name) => ready.has(name);

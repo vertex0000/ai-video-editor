@@ -40,8 +40,9 @@ const photoFiles = new Map(); // id of a title's photo -> its file, to prepare i
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move && !g.roll;
 
-import { SOUNDS, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=30";
-import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, styleOf, promptFor, recipeFonts } from "./recipe.js?v=30";
+import { allArt, artLabel, isPicture, loadArt } from "./art.js?v=30";
+import { SOUNDS, addMadeSound, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=30";
+import { KINDS, mine, readRecipe, saveRecipe, dropRecipe, register, styleOf, promptFor, recipeFonts } from "./recipe.js?v=30";
 import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=30";
 import { startPanels, openPanel, placePanels, menu, compSlot } from "./panels.js?v=30";
 import { startLook, showFolder, zoomComp, panComp } from "./aelook.js?v=30";
@@ -55,6 +56,26 @@ import { BASE, dropKeys, hasKeys, keyNear, keysOf, moved, putKey, setNow, shiftK
 function styleDefaults(name) {
   const st = STYLES[name];
   return { style: name, highlight: st.highlight, textColor: st.color, font: st.font, caps: st.upper, glow: st.glow, zoom: st.zoom, ...(st.y && { capX: 0.5, capY: st.y }) };
+}
+/** A caption style and sounds that Claude made for this video live in the project itself. Make them known again. */
+function keepMade(from = P) {
+  if (from.madeStyle && !STYLES[from.style] && /^made-\w+$/.test(from.style)) {
+    const { recipe } = readRecipe(JSON.stringify(from.madeStyle), "caption");
+    if (recipe) register(from.style, recipe);
+  }
+  for (const g of from.graphics) if (g.made && !SOUNDS[g.sound]) { addMadeSound(g.sound, g.made); loadSound(g.sound); }
+}
+/** The caption style that comes with a plan: { id, recipe }, or null. */
+function captionOf(plan) {
+  if (!plan?.caption) return null;
+  const { recipe, problems } = readRecipe(JSON.stringify({ ...plan.caption, kind: "caption", zoom: 1, behind: false }), "caption");
+  if (problems.length) console.warn("Caption style:", problems.join("; "));
+  if (!recipe) return null;
+  let n = 7;
+  for (const c of JSON.stringify(recipe)) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  const id = `made-${n.toString(36)}`;
+  if (!STYLES[id]) register(id, recipe);
+  return { id, recipe };
 }
 const media = new Map(); // id -> loaded video (never changes with undo)
 let P = { // everything undo can bring back
@@ -122,6 +143,7 @@ function refresh() {
   matchSound();
   total = clipsLength(P.clips);
   findCaptions();
+  keepMade();
   const st = STYLES[P.style];
   look = { ...st, font: P.font, color: P.textColor, highlight: P.highlight, upper: P.caps, glow: P.glow, scale: P.capSize, x: P.capX, y: P.capY, behindY: P.behindY, frontX: P.frontX, frontY: P.frontY };
   if (P.font !== st.font) look.keyFont = null; // a chosen font also applies to the big word
@@ -133,6 +155,7 @@ function refresh() {
     group = left;
   }
   loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", "hand", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.filter((g) => g.move).map((g) => g.font), ...P.graphics.flatMap((g) => [...recipeFonts(TEMPLATES[g.tpl]?.recipe), ...recipeFonts(g.recipe), ...(TEMPLATES[g.tpl]?.fonts || [])])]).then(repaint);
+  loadArt(P.graphics).then(repaint);
   if (needsPerson() && !personReady()) startPerson();
   sizeView();
   renderControls();
@@ -662,7 +685,7 @@ const isOn = (type, id) => selected?.type === type && selected.id === id;
 // each sound, then the video, with a row for each of its clips. On a phone it stays four rows.
 const layered = () => !phone.matches;
 const unfolded = new Set(["clips"]); // "clips", "captions", and the ids of graphics that show their numbers
-const nameOf = (g) => (g.sound ? soundName(g.sound) : g.text?.replace(/\s+/g, " ") || (g.roll ? rollFile(g.roll)?.name || "Clip" : TEMPLATES[g.tpl]?.label) || "Graphic");
+const nameOf = (g) => (g.sound ? soundName(g.sound) : g.text?.replace(/\s+/g, " ") || (g.icon ? artLabel(g.icon) : g.roll ? rollFile(g.roll)?.name || "Clip" : TEMPLATES[g.tpl]?.label) || "Graphic");
 const iconOf = (g) => (g.sound ? "note" : g.roll ? "film" : g.tpl ? "motion" : g.icon ? "word" : "text");
 const kindOf = (g) => (g.sound ? "snd" : g.tpl ? "scene" : g.roll ? "vid" : "gfx");
 
@@ -1878,13 +1901,12 @@ function renderProps() {
     titleProps(box, s);
   } else if (selected.type === "graphic") {
     const { put, redo } = putOn(s.id), card = !!s.icon;
-    const names = Object.fromEntries(Object.keys(ICONS).map((k) => [k, k[0].toUpperCase() + k.slice(1).replaceAll("-", " ")]));
     box.replaceChildren(
       el("h2", "", card ? "Icon card" : "Big word"),
       effect({ id: "main", name: card ? "Icon card" : "Big word", on: !s.off, toggle: (on) => redo({ off: !on }), reset: () => redo({ color: card ? P.highlight : "#ffffff", echo: false }), remove: removeSelected, removes: card ? "Delete card" : "Delete word" },
         field("Text", input("text", s.text, (v) => put({ text: v }, "text"))),
-        ...(card ? [field("Icon", choice(names, s.icon, (v) => put({ icon: v }, "icon")))] : [field("Handwritten above it", input("text", s.sub || "", (v) => put({ sub: v }, "sub"))), tick("Faded repeats below", s.echo, (v) => put({ echo: v }, "echo"))]),
-        field("Colour", input("color", s.color, (v) => put({ color: v }, "color")), true)),
+        ...(card ? [field("Icon: type a word, such as lion or Instagram", artField(s, put))] : [field("Handwritten above it", input("text", s.sub || "", (v) => put({ sub: v }, "sub"))), tick("Faded repeats below", s.echo, (v) => put({ echo: v }, "echo"))]),
+        ...(isPicture(s.icon) ? [] : [field("Colour", input("color", s.color, (v) => put({ color: v }, "color")), true)])),
       placeEffect(s, card ? { x: 0.2, y: stackBehind() ? 0.5 : 0.22, size: 1, behind: false } : { x: 0.5, y: 0.3, size: 1, behind: true }, [0.3, 1.6]),
     );
   } else {
@@ -1979,6 +2001,24 @@ function titleProps(box, s) {
       button("Play it", () => { show(s.start); playFrom(s.start); }, "btn block")),
     placeEffect(s, { x: 0.5, y: 0.3, size: 1, behind: false }),
   );
+}
+/** Find a picture by its name. */
+function artField(s, put) {
+  if (!$("artNames")) {
+    const list = el("datalist");
+    list.id = "artNames";
+    list.append(...Object.entries(allArt()).map(([k, label]) => new Option(k.startsWith("emoji:") ? "" : k.startsWith("logo:") ? "Logo" : "Line icon", label)));
+    document.body.append(list);
+  }
+  const box = input("text", artLabel(s.icon), () => {}, { type: "search" });
+  box.setAttribute("list", "artNames");
+  box.onchange = () => {
+    const want = box.value.trim().toLowerCase(), all = Object.entries(allArt()), hit = all.find(([, label]) => label.toLowerCase() === want) || all.find(([, label]) => want.length > 2 && label.toLowerCase().includes(want));
+    if (!hit) return say("There is no picture with that name. Try another word.", { bad: true });
+    put({ icon: hit[0], draw: undefined }, "icon");
+    box.value = hit[1];
+  };
+  return box;
 }
 /** only: one of its fields, for a layer inside it. */
 function sceneProps(box, s, only) {
@@ -2604,8 +2644,12 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   const last = edits.length === 1 && usedMedia().length === 1 && made.get(edits[0].m.id)?.plan;
   const kept = (...keys) => last && keys.every((k) => same(last[k], edits[0].plan[k]));
   const keepWords = kept("fixes", "key"), keepClips = kept("cuts", "transitions", "camera") || (last && off.has("cuts"));
-  const { grade: colours, music, ...given } = edits[0].plan.look, look = { ...given, maxWords: String(edits[0].plan.look.maxWords || "") };
+  const { grade: colours, music, ...given } = edits[0].plan.look, own = captionOf(edits[0].plan), wasOwn = last && captionOf(last);
+  const look = { ...given, maxWords: String(edits[0].plan.look.maxWords || "") };
   const built = edits.map(({ m, plan, words: heard, jumps, levels }) => ({ m, heard, levels, ...buildEdit(off.has("cuts") ? { ...plan, cuts: [], transitions: [] } : plan, heard, m.id, m.duration, keepClips && P.clips, jumps) }));
+  look.style = own?.id || look.style;
+  const newStyle = !last || (wasOwn?.id || last.look.style) !== look.style;
+  for (const { plan } of edits) for (const s of plan.sounds || []) if (s.made) addMadeSound(s.sound, s.made);
   let offset = 0;
   const items = { scenes: [], big: [], broll: [], icons: [], sounds: [] }, leftOut = [];
   for (const e of built) {
@@ -2630,8 +2674,8 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
       if (!keepWords) P.words[e.m.id] = e.words;
     }
     if (!keepWords) P.edited = [];
-    if (!last || last.look.style !== look.style) Object.assign(P, styleDefaults(look.style));
-    for (const [k, v] of Object.entries(look)) if (!last || !same(last.look[k], edits[0].plan.look[k])) P[k] = v;
+    if (newStyle) Object.assign(P, styleDefaults(look.style), { madeStyle: own?.recipe || null });
+    for (const [k, v] of Object.entries(look)) if (newStyle || !same(last.look[k], edits[0].plan.look[k])) P[k] = v;
     if ((!P.grade || P.grade.auto) && (!last || last.look.grade !== colours)) P.grade = GRADES[`colour-${colours}`] ? { ...gradeFrom(`colour-${colours}`), strength: 0.7, auto: true } : null;
     P.showCaptions = P.showGraphics = P.showSounds = true;
   });
@@ -2687,6 +2731,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
       ...(SOUNDS[`music-${music}`] && !off.has("sounds") && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ sound: `music-${music}`, start: 0, end: total, vol: 0.12, duck: true, auto: true, from: "music" })] : []),
     ].sort((a, b) => a.start - b.start);
   });
+  await loadArt(P.graphics);
   undoStack.length = Math.min(depth, undoStack.length);
   undoStack.push(before);
   for (const { m, id, plan, like } of edits) made.set(m.id, { id, plan, like });
@@ -2965,6 +3010,7 @@ async function openKept() {
   shorts.bring(c.shorts);
   Object.assign(P, c.project);
   for (const k of ["clips"]) P[k] = P[k].filter((o) => media.has(o.mediaId)); // a video that didn't arrive
+  keepMade();
   if (!STYLES[P.style]) Object.assign(P, styleDefaults("clean")); // a look that was deleted since
   refresh();
   setScale(fitScale());
@@ -3264,6 +3310,7 @@ async function film(title) {
     $("exportTitle").textContent = title;
     await sound;
     if (needsPerson()) await loadPerson();
+    await loadArt(P.graphics);
     if (exporting) blob = await record();
   } catch (err) {
     console.error(err);

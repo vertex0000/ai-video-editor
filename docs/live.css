@@ -33,9 +33,12 @@
 .live-mark { position: absolute; top: 2px; bottom: 2px; min-width: 4px; padding: 0 4px; border-radius: 3px; overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 22px; color: #111; background: var(--c); border-right: 1px solid var(--field); }
 .live-mark.cuts { background: repeating-linear-gradient(45deg, var(--c) 0 3px, transparent 3px 6px); }
 .live-mark.shots { background: #ffd35c33; color: var(--ink); border-left: 1px solid var(--c); }
+.live-mark.camera { top: 15px; line-height: 9px; font-size: 0; opacity: .8; }
 .live-mark:is(.key, .transitions, .sounds, .icons) { padding: 0 3px; }
 .live-mark.sounds, .live-mark.icons { min-width: 34px; }
 .live-mark.key { top: 5px; bottom: 5px; }
+.live-mark.ghost { width: 4%; opacity: .55; border: 1px dashed #000; animation: live-grow 2.4s ease-out both; }
+@keyframes live-grow { from { width: 4px; } }
 .live-mark.new { animation: live-in .35s ease-out; }
 @keyframes live-in { from { transform: scale(.4, 1.6); filter: brightness(2.2); } }
 .live-cursor { position: absolute; left: 0; top: 0; z-index: 2; display: flex; align-items: flex-start; pointer-events: none; transition: transform .38s cubic-bezier(.3, .8, .3, 1), opacity .3s; opacity: .45; }
@@ -48,4 +51,4 @@
   .live { grid-template: "top" auto "team" auto "view" minmax(0, 1fr) "log" minmax(0, .7fr) "time" auto / minmax(0, 1fr); }
   .live-code { display: none !important; }
 }
-@media (prefers-reduced-motion: reduce) { .live-cursor { transition: none; } .live-chip::before, .live-mark.new { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .live-cursor { transition: none; } .live-chip::before, .live-mark.new, .live-mark.ghost { animation: none !important; } }

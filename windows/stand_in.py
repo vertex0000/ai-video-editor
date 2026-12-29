@@ -16,7 +16,8 @@ for pipe in (sys.stdin, sys.stdout):
 prompt = sys.stdin.read()
 asked = HERE / "prompts"
 asked.mkdir(exist_ok=True)
-(asked / f"{time.time_ns()}.txt").write_text(prompt, encoding="utf-8")
+mine = asked / f"{time.time_ns()}.txt"
+mine.write_text(prompt, encoding="utf-8")
 
 wish = prompt.rsplit("The user says:", 1)[-1][:300] if "The user says:" in prompt else ""
 plan = {"about": "A short test", "look": {"style": "clean"}, "cuts": [{"start": 0.5, "end": 1, "why": "pause"}], "sounds": [{"at": 2, "sound": "boom"}]}
@@ -27,10 +28,14 @@ elif "There is no picture this time" in prompt:
 elif "You cut Shorts out of a long video" in prompt:
     answer = {"about": "Two good moments", "look": {"style": "bold"}, "shorts": [{"title": "The first half", "why": "It opens strong", "words": [0, 19]}, {"title": "The second half", "why": "It ends well", "words": [20, 39]}]}
 elif "You are the director" in prompt:
-    answer = {"about": "A team test", "look": {"style": "clean", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "shots": [{"start": 0, "end": 5, "seen": "a test picture", "cuts": "take the pause out"}]}
+    answer = {"about": "A team test", "look": {"style": "clean", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
+    time.sleep(3)  # the others must not wait for it
 elif "You are one of a team of agents" in prompt:
     answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {}),
-              **({"key": [0, 3]} if "You look after the captions" in prompt else {}), **({"sounds": [{"at": 2, "sound": "pop"}, {"at": 2.1, "sound": "ding"}]} if "You make the sound" in prompt else {})}
+              **({"key": [0, 3], "caption": {"name": "Test label", "maxWords": 3, "arrange": "keyline", "text": {"font": "serif", "size": 0.08, "color": "#ffffff"}, "key": {"size": 0.16, "color": "#ffcc00"}, "enter": "rise"}} if "You look after the captions" in prompt else {}),
+              **({"icons": [{"icon": "🦁", "text": "Lion", "start": 1.2, "end": 2.4}, {"icon": "instagram", "start": 3, "end": 4}, {"text": "Sign", "start": 4.4, "end": 5, "draw": [{"d": "M10 90 L50 10 L90 90 Z", "fill": "#ff8800"}, {"d": "<script>", "fill": "#ff0000"}]}]} if "You choose the pictures" in prompt else {}),
+              **({"new_sounds": [{"name": "puff", "layers": [{"type": "noise", "from": 300, "to": 900, "len": 0.3}]}], "kit": {"icons": "puff"}, "sounds": [{"at": 2, "sound": "pop"}, {"at": 2.1, "sound": "ding"}]} if "You make the sound" in prompt else {})}
+    time.sleep(2)
 elif "You are the senior editor who checks" in prompt:
     answer = {"note": "It was fine"}
 elif "This is a chat about the edit" in prompt and "kaunsa" in wish:
@@ -52,4 +57,5 @@ text = json.dumps(answer)
 for i in range(0, len(text), 20):
     print(json.dumps({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text[i:i + 20]}}}), flush=True)
     time.sleep(0.05)
+mine.with_suffix(".done").touch()
 print(json.dumps({"type": "result", "is_error": False, "result": text}))

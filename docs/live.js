@@ -3,12 +3,13 @@
 // is thinking it stands still. The only thing done here for the eye is that entries arriving together are shown one by one.
 import { THEMES, TEMPLATES, drawScene } from "./scenes.js?v=30";
 import { drawBigWord, drawCard, loadFonts } from "./draw.js?v=30";
+import { artLabel, loadArt } from "./art.js?v=30";
 
 const COLOUR = { Director: "#ffd35c", Cuts: "#ff7a6b", Captions: "#4fd1b8", Motion: "#b59bff", "B-roll": "#ffa24d", Sound: "#7ddc6f", Reviewer: "#6bb8ff", Claude: "#ff9a6b", Gemini: "#7aa7ff" };
 const LANES = ["Plan", "Cuts", "Captions", "Motion", "B-roll", "Sound"];
 const HOME = { Director: "Plan", Claude: "Plan", Gemini: "Plan" }; // where a cursor waits; the others wait in the row with their own name
-const laneOf = ({ part, item }) => ({ shots: "Plan", cuts: "Cuts", transitions: "Cuts", fixes: "Captions", key: "Captions", big_words: "Motion", icons: "B-roll", broll: "B-roll", shorts: "Plan", sounds: "Sound" }[part] || (item?.photo ? "B-roll" : "Motion"));
-const WHAT = { shots: "shot", cuts: "cut", transitions: "transition", fixes: "correction", key: "key word", scenes: "scene", big_words: "big word", icons: "icon", broll: "clip", shorts: "Short", sounds: "sound" };
+const laneOf = ({ part, item }) => ({ shots: "Plan", camera: "Plan", cuts: "Cuts", transitions: "Cuts", fixes: "Captions", key: "Captions", big_words: "Motion", icons: "B-roll", broll: "B-roll", shorts: "Plan", sounds: "Sound" }[part] || (item?.photo ? "B-roll" : "Motion"));
+const WHAT = { shots: "shot", camera: "camera move", cuts: "cut", transitions: "transition", fixes: "correction", key: "key word", scenes: "scene", big_words: "big word", icons: "icon", broll: "clip", shorts: "Short", sounds: "sound" };
 const DOING = { start: "starting", think: "thinking", read: "looking", write: "writing", fix: "correcting", done: "done", failed: "stopped", skip: "not needed" };
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -23,6 +24,7 @@ function el(tag, cls = "", text = "") {
 class Preview {
   constructor(canvas, file, photoOf) {
     this.canvas = canvas;
+    this.placed = []; // what all agents have put into the video so far
     this.photoOf = photoOf;
     this.url = URL.createObjectURL(file);
     this.video = Object.assign(document.createElement("video"), { src: this.url, muted: true, playsInline: true, preload: "auto" });
@@ -30,6 +32,7 @@ class Preview {
     this.busy = false;
   }
   show(o) {
+    if (["scenes", "big_words", "icons"].includes(o.part) && typeof o.item === "object") this.placed.push(o);
     this.next = o;
     if (!this.busy) this.run();
   }
@@ -53,6 +56,11 @@ class Preview {
     const k = 540 / Math.min(v.videoWidth, v.videoHeight), W = Math.round(v.videoWidth * k), H = Math.round(v.videoHeight * k), c = this.canvas, ctx = c.getContext("2d");
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     ctx.drawImage(v, 0, 0, W, H);
+    // the newest entry, together with what the other agents have there at that moment
+    const others = this.placed.filter((q) => q !== o && q.start <= t && Math.max(q.end, q.start + 1.6) >= t).slice(-4);
+    for (const q of [...others, o]) await this.draw(ctx, q, t, W, H);
+  }
+  async draw(ctx, o, t, W, H) {
     const { theme, ...item } = typeof o.item === "object" ? o.item : {};
     const at = { start: t - 2.5, end: t + 2 };
     if (o.part === "scenes" && TEMPLATES[item.tpl]) {
@@ -62,7 +70,11 @@ class Preview {
       await loadFonts(`${g.text || ""}${g.lines || ""}` || "Aa", ["inter", ...(TEMPLATES[item.tpl].fonts || [])]);
       drawScene(ctx, g, t, W, H, this.photoOf(item.photo));
     } else if (o.part === "big_words") drawBigWord(ctx, { size: 1, x: 0.5, y: 0.3, color: "#ffffff", ...item, ...at }, t, W, H);
-    else if (o.part === "icons") drawCard(ctx, { size: 1, x: 0.2, y: 0.22, color: "#ffffff", text: "", ...item, ...at }, t, W, H);
+    else if (o.part === "icons") {
+      const card = { size: 1, x: 0.2, y: 0.22, color: "#ffffff", text: "", ...item, icon: o.picture || "drawn", ...at };
+      await loadArt([card]);
+      drawCard(ctx, card, t, W, H);
+    }
   }
   close() {
     this.video.removeAttribute("src");
@@ -168,6 +180,16 @@ export function liveScreen({ file, photoOf, onStop }) {
     marks.push({ who, part: o.part, node: n });
     return n;
   }
+  /** An agent has said where its next entry will be and is still writing it: its cursor goes there and the clip begins to grow. */
+  function aim(a, e) {
+    a.ghost?.remove();
+    const n = a.ghost = el("span", `live-mark ghost ${e.part}`);
+    n.style.setProperty("--c", COLOUR[a.name] || "#ffffff");
+    n.style.left = `${(e.start / length) * 100}%`;
+    ui.lanes[laneOf(e)].append(n);
+    a.target = n;
+    point(a, n, 0.9);
+  }
   function wipe(test) {
     for (let i = marks.length - 1; i >= 0; i--) if (test(marks[i])) { marks[i].node.remove(); marks.splice(i, 1); }
   }
@@ -177,6 +199,7 @@ export function liveScreen({ file, photoOf, onStop }) {
       a.chip.querySelector("small").textContent = DOING[e.doing] || e.doing;
       a.chip.dataset.doing = a.cursor.dataset.doing = e.doing;
       if (e.doing === "think") note(a, e.t, "is thinking");
+      if (["done", "failed", "skip", "fix"].includes(e.doing)) { a.ghost?.remove(); a.ghost = null; }
       if (["start", "done", "failed", "skip"].includes(e.doing)) { a.target = null; rest(a); }
     } else if (e.kind === "read") {
       note(a, e.t, `looks at ${e.file.startsWith("photo") ? "your photo" : e.file.startsWith("liked") ? "the video you liked" : "pictures from the video"} (${e.file})`);
@@ -186,16 +209,24 @@ export function liveScreen({ file, photoOf, onStop }) {
       note(a, e.t, `found a mistake in its work and does it again${e.why ? `: ${e.why}` : ""}`, true);
       wipe((m) => m.who === a.name);
       a.touched.clear();
-    } else if (e.kind === "note") note(a, e.t, e.text, a.chip.dataset.doing === "failed");
+    } else if (e.kind === "aim") aim(a, e);
+    else if (e.kind === "made") note(a, e.t, `makes a new ${e.what}: ${e.name}`);
+    else if (e.kind === "note") note(a, e.t, e.text, a.chip.dataset.doing === "failed");
     else if (e.kind === "item") {
       if (a.name === "Reviewer" && !a.touched.has(e.part)) { // it writes a part anew when it changes something in it
         a.touched.add(e.part);
         wipe((m) => m.part === e.part);
         note(a, e.t, `goes over the ${WHAT[e.part]}s`);
       }
-      a.target = mark(e, a.name);
-      a.target.classList.add("new");
-      point(a, a.target);
+      a.ghost?.remove();
+      a.ghost = null;
+      const here = a.target = mark(e, a.name), o = typeof e.item === "object" && e.item;
+      here.classList.add("new");
+      point(a, here);
+      if (["scenes", "big_words", "icons"].includes(e.part)) { // it stands in the picture too: the cursor puts it there, then goes back to its clip
+        point(a, ui.view, o.x ?? 0.5, o.y ?? (e.part === "icons" ? 0.22 : 0.4));
+        setTimeout(() => { if (root && a.target === here) point(a, here); }, 650);
+      }
       note(a, e.t, `${WHAT[e.part]} at ${e.start.toFixed(1)} s${e.label && e.label !== WHAT[e.part] ? `: ${e.label}` : ""}`);
       const line = el("p", "", typeof e.item === "object" ? JSON.stringify(e.item) : `"${e.part}": ${JSON.stringify(e.item)}`);
       line.style.setProperty("--c", COLOUR[a.name] || "#ffffff");

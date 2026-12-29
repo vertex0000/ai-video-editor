@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 
 from . import gemini, reference, skills
-from .live import Agent, Live, Stopped
+from .live import Agent, Cancelled, Live, Stopped
 from .plan import PlanError, check, guide
 
 
@@ -90,6 +90,8 @@ def connect(on_status=lambda text: None) -> bool:
 
 def _ask(claude: str, prompt: str, folder: str, model: str = "", agent: Agent | None = None) -> str:
     """Claude's answer. While it is being written, agent hears what Claude does."""
+    if agent and agent.cancelled:
+        raise Cancelled
     # with an API key in the environment, Claude Code would bill that instead of using the plan
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
     # it may only read files, and it starts without the user's other tools and settings
@@ -116,7 +118,8 @@ def _ask(claude: str, prompt: str, folder: str, model: str = "", agent: Agent | 
         writer.start()
         if agent:
             agent.live.running.add(run)
-            if agent.live.stopped:
+            agent.run = run
+            if agent.live.stopped or agent.cancelled:
                 run.kill()
         try:
             for line in run.stdout:
@@ -144,6 +147,8 @@ def _ask(claude: str, prompt: str, folder: str, model: str = "", agent: Agent | 
         said = errors.read().decode("utf-8", "replace")
     if agent and agent.live.stopped:
         raise Stopped
+    if agent and agent.cancelled:
+        raise Cancelled
     if late.is_set():
         raise subprocess.TimeoutExpired("claude", 900)
     if run.returncode or answer.get("is_error") or "result" not in answer:

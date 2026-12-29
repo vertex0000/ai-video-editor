@@ -1,10 +1,6 @@
-"""A small team of Claude agents that makes one edit plan together.
-
-The director looks at the pictures and writes notes for every shot. Four agents then work at the same time, each on its own
-part of the plan. The sound agent follows, because it needs to know what appears when. When the edit stands on the timeline,
-a reviewer looks at the finished pictures (review.py).
-Only the director is given the pictures, and the simpler jobs go to a smaller model, to spare the user's Claude plan.
-"""
+"""The team: every agent starts at the same moment, each with its own part of the edit. Nobody waits for anybody. What they write is put
+together on this computer (tidy.py), which also settles it when two of them want the same place or the same moment. Only the reviewer
+comes after them (review.py), because it looks at the finished edit."""
 
 from __future__ import annotations
 
@@ -16,36 +12,35 @@ from threading import Lock
 
 from . import skills
 from .brain import MATERIAL, ask_json, check_looks, lay_out, more_looks, need_claude
-from .live import Agent, Live
+from .live import Agent, Cancelled, Live
 from .plan import TIMES, PlanError, check, details, parts, shape
-from .tidy import tidy
 
 LIGHT = "sonnet"  # Claude Code's name for the current smaller model
-AGENTS = {  # name: (its parts of the plan, the model or "" for the user's own, its job)
-    "Cuts": (["cuts", "transitions"], LIGHT, "You make the cuts: tighten the speech and place the transitions."),
-    "Captions": (["fixes", "key"], LIGHT, "You look after the captions: put right what was misheard and choose the few words that stand out. Read every caption once more before you answer: no filler word is a key."),
-    "Motion": (["scenes", "big_words"], "", "You make the motion graphics: animated scenes and big words. Only take the shots where the director wrote a note for motion, and respect what each shot must never cover."),
-    "B-roll": (["scenes", "icons", "broll"], "", "You choose the pictures: icons for what is said, video clips over the speech if you can have them, and title3d scenes that show one of the user's photos. Only make a scene for a photo, and only in shots where the director wrote a note for broll. Nothing for a thing that the picture already shows."),
+PICTURES, ONE_PICTURE = "all", "one"  # what an agent looks at
+AGENTS = {  # name: (its parts of the plan, the model or "" for the user's own, the pictures it needs, its job)
+    "Cuts": (["cuts", "transitions"], LIGHT, "", "You make the cuts: tighten the speech and place the transitions."),
+    "Captions": (["fixes", "key", "caption"], LIGHT, ONE_PICTURE, "You look after the captions: put right what was misheard, choose the few words that stand out, and design a caption style for this video. Read every caption once more before you answer: no filler word is a key."),
+    "Motion": (["scenes", "big_words"], "", PICTURES, "You make the motion graphics: animated scenes and big words, for the strong lines, numbers, lists and questions. Leave \"color\", \"bg\" and \"theme\" out unless the user asks for colours: the scenes get the colours of the edit."),
+    "B-roll": (["scenes", "icons", "broll"], "", PICTURES, "You choose the pictures: icons for the things that are named, video clips over the speech if you can have them, and title3d scenes that show one of the user's photos. Only make a scene for a photo. Nothing for a thing that the picture already shows."),
+    "Sound": (["new_sounds", "sounds", "kit"], LIGHT, "", "You make the sound: new sounds for this video, effects at the words that call for one, never two at once, and quiet where the speech is strong."),
 }
-SOUND = (["sounds"], LIGHT, "You make the sound: effects that land together with what appears on screen, never two at once, and quiet where the speech is strong.")
 STOPPED = (PlanError, RuntimeError, subprocess.SubprocessError)  # wrong twice, the plan's limit reached, or too slow
-ORDER = ["Director", *AGENTS, "Sound", "Reviewer"]
-NOTES = {"Cuts": "cuts", "Captions": "captions", "Motion": "motion", "B-roll": "broll", "Sound": "sound"}
+ORDER = ["Director", *AGENTS, "Reviewer"]
 
-DIRECTOR = """You are the director of this video's edit and lead a team of agents. First understand the video: who is in it, what they say and mean, what happens in the picture, what the mood is, where it gets interesting. Then decide the look and give the team notes. They read the words but cannot see the pictures, so they depend on what you write.
+DIRECTOR = """You are the director of this video's edit. Your team works at the same time as you: cuts, captions, motion graphics, pictures (icons and clips) and sound are being made right now by others, so give no notes for them. You decide what holds for all of them, and the computer applies it to their work: the look, the camera, and what has to stay in sight. First understand the video: who is in it, what they say and mean, what happens in the picture, what the mood is, where it gets interesting.
 
 Answer with this JSON:
 {
   "about": %s,
   "look": %s,
   "camera": %s,
-  "shots": [{"start": 0, "end": 3.2, "seen": "what is in the picture, where the face and any text are, where there is free room (x and y from 0 to 1)", "never_cover": "what the viewer has to see here: the face, the product, a text in the picture", "keep": true when the picture itself matters so much that no full-screen scene, clip or icon may take its place (the product, food, hands at work, a place, a strong face), "cuts": "...", "captions": "...", "motion": "...", "broll": "...", "sound": "..."}]
+  "shots": [{"start": 0, "end": 3.2, "seen": "what is in the picture, in a few words", "never_cover": "what the viewer has to see here: the face, the product, a text in the picture", "keep": true when the picture itself matters so much that no full-screen scene, clip or icon may take its place (the product, food, hands at work, a place, a strong face)}]
 }
 
-"shots" cover the whole video in order, a new one for every new thought or change of picture, usually 2 to 6 seconds. "seen" and "never_cover" are always there. Leave a note out where that agent has nothing to do; most shots need only one or two. Say what the moment needs, in a few words, and leave the how to them. A shot gets a full-screen scene from motion or from broll, never from both, and scenes together stay under 40%% of the video. When the user asks for a style, bring it into the look and the notes."""
+"shots" cover the whole video in order, a new one for every new thought or change of picture, usually 2 to 6 seconds. Always give the "highlight" in "look": captions, scenes and graphics all take that colour. When the user asks for a style, bring it into the look."""
 
 
-SMALL = """When the user asks only for one or two small things, such as just captions or just cutting the pauses, the team is not needed: make those parts yourself. Answer with "about" and "look" as above, no "shots", and only the parts of the plan that were asked for:
+SMALL = """When the user asks only for one or two small things, such as just captions or just cutting the pauses, the team is not needed: make those parts yourself, and its work is thrown away. Answer with "about" and "look" as above, no "shots", and only the parts of the plan that were asked for:
 %s
 
 %s"""
@@ -61,31 +56,41 @@ def _merge(parts: list[dict]) -> dict:
     out: dict = {}
     for part in parts:
         for k, v in part.items():
-            out[k] = out.get(k, []) + v
+            out[k] = out[k] + v if isinstance(out.get(k), list) else v
     return out
 
 
 def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live: Live | None = None, off: frozenset[str] = frozenset()) -> tuple[dict, list[dict]]:
     """Returns the plan as check() takes it, with the director's shots if there was a team, and what each agent says it did: [{ who, note }, ...].
 
-    off: agents that the user switched off. Their part is left out. The director always works: the others need its plan."""
+    off: agents that the user switched off. Their part is left out. The director always works: it decides the look."""
     claude, photos, stock = need_claude(), list(seen.get("photos") or {}), bool(seen.get("stock"))
-    can = parts(photos, stock)
+    can = [*parts(photos, stock), "kit"]
     given, clips = [p for p in photos if not p.startswith("clip-")], [p for p in photos if p.startswith("clip-")]
     test = lambda plan: check(plan, seen["words"], seen["length"], photos)  # noqa: E731
     said = f"The user says: {wish.strip()}" if wish.strip() else ""
     ready = seen.get("ready") if said else None  # looks beyond a plan, only when the user asks for something
     team: list[dict] = []
     agents = {who: Agent(live, who) for who in ORDER}
+    busy = [who for who in AGENTS if who not in off and (who != "Captions" or seen["words"])]  # without speech there is nothing to caption
+    working, lock = {"Director", *busy}, Lock()
+
+    def tell() -> None:
+        on_status(f"All at work together: {', '.join(a for a in ORDER if a in working)}" if len(working) > 2 else f"Still working: {', '.join(a for a in ORDER if a in working)}")
+
+    def left(who: str) -> None:
+        with lock:
+            working.discard(who)
+            if working:
+                tell()
 
     def finish(who: str, note: str, failed: bool = False) -> None:
-        team.append({"who": who, "note": note})
+        with lock:
+            team.append({"who": who, "note": note})
         agents[who].done(note, failed)
 
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
-        on_status("Director: watching the video and planning the shots")
-
-        parts_of = [k for k in can if k not in ("about", "look")]
+        pictures, skill = lay_out(seen, folder), skills.brief(seen, folder)  # the files are there before anybody starts
 
         def alone(plan: dict) -> bool:
             """Did the director do a small request without the team?"""
@@ -99,95 +104,87 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             test({k: plan.get(k) for k in ("about", "look", "camera")})
             _notes(plan)
 
-        pictures = [f"The user gave photos for broll: {', '.join(given)}. Describe in the notes what each shows and in which shot it belongs." if given else "There are no photos of the user."]
-        if clips:
-            pictures.append(f"The user gave video clips for broll: {', '.join(clips)}, each seen as one picture. Say in the notes what each shows and in which shot it belongs.")
-        if stock:
-            pictures.append("Broll can also lay a free stock clip of a common thing over the speech: say in its note what to show, in shots where only the speaker is seen.")
-        elif not given and not clips:
-            pictures.append("So broll can only add icons.")
-        if without := [who for who in NOTES if who in off]:
-            pictures.append(f"The user switched off these agents: {', '.join(without)}. Write no notes for them.")
-        head = DIRECTOR % tuple(shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0] for k in ("about", "look", "camera"))
-        lead = ask_json(claude, "\n\n".join([
-            head, SMALL % (shape(parts_of), details(["look", *parts_of], photos, stock)) if said else details(["look", "camera"]),
-            f"The scenes motion can make: 3D titles, day tiles, tickets, moving text, numbers, charts, lists, chats and more. Themes: teal and pink (bright Miami pair, go with the pill captions), green, purple, blue, light. {' '.join(pictures)}",
-            lay_out(seen, folder), seen["brief"], more_looks(ready) if ready else "", MATERIAL, skills.brief(seen, folder), said, "Answer with the JSON only.",
-        ]), folder, test_director, agent=agents["Director"])
-        looks = {"looks": lead["looks"]} if ready and lead.get("looks") else {}
-        if alone(lead):
-            finish("Director", "did it alone, the team wasn't needed")
-            for who in ORDER[1:]:
-                agents[who].state("skip")
-            return {k: lead[k] for k in [*can, "skill"] if k in lead} | looks, team
-        base = {"about": lead["about"], "look": lead["look"], "camera": lead.get("camera") or []}
-        if skill := skills.picked(seen, lead):  # the others follow the one that the director took
-            base["skill"], seen = skill["id"], {**seen, "skill": skill}
-        finish("Director", f"{len(lead['shots'])} shots planned")
-        plan_of_shots = json.dumps({"look": lead["look"], "shots": lead["shots"]}, ensure_ascii=False)
+        def direct() -> dict:
+            head = DIRECTOR % tuple(shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0] for k in ("about", "look", "camera"))
+            some = [k for k in can if k not in ("about", "look", "kit")]
+            try:
+                return ask_json(claude, "\n\n".join([
+                    head, SMALL % (shape(some), details(["look", *some], photos, stock)) if said else details(["look", "camera"]),
+                    pictures, seen["brief"], more_looks(ready) if ready else "", MATERIAL, skill, said, "Answer with the JSON only.",
+                ]), folder, test_director, agent=agents["Director"])
+            finally:
+                left("Director")
 
-        # an agent without a single note has nothing to do, so it isn't asked: that saves a request
-        busy = [who for who in AGENTS if who not in off and (who in ("Cuts", "Captions") or any(s.get(NOTES[who]) for s in lead["shots"]))]
-        for who in AGENTS:
-            if who not in busy:
-                agents[who].state("skip")
-        working, lock = set(busy), Lock()
-
-        def tell() -> None:
-            on_status(f"Working now: {', '.join(a for a in AGENTS if a in working)}")
-
-        def run(who: str, job: tuple, more: str = "") -> dict:
-            keys, model, task = job
+        def run(who: str) -> dict:
+            keys, model, looks_at, task = AGENTS[who]
             keys = [k for k in keys if k in can]
-            wanted = shape(keys).replace("{\n", '{\n  "note": "one short sentence for the user: what you did and why, in the language of the director\'s \\"about\\"",\n', 1)
-            prompt = "\n\n".join([
-                f"You are one of a team of agents editing a video. {task} The others do the rest, so answer only with your own part.", TIMES, wanted, details(keys, photos, stock),
-                seen["brief"], f"What the director planned (\"seen\" tells you what is in the picture, your notes are under \"{NOTES[who]}\"):\n{plan_of_shots}",
-                f"The video is about: {lead['about']}", more, MATERIAL, skills.brief(seen), said, "You were not given the pictures. An empty list is a good answer where nothing is needed. Answer with the JSON only.",
-            ])
+            wanted = shape(keys).replace("{\n", '{\n  "note": "one short sentence for the user: what you did and why, in the language the user uses with you, else the video\'s",\n', 1)
+            more = []
+            if who == "B-roll":
+                if given:
+                    more.append(f"The user gave photos: {', '.join(given)}. Use each where the speech is about what it shows.")
+                if not stock and not clips:
+                    more.append("There are no video clips this time, so you can only add icons" + (" and photo scenes." if given else "."))
+            see = {PICTURES: pictures, ONE_PICTURE: "First read pictures-1.jpg, to see the colours and the mood of the video.", "": "You are not given the pictures; what was measured in them stands above."}[looks_at]
+            prompt = "\n\n".join(filter(None, [
+                f"You are one of a team of agents editing a video. {task} You all work at the same moment, so you can't see what the others make: a director decides the look and the camera, others do {', '.join(a.lower() for a in AGENTS if a != who and a not in off)}. Answer only with your own part. Where two of you want the same moment, the computer keeps the stronger one.",
+                TIMES, wanted, details(keys, photos, stock), seen["brief"], see, *more, MATERIAL, skill.replace('Add one more part to the JSON: "skill": "the id of the skill you follow, or empty".', ""), said,
+                "When the user asks only for something small that is not your part (for example just the captions), answer {} and nothing else." if said else "", "An empty list is a good answer where nothing is needed. Answer with the JSON only.",
+            ]))
 
             def own(answer: dict) -> dict:
-                part = {k: answer.get(k) or [] for k in keys}
-                if any(not isinstance(v, list) for v in part.values()):
-                    raise PlanError(f"{', '.join(keys)} must be lists.")
+                part = {k: answer.get(k) or ({} if k in ("caption", "kit") else []) for k in keys}
+                if any(not isinstance(v, dict if k in ("caption", "kit") else list) for k, v in part.items()):
+                    raise PlanError(f"Every part must be written as shown: {', '.join(keys)}.")
                 if who == "B-roll":
                     part["scenes"] = [s for s in part["scenes"] if not isinstance(s, dict) or s.get("photo")]
-                return part
+                return {k: v for k, v in part.items() if v}
 
             try:
-                answer = ask_json(claude, prompt, folder, lambda a: test({**base, **own(a)}), model, agent=agents[who])
+                answer = ask_json(claude, prompt, folder, lambda a: test({"about": "-", "look": {"style": "clean"}, **own(a)}), model, agent=agents[who])
+            except Cancelled:
+                agents[who].state("skip")
+                return {}
             except STOPPED:  # the edit goes on without this part, and the user is told
                 finish(who, "didn't finish its part, so it is missing", True)
                 return {}
             finally:
-                with lock:
-                    working.discard(who)
-                    if working:
-                        tell()
-            finish(who, str(answer.get("note") or "done"))
-            return own(answer)
+                left(who)
+            if part := own(answer):
+                finish(who, str(answer.get("note") or "done"))
+            elif answer.get("note"):
+                finish(who, str(answer["note"]))
+            else:
+                agents[who].state("skip")
+            return part
 
+        for who in AGENTS:
+            if who not in busy:
+                agents[who].state("skip")
         tell()
-        with ThreadPoolExecutor(len(AGENTS)) as pool:
-            made = dict(zip(busy, pool.map(lambda a: run(a, AGENTS[a]), busy)))
-        together = _merge(list(made.values()))
-
-        def made_so_far() -> dict:
-            """What will really be on screen, so that no sound is made for something that isn't."""
+        with ThreadPoolExecutor(len(AGENTS) + 1) as pool:
+            jobs = {who: pool.submit(run, who) for who in busy}
             try:
-                shown, _ = tidy(test({**base, **together}), seen, lead["shots"])
-            except PlanError:
-                return together
-            return {k: [{n: v for n, v in o.items() if n in ("start", "end", "at", "type", "tpl", "text", "icon", "search")} for o in shown[k]] for k in ("transitions", "scenes", "big_words", "icons", "broll")}
+                lead = pool.submit(direct).result()
+                if alone(lead):
+                    for who in busy:
+                        agents[who].cancel()
+            except BaseException:  # without a look there is no edit
+                for who in busy:
+                    agents[who].cancel()
+                raise
+            looks = {"looks": lead["looks"]} if ready and lead.get("looks") else {}
+            if alone(lead):
+                finish("Director", "did it alone, the team wasn't needed")
+                agents["Reviewer"].state("skip")
+                return {k: lead[k] for k in [*can, "skill"] if k in lead} | looks, [a for a in team if a["who"] == "Director"]
+            finish("Director", f"{len(lead['shots'])} shots looked at, look and camera decided")
+            made = {who: job.result() for who, job in jobs.items()}
 
-        sounds: dict = {}
-        if "Sound" in off:
-            agents["Sound"].state("skip")
-        else:
-            on_status("Sound: placing the effects")
-            sounds = run("Sound", SOUND, f"This is what the others made, with its times (what a computer check moved or left out is already gone):\n{json.dumps(made_so_far(), ensure_ascii=False)}")
-
-        plan = {**base, **together, **sounds}
+        base = {"about": lead["about"], "look": lead["look"], "camera": lead.get("camera") or []}
+        if picked := skills.picked(seen, lead):
+            base["skill"] = picked["id"]
+        plan = {**base, **_merge(list(made.values()))}
         try:
             test(plan)
         except PlanError:  # each part was checked by itself; only the scenes of two agents can clash, and then the photo titles give way
@@ -200,7 +197,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
                     pass
             plan["scenes"] = keep
             test(plan)
-        plan["shots"] = lead["shots"]  # for the reviewer, who looks at the finished edit (review.py)
+        plan["shots"] = lead["shots"]  # for the check on this computer and the reviewer
         if "Reviewer" in off:
             agents["Reviewer"].state("skip")
     return plan | looks, sorted(team, key=lambda a: ORDER.index(a["who"]))

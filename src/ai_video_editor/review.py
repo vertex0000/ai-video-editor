@@ -20,6 +20,7 @@ Look for what an experienced editor would not let through. First the whole: does
 - Captions: compare them with the words and the sense of the whole speech. Put wrong words, names, numbers and spelling right with "fixes". Captions must not cover a face or text in the picture (move them with "look": capY), and must be easy to read there.
 - The picture: graphics on a face, cut off at the edge, too much at once, two things that say the same, a speaker who is cut off when a wide video is shown upright ("look": focus).
 - The story: does it make sense without what was cut, does something important fall into a cut, does the pace fit, do the scenes keep to one family of colours?
+- The captions may have a style that was made for this video; it stays.
 The sound is measured, not heard: %s Never say that you listened to it.
 
 Change only what is wrong. Fewer changes are better than different ones."""
@@ -30,7 +31,7 @@ def make_review(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict
     agent, plan, seen, photos = Agent(live, "Reviewer"), edit["raw"], edit["seen"], list(edit["seen"].get("photos") or {})
     if skill := skills.picked(seen, plan):  # the one that the director took
         seen = {**seen, "skill": skill}
-    keys = [k for k in plan if k not in ("about", "skill", "looks")]
+    keys = [k for k in plan if k not in ("about", "skill", "looks", "caption", "new_sounds")]
     level = seen.get("levels")
     sound = f"the voice went up and down by about {level['spread']} dB, and the editor has evened it out." if level and level["spread"] >= 2 else "the voice is even."
     marks = {j for j in edit.get("jumps", [])}
