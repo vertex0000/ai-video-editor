@@ -1,5 +1,5 @@
 // Pictures of the finished edit for the reviewer: both sides of the cuts, and moments with captions and graphics.
-import { clipStart } from "./core.js?v=31";
+import { clipStart } from "./core.js?v=32";
 
 const MOST_CUTS = 9, MOST_MOMENTS = 10, WIDE = 250;
 

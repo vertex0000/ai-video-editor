@@ -1,10 +1,10 @@
 // The live screen: what Claude's agents are doing while they edit. Every line, mark and cursor comes from an event that the
 // desktop tool sends while an agent is writing (live.py). A cursor goes to what its agent has just written; while the agent
 // is thinking it stands still. The only thing done here for the eye is that entries arriving together are shown one by one.
-import { THEMES, TEMPLATES, drawScene } from "./scenes.js?v=31";
-import { drawBigWord, drawCard, loadFonts } from "./draw.js?v=31";
-import { artLabel, loadArt } from "./art.js?v=31";
-import { designed } from "./recipe.js?v=31";
+import { THEMES, TEMPLATES, drawScene } from "./scenes.js?v=32";
+import { drawBigWord, drawCard, loadFonts } from "./draw.js?v=32";
+import { artLabel, loadArt } from "./art.js?v=32";
+import { designed } from "./recipe.js?v=32";
 
 const COLOUR = { Director: "#ffd35c", Cuts: "#ff7a6b", Captions: "#4fd1b8", Motion: "#b59bff", "B-roll": "#ffa24d", Sound: "#7ddc6f", Reviewer: "#6bb8ff", Claude: "#ff9a6b", Gemini: "#7aa7ff" };
 const LANES = ["Plan", "Cuts", "Captions", "Motion", "B-roll", "Sound"];

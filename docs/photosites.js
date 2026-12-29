@@ -1,6 +1,6 @@
 // Free photos from Pexels, Pixabay and Unsplash, only in the desktop version (see photo_sites.py).
 // The owner's login (library.js) opens the keys; they go to the desktop tool and are kept nowhere here.
-import { photoKeys } from "./library.js?v=31";
+import { photoKeys } from "./library.js?v=32";
 
 const SITES = { pexels: ["Pexels", "https://www.pexels.com"], pixabay: ["Pixabay", "https://pixabay.com"], unsplash: ["Unsplash", "https://unsplash.com/?utm_source=video_editor&utm_medium=referral"] };
 export const siteName = (id = "") => SITES[id.split("-")[0]]?.[0] || "the web";

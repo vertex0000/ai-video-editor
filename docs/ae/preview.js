@@ -1,6 +1,6 @@
 // Draws the steps of compose.js on a canvas, to look at a design without After Effects. It follows After Effects' rules for easing,
 // parents, text animators and the camera. Not exact: turning in depth is drawn flat, and glows differ a little.
-import { cssFont, width, shown, tight } from "./scenes.js?v=31";
+import { cssFont, width, shown, tight } from "./scenes.js?v=32";
 
 const EASE = { out: [0.05, 0.12], io: [0.7, 0.3], in: [0.8, 0.92] };
 /** After Effects' curve between two keys that both stand still: a cubic bezier from (0,0) to (1,1). */
