@@ -531,3 +531,10 @@ html:not(.ws) .cp-bar .f { width: 100%; }
 #projectBtn, #cleanBtn { width: calc(100% - 16px); margin: 12px 8px; }
 #skillsBox[open] ~ #likedBox { display: none; }
 #skillName { padding: 9px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: inherit; font: inherit; }
+/* photos from the web */
+.sites { display: flex; gap: 8px; }
+.sites input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: inherit; font: inherit; }
+.site-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.site-photos button { width: 100%; height: 84px; padding: 0; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; cursor: pointer; }
+.site-photos img { width: 100%; height: 100%; object-fit: cover; }
+.site-photos .hint { margin: 3px 0 0; font-size: 11px; }

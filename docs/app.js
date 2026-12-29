@@ -20,7 +20,8 @@ import { cleanSound, isLocal, hello, getEdit, openEdit, sendWords, editWithClaud
 import { hinglishWords } from "./hinglish.js?v=31";
 import { liveScreen } from "./live.js?v=31";
 import { JOBS } from "./templates.js?v=31";
-import { addRoll, addStock, hasRoll, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=31";
+import { closeSites, credit, drawPhotos, openSites, searchPhotos, sitePhoto, sitesLine } from "./photosites.js?v=31";
+import { addRoll, addStock, hasRoll, isPhoto, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=31";
 import { follow, rise } from "./level.js?v=31";
 import { momentsOf, sheetsOf } from "./stills.js?v=31";
 import { review } from "./review.js?v=31";
@@ -340,7 +341,7 @@ function paint(video, t, clip) {
   if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor, mine.get(tr.type) || shared.get(tr.type) || gone.get(tr.type));
 
   const { cap, capBehind, scene, roll, shown } = onScreen(t), look = lookNow(shown);
-  if (roll) pose(ctx, roll, t, W, H, (to, o) => drawRoll(to, o, W, H));
+  if (roll) pose(ctx, roll, t, W, H, (to, o) => drawRoll(to, o, W, H, t));
   const draw = (g) => pose(ctx, g, t, W, H, (to, o) => drawerOf(o)(to, o, t, W, H));
   const person = (capBehind || scene?.behind || (!roll && shown.some((g) => g.behind))) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
   if (scene) pose(ctx, scene, t, W, H, (to, o) => drawScene(to, o, t, W, H, pictures.get(o.image)));
@@ -1934,13 +1935,14 @@ function renderProps() {
 function rollProps(box, s) {
   const { put, redo } = putOn(s.id);
   box.replaceChildren(
-    el("h2", "", "Clip over the video"),
-    effect({ id: "main", name: "Clip", on: !s.off, toggle: (on) => redo({ off: !on }), remove: removeSelected, removes: "Delete clip" },
-      slider("Starts at (seconds)", s.skip || 0, (v) => put({ skip: v }, "skip"), 0, Math.max(0.1, rollLength(s.roll) - 0.5), 0.1),
+    el("h2", "", isPhoto(s.roll) ? "Photo over the video" : "Clip over the video"),
+    effect({ id: "main", name: isPhoto(s.roll) ? "Photo" : "Clip", on: !s.off, toggle: (on) => redo({ off: !on }), remove: removeSelected, removes: "Delete clip" },
+      ...(isPhoto(s.roll) ? [] : [slider("Starts at (seconds)", s.skip || 0, (v) => put({ skip: v }, "skip"), 0, Math.max(0.1, rollLength(s.roll) - 0.5), 0.1)]),
       slider("Left to right", s.focus ?? 0.5, (v) => put({ focus: v }, "focus"), 0, 1)),
     el("p", "hint", "Drag it on the timeline to move it, and its edges to make it shorter or longer. The voice goes on under it."),
   );
-  if (s.page) {
+  if (s.page && isPhoto(s.roll)) box.append(credit({ ...s, id: s.roll }));
+  else if (s.page) {
     const a = el("a", "", `${s.by || "Somebody"} on Pexels`), p = el("p", "hint", "Free clip by ");
     Object.assign(a, { href: s.page, target: "_blank", rel: "noopener" });
     p.append(a);
@@ -2723,7 +2725,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
     P.graphics = [
       ...P.graphics,
       ...items.big.filter(wanted).map(({ y: at = y, film: _f, ...o }) => makeWord(at, { color: "#ffffff", echo: false, ...o })),
-      ...items.broll.filter(wanted).map(({ film: _f, search, clip, stock, ...o }) => ({ id: uid(), text: search || "Your clip", roll: stock ? `stock-${stock}` : photoIds.get(clip), ...o })).filter((g) => hasRoll(g.roll))
+      ...items.broll.filter(wanted).map(({ film: _f, search, clip, stock, picture, photo: _p, ...o }) => ({ id: uid(), text: search || "Your clip", roll: picture || (stock ? `stock-${stock}` : photoIds.get(clip)), ...o })).filter((g) => hasRoll(g.roll))
         .map((g) => ({ ...g, end: Math.min(g.end, g.start + Math.max(1, rollLength(g.roll) - 0.05)) })),
       ...items.icons.filter(wanted).map(({ film: _f, ...o }) => makeCard({ color, ...o })),
       ...items.scenes.filter(wanted).map((o) => (o.tpl === "design" ? designed(o) : o)).filter(Boolean).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
@@ -2759,10 +2761,10 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
 /** Open the free clips of these edits. Says which ones are missing. */
 async function fetchRolls(edits) {
   let bad = 0;
-  for (const { plan } of edits) for (const { stock } of plan.broll || []) if (stock) {
-    try { await addStock(stock); } catch (err) { console.error(err); bad++; }
+  for (const { plan } of edits) for (const { stock, picture } of plan.broll || []) if (stock || picture) {
+    try { if (stock) await addStock(stock); else if (!hasRoll(picture)) await addRoll(picture, await sitePhoto(picture)); } catch (err) { console.error(err); bad++; }
   }
-  return bad ? `${bad} free clip${bad > 1 ? "s" : ""} could not be opened, so ${bad > 1 ? "they are" : "it is"} not in the video.` : "";
+  return bad ? `${bad} free clip${bad > 1 ? "s" : ""} or photo${bad > 1 ? "s" : ""} could not be opened, so ${bad > 1 ? "they are" : "it is"} not in the video.` : "";
 }
 
 const teamOn = () => $("autoTeam").checked && chosenAi() === "claude";
@@ -3125,12 +3127,48 @@ $("clipKeySave").onclick = () => task(async () => {
   showKey(there);
   return there ? "The key works. Claude can use free clips now." : "The key is gone from this computer.";
 });
+// ---------- photos from the web (see photosites.js) ----------
+function showSites(sites) {
+  $("siteForm").hidden = !sites.length;
+  $("siteLogin").hidden = !!sites.length;
+  if (sites.length) sitesLine($("siteState"), sites);
+  else {
+    $("siteState").textContent = signedInAs() ? "There are no keys for the photo sites in your library yet." : "Sign in as the owner once on this computer, then you can search here and Claude can use photos too.";
+    $("sitePhotos").replaceChildren();
+  }
+}
+$("siteLogin").onclick = () => task(async () => {
+  if (!signedInAs() && !(await askLogin())) return "";
+  say("Opening the photo sites", { value: null });
+  const sites = await openSites();
+  showSites(sites);
+  return sites.length ? "You can search for photos now." : "There are no keys for the photo sites in your library yet.";
+});
+$("siteForm").onsubmit = (e) => {
+  e.preventDefault();
+  const words = $("siteWords").value.trim();
+  if (words) task(async () => {
+    say("Looking for photos", { value: null });
+    const { photos: found, trouble } = await searchPhotos(words, view.height > view.width);
+    drawPhotos($("sitePhotos"), found, (o) => task(async () => {
+      if (!P.clips.length) return "Add a video first.";
+      say("Getting the photo", { value: null });
+      if (!hasRoll(o.id)) await addRoll(o.id, await sitePhoto(o.id));
+      const start = Math.min(T, Math.max(0, total - 1)), id = uid();
+      change(() => { P.graphics.push({ id, text: words, roll: o.id, by: o.by, byPage: o.byPage, page: o.page, start, end: Math.min(total, start + 3) }); P.showGraphics = true; });
+      return "The photo is on the timeline for 3 seconds. Drag its edges to change that.";
+    }));
+    return [found.length ? `${found.length} photo${found.length > 1 ? "s" : ""} found. Tap one to put it over the video.` : "No photo found. Try other words, in English.", trouble].filter(Boolean).join(" ");
+  });
+};
 async function lookForClaude() {
   const connected = await hello(), claude = chosenAi() === "claude";
   canClean = !!connected.noise;
   matchSound();
   canAskClaude = !!connected[chosenAi()]; // or Gemini, when that is chosen (see ai.js)
   showKey(connected.stock);
+  showSites(connected.sites || []);
+  if (signedInAs() && !connected.sites?.length) openSites().then(showSites, (err) => { console.warn(err.message); $("siteState").textContent = err.message; });
   drawAiChoice($("aiChoice"), connected, () => lookForClaude().catch(console.error));
   $("teamRow").hidden = $("teamHint").hidden = $("agentList").hidden = !claude;
   $("autoPrivacy").textContent = `Still pictures from the video and the words said in it go to ${claude ? "Claude, through your own Claude account, and count towards your plan" : "Google, with your own Gemini key"}. The video file stays on this computer. The language and quality of the speech AI are set in Captions.`;
@@ -3484,7 +3522,7 @@ $("loginForm").onsubmit = async (e) => {
   $("loginBtn").disabled = false;
 };
 $("loginCancel").onclick = () => $("loginDialog").close();
-$("signOut").onclick = () => { signOut(); readScript(); };
+$("signOut").onclick = () => { signOut(); readScript(); if (isLocal) closeSites().then(() => showSites([]), console.error); };
 $("scriptShare").onclick = () => share(script.recipe, script.id);
 /** The look in motion, over and over, while the window is open. */
 function playScript() {

@@ -5,6 +5,7 @@ test.py <folder with the clips> again    after installing over an older version:
 """
 
 import base64
+import io
 import json
 import os
 import re
@@ -307,6 +308,33 @@ def use(page: Page, data: Path) -> None:
     page.click("#exportClose")
     page.wait_for_timeout(1500)
 
+    step("Photos from the web: an own search, and one that Claude asks for")
+    secret = "testkey-1234567890"
+    page.evaluate("(k) => fetch('/api/sites/keys', { method: 'POST', headers: { 'X-Editor': '1' }, body: JSON.stringify({ PEXELS_API_KEY: k, PIXABAY_API_KEY: k, UNSPLASH_ACCESS_KEY: k }) }).then((r) => r.text())", secret)
+    new_chat(page)
+    if not page.locator("#rollBox").is_visible():
+        menu(page, "Window", "B-Roll")
+    add(page, "music.mp4", team=False, speech=False)
+    page.fill("#siteWords", "mango")
+    page.press("#siteWords", "Enter")
+    page.wait_for_function("document.querySelectorAll('#sitePhotos button').length === 4")
+    idle(page)
+    assert "Pixabay" in page.locator("#status").inner_text(), "a site that fails has to be named"
+    assert "Photo by Ravi on Unsplash" in page.locator("#sitePhotos").inner_text(), "the photographer is not named"
+    picture("3-photos")
+    page.locator("#sitePhotos > div", has_text="Ravi").locator("button").click()
+    page.wait_for_function("(() => { const c = document.querySelector('#view'), p = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data; return p[0] > 240 && Math.abs(p[1] - 120) < 12 && p[2] < 15; })()")
+    idle(page)
+    assert any(p.startswith("/told") for p in Sites.asked), "Unsplash was not told that its photo is used"
+    before = len(Sites.asked)
+    say(page, "ek photo dikhao")
+    idle(page)
+    page.wait_for_timeout(2000)
+    graphics = newest_chat(data)["project"]["graphics"]
+    assert [g for g in graphics if str(g.get("roll")).startswith("pexels-") and g["page"].startswith("https://www.pexels.com")], "Claude's photo is not on the timeline"
+    assert not any(p.startswith("/unsplash") for p in Sites.asked[before:]), "Unsplash may only be asked by a person"
+    assert not [p for p in data.rglob("*") if p.is_file() and p.stat().st_size < 5_000_000 and secret.encode() in p.read_bytes()], "a key was written to a file"
+
     step("Google Gemini, in a chat of its own")
     new_chat(page)
     page.click("#chatSettings")
@@ -453,6 +481,42 @@ def google() -> str:
     return f"http://127.0.0.1:{server.server_port}/models"
 
 
+class Sites(BaseHTTPRequestHandler):
+    """Takes the place of Pexels, Pixabay and Unsplash. Pixabay doesn't know its key, which must not stop the others."""
+
+    asked: list = []
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.asked.append(self.path)
+        here, body, kind = f"http://127.0.0.1:{self.server.server_port}", b"{}", "application/json"
+        if self.path.startswith("/pexels"):
+            body = json.dumps({"photos": [{"id": n, "photographer": "Asha", "photographer_url": "https://www.pexels.com/@asha", "url": f"https://www.pexels.com/photo/{n}/", "src": {"medium": f"{here}/picture", "large2x": f"{here}/picture"}} for n in (11, 12, 13)]}).encode()
+        elif self.path.startswith("/unsplash"):
+            body = json.dumps({"results": [{"id": "a_B-1", "user": {"name": "Ravi", "links": {"html": "https://unsplash.com/@ravi"}}, "links": {"html": "https://unsplash.com/photos/a", "download_location": f"{here}/told"}, "urls": {"small": f"{here}/picture", "raw": f"{here}/picture?i=1"}}]}).encode()
+        elif self.path.startswith("/picture"):
+            from PIL import Image
+
+            file = io.BytesIO()
+            Image.new("RGB", (1200, 800), (255, 120, 0)).save(file, "JPEG")
+            body, kind = file.getvalue(), "image/jpeg"
+        self.send_response(400 if self.path.startswith("/pixabay") else 200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def sites() -> dict:
+    """What photo_sites.py needs to ask our own server instead."""
+    server = HTTPServer(("127.0.0.1", 0), Sites)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    here = f"http://127.0.0.1:{server.server_port}"
+    return {"API": {s: f"{here}/{s}" for s in ("pexels", "pixabay", "unsplash")}, "PLACES": {s: (here,) for s in ("pexels", "pixabay", "unsplash")}, "TOLD": here}
+
+
 # ---------- the program ----------
 # other AI programs start our MCP server from the settings that the app writes for them
 MCP = r'''import json, pathlib, subprocess, sys
@@ -473,7 +537,7 @@ print("MCP server answers")'''
 
 def start() -> subprocess.Popen:
     # like the icon on the desktop does, but with a port through which Playwright can use the window
-    code = f"import webview; webview.settings['REMOTE_DEBUGGING_PORT'] = 9333; from ai_video_editor import gemini; gemini.URL = {google()!r}; from ai_video_editor.app import main; main()"
+    code = f"import webview; webview.settings['REMOTE_DEBUGGING_PORT'] = 9333; from ai_video_editor import gemini; gemini.URL = {google()!r}; from ai_video_editor import photo_sites; vars(photo_sites).update({sites()!r}); from ai_video_editor.app import main; main()"
     return subprocess.Popen([APP / "pythonw.exe", "-c", code], cwd=APP, env=ENV)
 
 
