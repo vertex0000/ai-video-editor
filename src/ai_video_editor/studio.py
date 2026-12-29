@@ -28,12 +28,13 @@ from .plan import WEB, check
 from .review import make_review
 from .shorts import make_shorts
 from .speech_model import home, is_here
+from .tidy import as_raw, tidy
 from .team import ORDER, make_team_plan
 from .transcribe import HINDI_MODEL, transcribe
 from .watch import watch
 
 PORT = 8765
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".ogg": "audio/ogg"}
 
 
 class Job:
@@ -93,9 +94,14 @@ class Studio:
                 threading.Thread(target=self.server.serve_forever, daemon=True).start()
             return f"http://127.0.0.1:{self.server.server_port}/"
 
-    def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None, team: list | None = None, on_status=lambda text, value=None: None) -> str:
-        """raw: the plan as Claude wrote it. Raises PlanError if something in it is wrong."""
+    def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None, team: list | None = None, on_status=lambda text, value=None: None, shots: list | None = None, whole: bool = True, asked: bool = False) -> str:
+        """raw: the plan as Claude wrote it. shots: the director's. asked: the user asked for just this in the chat, so nothing is moved. Raises PlanError if something in it is wrong."""
         plan = check(raw, seen["words"], seen["length"], list(seen.get("photos", {})))
+        if not asked:
+            plan, put_right = tidy(plan, seen, shots, whole)
+            raw = as_raw(plan, raw)
+            if put_right:
+                team = [*(team or []), {"who": "Checked on this computer", "note": "; ".join(put_right)}]
         plan["cuts"] = polish.clean_cuts(plan["cuts"], seen["words"], seen["length"])
         if trouble := stock.fill(plan, seen.get("upright", False), self.found, on_status):
             team = [*(team or []), {"who": "Free clips", "note": trouble}]
@@ -129,14 +135,14 @@ class Studio:
                 about, made = make_shorts(seen, *shorts, wish, say, live, ai)
                 ids = []
                 for one in made:
-                    ids.append(self.add_edit(str(path), seen, one["raw"], name, on_status=say))
+                    ids.append(self.add_edit(str(path), seen, one["raw"], name, on_status=say, whole=False))
                     self.edits[ids[-1]] |= {"short": {k: one[k] for k in ("title", "why", "start", "length")}, "about": about}
                 live.final({"shorts": [{"title": one["title"], "words": one["words"]} for one in made]})
                 return ids
             live.heard(seen["words"], seen["length"], ORDER if team else [brain.name_of(ai)])
             raw, notes = make_team_plan(seen, wish, say, live, off) if team else (brain.make_plan(seen, wish, on_status=say, live=live, ai=ai), [])
             looks, shots = raw.pop("looks", None) or [], raw.pop("shots", None)
-            edit = self.add_edit(str(path), seen, raw, name, notes, say)
+            edit = self.add_edit(str(path), seen, raw, name, notes, say, shots)
             self.edits[edit] |= {"looks": looks, "wish": wish}
             if shots is not None:  # a team made it, so a reviewer may follow
                 self.edits[edit] |= {"shots": shots, "began": live.began}
@@ -163,7 +169,7 @@ class Studio:
 
         def work(say):
             answer = brain.make_change(seen, wish, edit["raw"], ready, talk, say, live, ai)
-            key = self.add_edit(edit["path"], seen, answer["plan"] or edit["raw"], edit["name"], on_status=say)
+            key = self.add_edit(edit["path"], seen, answer["plan"] or edit["raw"], edit["name"], on_status=say, asked=True)
             self.edits[key].update(reply=answer["reply"], looks=answer["looks"], same=not answer["plan"], **{k: edit[k] for k in ("short", "about") if k in edit})
             if answer["plan"]:
                 live.final(self.edits[key]["plan"])
@@ -179,7 +185,7 @@ class Studio:
         def work(say):
             say("Reviewer: looking at the finished edit")
             raw, note = make_review(edit, sheets, live)
-            key = self.add_edit(edit["path"], seen, raw, edit["name"], [*edit["team"], note], say)
+            key = self.add_edit(edit["path"], seen, raw, edit["name"], [*edit["team"], note], say, edit.get("shots"))
             self.edits[key] |= {k: edit[k] for k in ("looks", "wish") if k in edit}
             live.final(self.edits[key]["plan"])
             return key

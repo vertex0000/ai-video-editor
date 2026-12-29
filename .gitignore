@@ -10,3 +10,4 @@ dist/
 *.ass
 *.srt
 src/ai_video_editor/noise_ai/
+src/ai_video_editor/face_ai/

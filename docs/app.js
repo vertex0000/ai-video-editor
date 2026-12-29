@@ -132,7 +132,7 @@ function refresh() {
     if (!left.includes(selected)) selected = left[0] || null;
     group = left;
   }
-  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.filter((g) => g.move).map((g) => g.font), ...P.graphics.flatMap((g) => [...recipeFonts(TEMPLATES[g.tpl]?.recipe), ...recipeFonts(g.recipe), ...(TEMPLATES[g.tpl]?.fonts || [])])]).then(repaint);
+  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", "hand", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.filter((g) => g.move).map((g) => g.font), ...P.graphics.flatMap((g) => [...recipeFonts(TEMPLATES[g.tpl]?.recipe), ...recipeFonts(g.recipe), ...(TEMPLATES[g.tpl]?.fonts || [])])]).then(repaint);
   if (needsPerson() && !personReady()) startPerson();
   sizeView();
   renderControls();
@@ -178,7 +178,16 @@ $("cleanBtn").onclick = () => { if (!busy && !cleaning) change(() => { P.clean =
 
 const canGoBehind = () => ["stack", "custom"].includes(STYLES[P.style].layout);
 const stackBehind = () => P.behind && canGoBehind();
-const gradeOf = (clip) => clip?.grade || P.grade;
+const ownGrade = (clip) => clip?.grade || P.grade;
+const darker = new WeakMap(), justDark = { nodes: [{ id: "dim", person: "out", exposure: -0.9, saturation: 0.75 }] };
+/** The colours of a clip, with a darker background behind the person where the camera asks for it. */
+function gradeOf(clip) {
+  const g = ownGrade(clip);
+  if (!clip?.dim) return g;
+  if (!isActive(g)) return justDark;
+  if (!darker.has(g.nodes)) darker.set(g.nodes, [...g.nodes, { ...justDark.nodes[0], ...(g.out && { from: g.out }) }]);
+  return { ...g, nodes: darker.get(g.nodes), ...(g.out && { out: "dim" }) };
+}
 const needsPerson = () => stackBehind() || P.clips.some((c) => usesPerson(gradeOf(c))) || P.graphics.some((g) => g.behind && !g.off);
 function startPerson() {
   return loadPerson().then(repaint, (err) => {
@@ -195,29 +204,32 @@ function sizeView() {
   const [W, H] = outputSize(first.videoWidth, first.videoHeight, P.aspect);
   if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
 }
-function drawFrame(to, video, zoom = 1) {
+/** mid: the point that stays where it is when the picture comes closer. */
+function drawFrame(to, video, zoom = 1, mid = [0.5, 0.5]) {
   const W = view.width, H = view.height;
   const [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, W, H, P.focus);
-  to.drawImage(video, cx + (cw - cw / zoom) / 2, cy + (ch - ch / zoom) / 2, cw / zoom, ch / zoom, 0, 0, W, H);
+  to.drawImage(video, cx + (cw - cw / zoom) * mid[0], cy + (ch - ch / zoom) * mid[1], cw / zoom, ch / zoom, 0, 0, W, H);
 }
 const personFor = (picture, g) => (usesPerson(g) && personReady() ? findPerson(picture) : null);
-/** How close the picture is: the zoom on every other caption, and the one that hides a jump cut. */
-const closeness = (clip, t) => zoomAt(captions, t, P.zoom) * (clip?.near || 1);
+/** How far a slow camera move has come at a second of the original video. */
+const pushed = ({ push: m } = {}, src) => (m ? m.from + (m.to - m.from) * Math.min(1, Math.max(0, (src - m.a) / Math.max(0.1, m.b - m.a))) : 1);
+/** How close the picture is: the zoom on every other caption, the one that hides a jump cut, and the slow camera. */
+const closeness = (clip, t, src) => zoomAt(captions, t, P.zoom) * (clip?.near || 1) * pushed(clip || {}, src);
 /** Give the picture on a canvas the colours of its clip. */
 function colourIn(to, clip, src, zoom, look = {}) {
   const g = gradeOf(clip), G = isActive(g) && grader("video");
   if (!G) return;
-  to.drawImage(G.draw(to.canvas, g, { ...look, seed: Math.floor(src * 24), person: personFor(to.canvas, g), place: (w) => windowAt(w, { mediaId: clip.mediaId, src, zoom }) }), 0, 0);
+  to.drawImage(G.draw(to.canvas, g, { ...look, seed: Math.floor(src * 24), person: personFor(to.canvas, g), place: (w) => windowAt(w, { mediaId: clip.mediaId, src, zoom, mid: clip.mid }) }), 0, 0);
 }
 
 // the last picture of the clip before a transition
 const still = document.createElement("canvas"), stillCtx = still.getContext("2d");
 let stillKey = null;
-const keyOf = (clip) => `${clip.mediaId}:${clip.e}:${clip.near || 1}:${view.width}x${view.height}:${P.zoom}:${P.focus}:${JSON.stringify(gradeOf(clip))}`;
+const keyOf = (clip) => `${clip.mediaId}:${clip.e}:${clip.near || 1}:${JSON.stringify([clip.push, clip.mid])}:${view.width}x${view.height}:${P.zoom}:${P.focus}:${JSON.stringify(gradeOf(clip))}`;
 function keepStill(clip, t) {
   if (still.width !== view.width || still.height !== view.height) { still.width = view.width; still.height = view.height; }
-  const { video } = media.get(clip.mediaId), zoom = closeness(clip, t);
-  drawFrame(stillCtx, video, zoom);
+  const { video } = media.get(clip.mediaId), zoom = closeness(clip, t, video.currentTime);
+  drawFrame(stillCtx, video, zoom, clip.mid);
   colourIn(stillCtx, clip, video.currentTime, zoom);
   stillKey = keyOf(clip);
 }
@@ -293,16 +305,18 @@ function moveOf(g) {
   const m = MOVES[g.move] || MOVES.rise;
   return { ...m, by: g.by || m.by, dur: m.dur / g.speed, each: m.each / g.speed, out: g.out };
 }
+/** Next to a big word the captions stay small: one large thing at a time. */
+const lookNow = (shown) => (canGoBehind() && shown.some((g) => isWord(g)) ? { ...look, quiet: true, y: P.behind ? P.frontY : look.y } : look);
 const sized = (style, cap) => (cap.chunk.size ? { ...style, scale: style.scale * cap.chunk.size } : style);
 function paint(video, t, clip) {
-  const W = view.width, H = view.height, zoom = closeness(clip, t);
-  drawFrame(ctx, video, zoom);
+  const W = view.width, H = view.height, zoom = closeness(clip, t, video.currentTime);
+  drawFrame(ctx, video, zoom, clip?.mid);
   colourIn(ctx, clip, video.currentTime, zoom, colour.view());
   if (!exporting) colour.see(view, !!run);
   const tr = transitionAt(t);
   if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor, mine.get(tr.type) || shared.get(tr.type) || gone.get(tr.type));
 
-  const { cap, capBehind, scene, roll, shown } = onScreen(t);
+  const { cap, capBehind, scene, roll, shown } = onScreen(t), look = lookNow(shown);
   if (roll) pose(ctx, roll, t, W, H, (to, o) => drawRoll(to, o, W, H));
   const draw = (g) => pose(ctx, g, t, W, H, (to, o) => drawerOf(o)(to, o, t, W, H));
   const person = (capBehind || scene?.behind || (!roll && shown.some((g) => g.behind))) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
@@ -342,7 +356,7 @@ function boundsOf(draw) {
 let boxes = null; // everything that can be moved in the picture now, topmost first
 function movable() {
   if (boxes) return boxes;
-  const { cap, capBehind, scene, shown } = onScreen(T), list = [];
+  const { cap, capBehind, scene, shown } = onScreen(T), look = lookNow(shown), list = [];
   const add = (item, box) => box && list.push({ ...item, box });
   const caption = (part) => add({ cap, part }, boundsOf((c, W, H) => drawCaption(c, cap, sized(look, cap), W, H, cap.chunk.end, part)));
   const graphic = (g) => add({ g }, boundsOf((c, W, H) => pose(c, g, T, W, H, (to, o) => (o.move ? drawTitle(to, { ...o, still: true }, T, W, H) : drawerOf(o)(to, o, T, W, H)), true)));
@@ -465,7 +479,13 @@ function connectSound() {
     connectSound.out = ac.createGain();
     connectSound.out.connect(ac.destination);
     connectSound.voice = ac.createGain();
-    connectSound.voice.connect(connectSound.out);
+    // catches the peaks when a quiet voice is brought to full loudness. The browser makes it louder by itself, which is taken back.
+    const limit = ac.createDynamicsCompressor(), back = ac.createGain(), most = -4, ratio = 20;
+    for (const [k, v] of Object.entries({ threshold: most, knee: 0, ratio, attack: 0.002, release: 0.12 })) limit[k].value = v;
+    back.gain.value = 10 ** (((most - most / ratio) / 20) * 0.6);
+    connectSound.voice.connect(limit).connect(back).connect(connectSound.out);
+    connectSound.music = ac.createGain(); // goes down while somebody speaks
+    connectSound.music.connect(connectSound.out);
   }
   for (const m of media.values()) {
     if (m.node) continue;
@@ -486,8 +506,13 @@ function ring(t) {
   for (const s of P.graphics) {
     if (!s.sound || s.off || ringing.has(s.id) || t < s.start || t >= s.end - 0.02) continue;
     const from = t - s.start < 0.08 ? 0 : t - s.start;
-    ringing.set(s.id, playSound(s.sound, connectSound.out, { vol: s.vol, from, len: s.end - s.start - from }));
+    ringing.set(s.id, playSound(s.sound, s.duck ? connectSound.music : connectSound.out, { vol: s.vol, from, len: s.end - s.start - from, loop: !!(s.loop || SOUNDS[s.sound]?.loop) }));
   }
+}
+/** Music makes room for the voice, a little before it starts. */
+function makeRoom(t) {
+  const speaks = words.some((w) => t > w.start - 0.3 && t < w.end + 0.45);
+  connectSound.music.gain.setTargetAtTime(speaks ? 0.4 : 1, audio().currentTime, speaks ? 0.12 : 0.4);
 }
 function hush() {
   stopRolls();
@@ -538,6 +563,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
         // keep the last picture before the cut; by the time the cut is noticed, the next shot may already show
         if (P.clips[i + 1]?.tr && src > c.e - 0.3 && src < c.e - 0.02) keepStill(c, T);
         ring(T);
+        makeRoom(T);
         if (sound) follow(sound, volume, src, goesOn ? Infinity : c.e - 0.02 - src);
         if (P.showGraphics) runRolls(P.graphics, T);
         movePlayhead(true);
@@ -1265,7 +1291,7 @@ function dragCaption(e, cap, grip) {
 // A motion graphic opens like a composition of its own: the timeline then shows its layers and starts at its first moment.
 // A look that is made of items has a layer for each of them; in the others a layer is one of their texts or pictures.
 // Whatever has numbers has an id: that of a graphic, or "in:3" for the third item of the graphic that is open.
-const KEYFRAMES = false; // Shivam wants them in the next installer; true brings back the stopwatches, U, F9 and the menu entries
+const KEYFRAMES = true; // the stopwatches, U, F9 and the menu entries
 let comp = null; // the id of the motion graphic that is open
 const openGraphic = () => (comp ? P.graphics.find((g) => g.id === comp) : null);
 const itemsOf = (g) => (g.recipe || TEMPLATES[g.tpl]?.recipe)?.items;
@@ -1739,12 +1765,19 @@ function zoomEffect() {
 /** Only when something was measured that isn't even. */
 function voiceEffect() {
   if (!P.clips.some((c) => P.levels[c.mediaId]?.length)) return [];
-  return [effect({ id: "voice", name: "Even voice", note: "Quiet sentences play louder and loud ones softer.", on: P.evenVoice, toggle: (v) => rebuild(() => { P.evenVoice = v; }) })];
+  return [effect({ id: "voice", name: "Even voice", note: "Quiet sentences play louder and loud ones softer, and all of it as loud as other reels.", on: P.evenVoice, toggle: (v) => rebuild(() => { P.evenVoice = v; }) })];
 }
 function nearEffect(clip) {
   const set = (v) => { P.clips = P.clips.map((c) => (c.id === clip.id ? { ...c, near: v } : c)); };
   return effect({ id: "near", name: "Closer", note: "A clip that is a little closer than the one before hides a jump at the cut.", reset: () => rebuild(() => set(1)) },
     slider("Amount", clip.near || 1, (v) => change(() => set(v), "near"), 1, 1.4));
+}
+/** The slow move that Claude gave a clip, or one of your own. */
+function cameraEffect(clip) {
+  const put = (o) => rebuild(() => { P.clips = P.clips.map((c) => (c.id === clip.id ? { ...c, ...o } : c)); }), m = clip.push, now = !m ? "" : m.to >= m.from ? "in" : "out";
+  const move = (v) => put({ mid: clip.mid || [0.5, 0.4], push: v ? { a: clip.s, b: clip.e, from: v === "in" ? 1 : 1.1, to: v === "in" ? 1.1 : 1 } : null });
+  return effect({ id: "camera", name: "Camera", reset: () => put({ push: null, dim: false }) },
+    field("Slow move", choice({ "": "None", in: "Closer", out: "Back" }, now, move)), tick("Darker background behind the person", !!clip.dim, (v) => put({ dim: v })));
 }
 /** Which part of a wide video an upright picture shows. */
 function frameEffect() {
@@ -1755,10 +1788,10 @@ function frameEffect() {
 }
 /** The grade itself is made in Colour; here it can be judged, made weaker, switched off or taken away. */
 function colourEffect(clip) {
-  const own = !!clip?.grade, g = gradeOf(clip), open = button("Open Colour", () => openTab("color"), "btn block");
+  const own = !!clip?.grade, g = ownGrade(clip), open = button("Open Colour", () => openTab("color"), "btn block");
   if (!g) return effect({ id: "colour", name: "Colour", note: "No colour look yet. Pick one in Effects & Presets, or make your own." }, open);
   const put = (fn, key) => (key ? change : rebuild)(() => {
-    const next = fn(structuredClone(gradeOf(own ? P.clips.find((c) => c.id === clip.id) : null)));
+    const next = fn(structuredClone(ownGrade(own ? P.clips.find((c) => c.id === clip.id) : null)));
     if (own) P.clips = P.clips.map((c) => (c.id === clip.id ? { ...c, grade: next } : c)); else P.grade = next;
   }, key);
   const look = GRADES[g.look];
@@ -1833,7 +1866,7 @@ function renderProps() {
       pair(button("Split here", split), button("Delete", removeSelected)),
       el("p"), pair(earlier, later),
       ...(i ? [transitionEffect(s, i)] : []),
-      nearEffect(s), colourEffect(s), zoomEffect(),
+      nearEffect(s), cameraEffect(s), colourEffect(s), zoomEffect(),
     );
   } else if (s.roll) {
     rollProps(box, s);
@@ -1850,7 +1883,7 @@ function renderProps() {
       el("h2", "", card ? "Icon card" : "Big word"),
       effect({ id: "main", name: card ? "Icon card" : "Big word", on: !s.off, toggle: (on) => redo({ off: !on }), reset: () => redo({ color: card ? P.highlight : "#ffffff", echo: false }), remove: removeSelected, removes: card ? "Delete card" : "Delete word" },
         field("Text", input("text", s.text, (v) => put({ text: v }, "text"))),
-        ...(card ? [field("Icon", choice(names, s.icon, (v) => put({ icon: v }, "icon")))] : [tick("Faded repeats below", s.echo, (v) => put({ echo: v }, "echo"))]),
+        ...(card ? [field("Icon", choice(names, s.icon, (v) => put({ icon: v }, "icon")))] : [field("Handwritten above it", input("text", s.sub || "", (v) => put({ sub: v }, "sub"))), tick("Faded repeats below", s.echo, (v) => put({ echo: v }, "echo"))]),
         field("Colour", input("color", s.color, (v) => put({ color: v }, "color")), true)),
       placeEffect(s, card ? { x: 0.2, y: stackBehind() ? 0.5 : 0.22, size: 1, behind: false } : { x: 0.5, y: 0.3, size: 1, behind: true }, [0.3, 1.6]),
     );
@@ -1905,6 +1938,7 @@ function soundProps(box, s) {
         tryOut(v, now().vol);
       })),
       vol,
+      tick("Quieter while somebody speaks", !!s.duck, (v) => redo({ duck: v })), tick("Start again when it ends", !!(s.loop || SOUNDS[s.sound]?.loop), (v) => redo({ loop: v })),
       el("p", "hint", "Drag it on the timeline to move it. Drag its edges to make it shorter."),
       button("Hear it", () => tryOut(now().sound, now().vol), "btn block")),
   );
@@ -1982,7 +2016,7 @@ function sceneProps(box, s, only) {
     },
     text: () => field(s.tpl === "kinetic" ? "Text (the last line is coloured)" : { stat: "Number", ring: "Number", compare: "Two titles, with | between", swap: "Old line, then new line", highlight: "Text (the last line is marked)", quote: "Quote", title3d: "Title (the last line is yellow)", tiles: "Line under the tiles", ticket: "Big text", price: "Price", search: "What gets typed", phone: "Name in the chat", nodes: "Middle box" }[s.tpl] || "Title",
       input(["kinetic", "swap", "highlight", "quote", "title3d"].includes(s.tpl) ? "textarea" : "text", s.text, (v) => put({ text: v }, "text"))),
-    sub: () => field({ search: "Hint before typing", stat: "Under the number", ring: "Under the ring", quote: "Who said it", title3d: "Small label above", ticket: "Small text above", phone: "Notification (leave empty for none)" }[s.tpl] || "Plan name", input("text", s.sub || "", (v) => put({ sub: v }, "sub"))),
+    sub: () => field({ search: "Hint before typing", stat: "Under the number", ring: "Under the ring", quote: "Who said it", title3d: "Small label above", ticket: "Small text above", paper: "Handwritten", ending: "What to do", phone: "Notification (leave empty for none)" }[s.tpl] || "Plan name", input("text", s.sub || "", (v) => put({ sub: v }, "sub"))),
     lines: () => field({ phone: "Messages, one per line. Start a reply with >", nodes: "Boxes, one per line", checklist: "Points, one per line", steps: "Steps, one per line", compare: "Left | right, one pair per line", alerts: "Title | message, one per line", tiles: "Small word | number, one tile per line" }[s.tpl] || "Features, one per line", input("textarea", s.lines || "", (v) => put({ lines: v }, "lines"))),
     values: () => field("Numbers, with commas between", input("text", s.values || "", (v) => put({ values: v }, "values"))),
     icon: () => field(s.tpl === "orbit" ? "Middle icon" : "Icon", choice(names, s.icon, (v) => put({ icon: v }, "icon"))),
@@ -1995,7 +2029,7 @@ function sceneProps(box, s, only) {
       return d;
     },
     graph: () => field("Graph", choice({ bars: "Bars", line: "Line" }, s.graph, (v) => put({ graph: v }, "graph"))),
-    image: () => field(s.tpl === "orbit" ? "Your logo in the middle" : "Your screenshot", picture),
+    image: () => field(s.tpl === "orbit" ? "Your logo in the middle" : s.tpl === "paper" ? "Photo" : s.tpl === "ending" ? "Your logo" : "Your screenshot", picture),
   };
   const { x, y, size, tilt, behind, photoSize, graph } = makeScene({ tpl: s.tpl });
   box.replaceChildren(
@@ -2177,17 +2211,17 @@ async function cutPauses() {
 }
 
 /** The current frame without captions or graphics. */
-function cleanFrame(zoom = 1) {
+function cleanFrame(zoom = 1, mid) {
   const frame = document.createElement("canvas");
   frame.width = view.width;
   frame.height = view.height;
-  drawFrame(frame.getContext("2d"), media.get(locate(P.clips, T).clip.mediaId).video, zoom);
+  drawFrame(frame.getContext("2d"), media.get(locate(P.clips, T).clip.mediaId).video, zoom, mid);
   return frame;
 }
 const wordHeight = (top) => Math.min(0.6, Math.max(0.14, top)); // the head covers the lower half of the word
 async function autoHeight() {
   await show(T);
-  const top = headTop(cleanFrame());
+  const at = locate(P.clips, T), top = headTop(cleanFrame(closeness(at?.clip, T, at?.src), at?.clip.mid));
   return top === null ? 0.3 : wordHeight(top);
 }
 async function needPerson() {
@@ -2212,7 +2246,7 @@ const makeScene = (o) => {
 const makeSound = (o) => ({ id: uid(), vol: 0.5, ...o });
 function addSound(sound) {
   if (!P.clips.length || busy) return;
-  const start = Math.min(T, Math.max(0, total - 0.3)), g = makeSound({ sound, start, end: Math.min(total, start + Math.max(0.2, SOUNDS[sound].len)) });
+  const start = Math.min(T, Math.max(0, total - 0.3)), song = SOUNDS[sound].len > 15, g = makeSound({ sound, start, end: song ? total : Math.min(total, start + Math.max(0.2, SOUNDS[sound].len)), ...(song && { duck: true, loop: true, vol: 0.3 }) });
   change(() => { P.graphics.push(g); P.showSounds = true; });
   select({ type: "graphic", id: g.id });
   tryOut(sound, g.vol);
@@ -2250,14 +2284,14 @@ function use(name) {
 async function addPhoto(file, whole = false) {
   say("Getting the photo ready", { value: null });
   let photo;
-  try { photo = await preparePhoto(file, whole); } catch (err) {
+  try { photo = whole === "plain" ? await createImageBitmap(file) : await preparePhoto(file, whole); } catch (err) {
     console.error(err);
     throw new Error("Couldn't open that picture. Try a PNG or JPG.");
   }
   const id = uid();
   pictures.set(id, photo);
   photoFiles.set(id, file);
-  photoWays.set(id, whole ? "whole" : "cut");
+  photoWays.set(id, whole === "plain" ? "plain" : whole ? "whole" : "cut");
   return id;
 }
 /** Clips of the user's own that Claude may lay over the speech. It sees one picture of each. */
@@ -2558,6 +2592,7 @@ async function applyEdits(edits, { look = false, fresh = false, aspect } = {}) {
   tell();
   return true;
 }
+const filmed = new Map(); // pictures out of the video -> their id in pictures
 /**
  * Put edits on the timeline, one after the other. edits: [{ m, id, plan, words }]. One undo takes it all back. off: parts to leave out.
  * When Claude changes an edit it made before, whatever it left the same keeps the changes made by hand.
@@ -2568,13 +2603,13 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   const before = JSON.stringify(P), depth = undoStack.length;
   const last = edits.length === 1 && usedMedia().length === 1 && made.get(edits[0].m.id)?.plan;
   const kept = (...keys) => last && keys.every((k) => same(last[k], edits[0].plan[k]));
-  const keepWords = kept("fixes", "key"), keepClips = kept("cuts", "transitions") || (last && off.has("cuts"));
-  const look = { ...edits[0].plan.look, maxWords: String(edits[0].plan.look.maxWords || "") };
+  const keepWords = kept("fixes", "key"), keepClips = kept("cuts", "transitions", "camera") || (last && off.has("cuts"));
+  const { grade: colours, music, ...given } = edits[0].plan.look, look = { ...given, maxWords: String(edits[0].plan.look.maxWords || "") };
   const built = edits.map(({ m, plan, words: heard, jumps, levels }) => ({ m, heard, levels, ...buildEdit(off.has("cuts") ? { ...plan, cuts: [], transitions: [] } : plan, heard, m.id, m.duration, keepClips && P.clips, jumps) }));
   let offset = 0;
   const items = { scenes: [], big: [], broll: [], icons: [], sounds: [] }, leftOut = [];
   for (const e of built) {
-    for (const k of Object.keys(items)) items[k].push(...e[k].map((o) => ({ ...o, start: o.start + offset, end: o.end + offset, auto: true })));
+    for (const k of Object.keys(items)) items[k].push(...e[k].map((o) => ({ ...o, film: e.m.id, start: o.start + offset, end: o.end + offset, auto: true })));
     offset += clipsLength(e.clips);
   }
   for (const [k, list] of Object.entries({ scenes: "scenes", big: "big_words", broll: "broll", icons: "icons", sounds: "sounds" })) if (off.has(list)) {
@@ -2597,9 +2632,21 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
     if (!keepWords) P.edited = [];
     if (!last || last.look.style !== look.style) Object.assign(P, styleDefaults(look.style));
     for (const [k, v] of Object.entries(look)) if (!last || !same(last.look[k], edits[0].plan.look[k])) P[k] = v;
+    if ((!P.grade || P.grade.auto) && (!last || last.look.grade !== colours)) P.grade = GRADES[`colour-${colours}`] ? { ...gradeFrom(`colour-${colours}`), strength: 0.7, auto: true } : null;
     P.showCaptions = P.showGraphics = P.showSounds = true;
   });
 
+  // the photo on a paper page is a picture from the video
+  for (const g of items.scenes) if (g.tpl === "paper" && !g.photo && media.get(g.film)?.video.videoWidth) {
+    const key = `${g.film}:${g.at}:${view.width}x${view.height}:${P.focus}`;
+    try {
+      if (!filmed.has(key)) {
+        const c = await frameAt(g.film, g.at ?? 0, 1000), blob = await new Promise((done) => c.toBlob(done, "image/jpeg", 0.9));
+        filmed.set(key, await addPhoto(new File([blob], "from-the-video.jpg", { type: "image/jpeg" }), "plain"));
+      }
+      g.image = filmed.get(key);
+    } catch (err) { console.error(err); }
+  }
   // words behind the speaker sit at head height, looked up in the video where Claude gave no height
   let y = P.behindY;
   if (P.behind || [...items.big, ...items.scenes].some((g) => g.behind)) {
@@ -2607,7 +2654,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
       await needPerson();
       for (const g of [...items.big, ...items.scenes, { start: total / 2, behind: P.behind }].filter((o) => o.behind && o.y == null)) {
         await show(Math.min(g.start + 0.3, total - 0.05));
-        const top = headTop(cleanFrame());
+        const at = locate(P.clips, T), top = headTop(cleanFrame(closeness(at?.clip, T, at?.src), at?.clip.mid));
         if (top !== null) g.y = y = wordHeight(top);
       }
     } catch (err) { console.error(err); }
@@ -2631,12 +2678,13 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
     if (P.behind) P.behindY = y;
     P.graphics = [
       ...P.graphics,
-      ...items.big.filter(wanted).map(({ y: at = y, ...o }) => makeWord(at, { color: "#ffffff", echo: false, ...o })),
-      ...items.broll.filter(wanted).map(({ search, clip, stock, ...o }) => ({ id: uid(), text: search || "Your clip", roll: stock ? `stock-${stock}` : photoIds.get(clip), ...o })).filter((g) => hasRoll(g.roll))
+      ...items.big.filter(wanted).map(({ y: at = y, film: _f, ...o }) => makeWord(at, { color: "#ffffff", echo: false, ...o })),
+      ...items.broll.filter(wanted).map(({ film: _f, search, clip, stock, ...o }) => ({ id: uid(), text: search || "Your clip", roll: stock ? `stock-${stock}` : photoIds.get(clip), ...o })).filter((g) => hasRoll(g.roll))
         .map((g) => ({ ...g, end: Math.min(g.end, g.start + Math.max(1, rollLength(g.roll) - 0.05)) })),
-      ...items.icons.filter(wanted).map((o) => makeCard({ color, ...o })),
-      ...items.scenes.filter(wanted).map(({ photo, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
-      ...items.sounds.filter(wanted).map((o) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
+      ...items.icons.filter(wanted).map(({ film: _f, ...o }) => makeCard({ color, ...o })),
+      ...items.scenes.filter(wanted).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
+      ...items.sounds.filter(wanted).map(({ film: _f, ...o }) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
+      ...(SOUNDS[`music-${music}`] && !off.has("sounds") && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ sound: `music-${music}`, start: 0, end: total, vol: 0.12, duck: true, auto: true, from: "music" })] : []),
     ].sort((a, b) => a.start - b.start);
   });
   undoStack.length = Math.min(depth, undoStack.length);
@@ -3445,8 +3493,8 @@ const colour = colourPanel($("colour"), {
   P: () => P, change, input, choice, button, field, say, task, repaint, picture, view, drag, offered, gone,
   busy: () => busy, exporting: () => exporting, free: () => { busy = false; }, // a task hands over to a change that can be undone
   clip: () => locate(P.clips, T)?.clip,
-  moment: () => { const at = locate(P.clips, T); return at && { mediaId: at.clip.mediaId, src: at.src, zoom: closeness(at.clip, T) }; },
-  plain: () => cleanFrame(closeness(locate(P.clips, T)?.clip, T)),
+  moment: () => { const at = locate(P.clips, T); return at && { mediaId: at.clip.mediaId, src: at.src, zoom: closeness(at.clip, T, at.src), mid: at.clip.mid }; },
+  plain: () => { const at = locate(P.clips, T); return cleanFrame(closeness(at?.clip, T, at?.src), at?.clip.mid); },
   time: () => ({ t: T, total, text: `${clock(T)} / ${clock(total)}` }),
   seek: (t) => { stop(); show(t); },
   toClip: (id) => { stop(); show(clipStart(P.clips, P.clips.findIndex((c) => c.id === id)) + 0.01).then(() => colour.render(true)); },

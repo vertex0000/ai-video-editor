@@ -23,6 +23,8 @@ export const TEMPLATES = {
   title3d: { label: "3D title", group: "Text", fields: ["text", "sub", "photo"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#12c4c2", color: "#ff4fa6", back: "rays" }, start: { text: "Before\nlaunch", sub: "", y: 0.22, photoSize: 1 }, thumb: { y: 0.5 } },
   tiles: { label: "Day tiles", group: "Numbers", fields: ["lines", "text"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#ff86d2", color: "#14bdbb", back: "beach" }, start: { text: "Sold out", lines: "Day | 1\nDay | 2\nDay | 3", y: 0.24 }, thumb: { y: 0.5 } },
   ticket: { label: "Ticket", group: "Text", fields: ["text", "sub"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#ff86d2", color: "#ff3f9e", back: "beach" }, start: { text: "Admit one", sub: "Tonight only", y: 0.26 }, thumb: { y: 0.5 } },
+  paper: { label: "Paper page", group: "Text", fields: ["text", "sub", "image"], captions: false, look: { bg: "#f3f0ea", color: "#8a3df0", back: "plain" }, start: { text: "What nobody\ntells you", sub: "about this", y: 0.47 }, thumb: { y: 0.5 } },
+  ending: { label: "Ending", group: "Text", fields: ["text", "sub", "image"], captions: false, look: { bg: "#0d0e12", color: "#ffd21f", back: "plain" }, start: { text: "See you\nsoon", sub: "Follow for more", y: 0.47 }, thumb: { y: 0.5 } },
   kinetic: { label: "Bold lines", group: "Text", fields: ["text"], captions: false, look: { bg: "#f3f0ff", color: "#5b3df5", back: "glow" }, start: { text: "Attention\nis expensive" } },
   highlight: { label: "Marker", group: "Text", fields: ["text"], captions: false, look: { bg: "#fbf8f0", color: "#ffd93b", back: "plain" }, start: { text: "Read this\none more time" }, thumb: { text: "Read\nthis twice" } },
   swap: { label: "Old to new", group: "Text", fields: ["text"], captions: false, look: { bg: "#15171c", color: "#ff7a45", back: "plain" }, start: { text: "Guessing\nTesting" } },
@@ -561,6 +563,88 @@ const DRAW = {
       }
       ctx.restore();
     });
+  },
+
+  paper(ctx, g, th, u, age, room, image) { // a tilted black and white photo, capitals over its edge, handwriting under it
+    const lines = g.text.toUpperCase().split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 3);
+    const high = image ? Math.min(u * 0.92, room * 1.02) : 0, wide = image ? Math.min(u * 0.74, high * 1.3) : 0;
+    if (image) {
+      const p = out(age / 0.45), grow = 1.02 + Math.min(0.08, age * 0.018), k = Math.max(wide / image.width, high / image.height) * grow;
+      ctx.save();
+      ctx.globalAlpha *= p;
+      ctx.translate(0, (1 - p) * u * 0.08);
+      ctx.rotate(-0.045 + age * 0.004);
+      ctx.shadowColor = "rgba(20,16,10,0.3)";
+      ctx.shadowBlur = u * 0.05;
+      ctx.shadowOffsetY = u * 0.02;
+      ctx.fillStyle = "#ddd";
+      box(ctx, -wide / 2, -high / 2, wide, high, u * 0.045);
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.clip();
+      ctx.filter = "grayscale(1) contrast(1.12)";
+      ctx.drawImage(image, (-image.width * k) / 2, (-image.height * k) / 2, image.width * k, image.height * k);
+      ctx.restore();
+    }
+    const sizes = lines.map((l) => fit(ctx, l, "anton", u * (image ? 0.17 : 0.25), u * 0.86)), all = sizes.reduce((a, s) => a + s * 1.12, 0);
+    let y = image ? -high / 2 - all * 0.78 : -all / 2;
+    lines.forEach((l, i) => {
+      const p = out((age - 0.18 - i * 0.14) / 0.4);
+      setFont(ctx, "anton", sizes[i]);
+      y += sizes[i] * 0.56;
+      ctx.save();
+      ctx.globalAlpha *= p;
+      ctx.fillStyle = i === lines.length - 1 ? g.color : th.ink;
+      ctx.fillText(l, 0, y + (1 - p) * sizes[i] * 0.4);
+      ctx.restore();
+      y += sizes[i] * 0.56;
+    });
+    if (g.sub) {
+      const p = clamp((age - 0.5) / 0.5), size = fit(ctx, g.sub, "hand", u * 0.15, u * 0.8), at = image ? high / 2 + size * 0.55 : all / 2 + size * 0.7, w = ctx.measureText(g.sub).width;
+      ctx.save(); // it is written from the left to the right
+      ctx.beginPath();
+      ctx.rect(-w / 2 - size * 0.3, at - size, (w + size * 0.6) * p, size * 2);
+      ctx.clip();
+      ctx.fillStyle = image ? g.color : th.ink;
+      ctx.fillText(g.sub, 0, at);
+      ctx.restore();
+    }
+    [[-0.41, -0.5, 1], [0.42, -0.36, 0.7], [0.4, 0.5, 0.85]].forEach(([sx, sy, k], i) => { // small stars
+      const p = spring((age - 0.35 - i * 0.12) / 0.4), r = u * 0.03 * k * Math.max(0, p), cx = sx * u, cy = sy * Math.max(high, all * 1.2);
+      ctx.fillStyle = g.color;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      for (const [ax, ay] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) ctx.quadraticCurveTo(cx, cy, cx + ax * r, cy + ay * r);
+      ctx.fill();
+    });
+  },
+
+  ending(ctx, g, th, u, age, room, image) { // the last line, and one thing to do
+    const lines = g.text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 3), logo = image ? u * 0.24 : 0;
+    const sizes = lines.map((l) => fit(ctx, l, "inter", u * 0.15, u * 0.84)), all = sizes.reduce((a, s) => a + s * 1.1, 0);
+    let y = -(all + logo * 1.3 + (g.sub ? u * 0.2 : 0)) / 2;
+    if (image) {
+      const p = spring(age / 0.5), k = Math.min(logo / image.height, (u * 0.5) / image.width);
+      ctx.save();
+      ctx.translate(0, y + logo / 2);
+      ctx.scale(0.8 + 0.2 * p, 0.8 + 0.2 * p);
+      ctx.globalAlpha *= clamp(age / 0.2);
+      ctx.drawImage(image, (-image.width * k) / 2, (-image.height * k) / 2, image.width * k, image.height * k);
+      ctx.restore();
+      y += logo * 1.3;
+    }
+    lines.forEach((l, i) => {
+      const p = out((age - 0.12 - i * 0.12) / 0.4);
+      setFont(ctx, "inter", sizes[i]);
+      y += sizes[i] * 0.55;
+      ctx.save();
+      ctx.globalAlpha *= p;
+      ctx.fillStyle = th.ink;
+      ctx.fillText(l, 0, y + (1 - p) * sizes[i] * 0.5);
+      ctx.restore();
+      y += sizes[i] * 0.55;
+    });
+    if (g.sub) label(ctx, g.sub, y + u * 0.13, u * 0.062, g.color, th.on, spring((age - 0.45) / 0.4), u * 0.8);
   },
 
   kinetic(ctx, g, th, u, age, room) {

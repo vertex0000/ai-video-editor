@@ -9,7 +9,7 @@ import av
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from . import polish
+from . import polish, room
 from .beats import find_beats
 from .transcribe import load_transcript, transcribe
 
@@ -39,15 +39,15 @@ def _upright(frame) -> Image.Image:
     return img.rotate(turn, expand=True) if turn else img
 
 
-def _pictures(path: str) -> tuple[list[tuple[float, Image.Image]], list[float], float]:
-    """Evenly spaced pictures plus one after each change of shot. Returns (pictures, shot changes, length)."""
+def _pictures(path: str, see=None) -> tuple[list[tuple[float, Image.Image]], list[float], float]:
+    """Evenly spaced pictures plus one after each change of shot. see(t, picture) gets more of them, about two a second. Returns (pictures, shot changes, length)."""
     shots, seen, before = [], [], None
     with av.open(path) as f:
         stream = f.streams.video[0]
         stream.thread_type = "AUTO"
         length = float(f.duration or 0) / av.time_base
         every = max(0.5, length / MAX_PICTURES)
-        first = next_look = next_keep = None
+        first = next_look = next_keep = next_see = None
         for frame in f.decode(stream):
             if frame.time is None:
                 continue
@@ -63,6 +63,9 @@ def _pictures(path: str) -> tuple[list[tuple[float, Image.Image]], list[float], 
             before = small
             if jump and (not shots or t - shots[-1] > 0.5):
                 shots.append(round(t, 2))
+            if see and (next_see is None or t >= next_see or jump):
+                see(t, img)
+                next_see = t + max(0.5, length / 400)
             if next_keep is None or t >= next_keep or jump:
                 img.thumbnail((500, 533))
                 seen.append((t, img, jump))
@@ -171,9 +174,10 @@ def _brief(name: str, words: list[dict], sound: np.ndarray, shots: list[float], 
 
 
 def watch(path: str, model_size: str = "auto", language: str | None = None, transcript_json: str | None = None, words: list[dict] | None = None, on_status=lambda text, value=None: None) -> dict:
-    """words: what is said, if that is known already; an empty list to leave the speech out. Returns { words, length, brief (text for Claude), sheets (JPEG bytes), upright, shots (where a new one starts), levels (see polish.py) }."""
-    on_status("Looking at the picture")
-    pictures, shots, length = _pictures(path)
+    """words: what is said, if that is known already; an empty list to leave the speech out. Returns { words, length, brief (text for Claude), sheets (JPEG bytes), upright, shots (where a new one starts), levels (see polish.py), rooms (see room.py), music (is there any), size (of the pictures) }."""
+    on_status("Looking at the picture, and finding faces and free room")
+    rooms: list[dict] = []
+    pictures, shots, length = _pictures(path, lambda t, img: rooms.append(room.measure(t, img)))
     if not pictures:
         raise ValueError("This file has no picture in it.")
     sound = _sound(path)
@@ -185,5 +189,7 @@ def watch(path: str, model_size: str = "auto", language: str | None = None, tran
     elif len(sound):
         heard = transcribe(path, model_size=model_size, language=language, save_json=False, on_status=on_status)
     words = [{"word": w["word"], "start": w["start"], "end": min(w["end"], length)} for w in heard["words"] if w["start"] < length]
+    rooms, music = room.settle(rooms, shots), polish.has_music(sound, words)
     brief = _brief(Path(path).name, words, sound, shots, length, pictures[0][1].size, heard.get("language", "unknown"))
-    return {"words": words, "length": length, "brief": brief, "sheets": _sheets(pictures), "upright": pictures[0][1].height > pictures[0][1].width, "shots": shots, "levels": polish.levels(sound, words)}
+    brief += f"\n\n{room.describe(rooms, length)}\nMUSIC IN THE VIDEO: {'yes, so leave \"clean\" and \"music\" out' if music else 'none found'}"
+    return {"words": words, "length": length, "brief": brief, "sheets": _sheets(pictures), "upright": pictures[0][1].height > pictures[0][1].width, "shots": shots, "levels": polish.levels(sound, words), "rooms": rooms, "music": music, "size": pictures[0][1].size}

@@ -9,6 +9,8 @@ const style = (label, layout, font, highlight, maxWords, more = {}) => ({
 export const STYLES = {
   stack: style("Stack", "stack", "inter", "#d4f53c", 5),
   tall: style("Tall", "stack", "inter", "#ffffff", 5, { keyFont: "anton", keyUpper: true, keyMax: 0.42, glow: 0.5 }),
+  headline: style("Headline", "stack", "inter", "#ffffff", 5, { keyFont: "anton", keyUpper: true, keyMax: 0.5, smallFont: "hand", glow: 0.1 }),
+  note: style("Note", "note", "inter", "#e85bd0", 4, { glow: 0.1 }),
   strike: style("Strike", "stack", "inter", "#f03a35", 4, { strike: true, glow: 0.1 }),
   steel: style("Steel", "stack", "inter", "#e4e6e9", 4, { keyUpper: true, metal: true, glow: 0.1 }),
   neon: style("Neon", "flow", "inter", "#2fe07a", 5, { glow: 1 }),
@@ -242,7 +244,7 @@ export const bare = (word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}%]+
 /** Does this word carry meaning, rather than being filler? */
 export function isStrong(word) {
   const text = bare(word);
-  return text.length >= 4 && !SMALL_WORDS.has(text.toLowerCase().replace(/['’]/g, ""));
+  return /\p{N}/u.test(text) || text.length >= 4 && !SMALL_WORDS.has(text.toLowerCase().replace(/['’]/g, ""));
 }
 
 /** Index of the word that carries the phrase: the one Claude marked, else the longest that isn't filler, or -1. */

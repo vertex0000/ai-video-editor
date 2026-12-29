@@ -5,10 +5,69 @@ from __future__ import annotations
 
 import numpy as np
 
+from .beats import find_beats
+
 RATE = 16000
 FRAME = RATE // 50
 MOST = 9.0  # dB, up or down
 ENOUGH = 1.0  # dB; smaller differences are how people talk
+
+
+LOUD = -14.0  # LUFS, how loud reels are; music and effects come on top
+MOST_UP = 20.0
+
+
+def _weight(f: np.ndarray) -> np.ndarray:
+    """How strongly the ear hears each frequency (the two filters of ITU-R BS.1770, given for 48 kHz)."""
+    z = np.exp(-2j * np.pi * f / 48000)
+    shelf = (1.53512485958697 - 2.69169618940638 * z + 1.19839281085285 * z**2) / (1 - 1.69065929318241 * z + 0.73248077421585 * z**2)
+    deep = (1 - 2 * z + z**2) / (1 - 1.99004745483398 * z + 0.99007225036621 * z**2)
+    return np.abs(shelf * deep)
+
+
+def loudness(sound: np.ndarray) -> float | None:
+    """In LUFS, as played from two speakers. None if it is silent."""
+    parts = []
+    for i in range(0, len(sound), RATE * 60):  # a minute at a time, to spare the memory
+        x = sound[i:i + RATE * 60]
+        parts.append(np.fft.irfft(np.fft.rfft(x) * _weight(np.fft.rfftfreq(len(x), 1 / RATE)), len(x)).astype(np.float32))
+    x = np.concatenate(parts) if parts else np.zeros(0, np.float32)
+    step = RATE // 10
+    n = len(x) // step
+    if n < 4:
+        return None
+    tenth = (x[:n * step].reshape(n, step) ** 2).mean(1)
+    power = np.convolve(tenth, np.ones(4) / 4, "valid") * 2  # blocks of 0.4 s, two speakers
+    say = lambda p: -0.691 + 10 * np.log10(p + 1e-12)  # noqa: E731
+    power = power[say(power) > -70]
+    if not len(power):
+        return None
+    power = power[say(power) > say(power.mean()) - 10]
+    return float(say(power.mean()))
+
+
+def has_music(sound: np.ndarray, words: list[dict]) -> bool:
+    """Is there music under or between the words? Notes hold their pitch for a while and then change; noise and a fan don't."""
+    if find_beats(sound)[1]:
+        return True
+    size, hop, seen, end = 4096, 1600, [], 0.0
+    shape = np.hanning(size)
+    f = np.fft.rfftfreq(size, 1 / RATE)
+    band = (f > 150) & (f < 2000)
+    for w in [*words, {"start": len(sound) / RATE, "end": 0.0}]:
+        part = sound[int((end + 0.12) * RATE):int(max(0, w["start"] - 0.08) * RATE)]
+        for i in range(0, len(part) - size, hop):
+            power = np.abs(np.fft.rfft(part[i:i + size] * shape))[band] ** 2
+            total = power.sum()
+            if total > 1e-4:
+                top = np.argsort(power)[-6:]
+                near = np.unique(np.clip(np.concatenate([top - 1, top, top + 1]), 0, len(power) - 1))
+                seen.append((power[near].sum() / total, int(np.argmax(power))))
+        end = max(end, w["end"])
+    if len(seen) < 12:
+        return False
+    clear = [peak for share, peak in seen if share > 0.6]
+    return len(clear) > len(seen) * 0.5 and len({p // 2 for p in clear}) >= 3
 
 
 def _db(x: float) -> float:
@@ -27,9 +86,9 @@ def _stretches(words: list[dict]) -> list[tuple[float, float]]:
 
 
 def levels(sound: np.ndarray, words: list[dict]) -> dict | None:
-    """How much louder or softer each stretch of speech has to play to be as loud as the others.
+    """How much louder or softer each stretch of speech has to play to be as loud as the others, and all of it as loud as a reel.
 
-    { points: [[second, factor], ...] (straight lines between them), spread: dB between soft and loud ones before }, or None if it is even.
+    { points: [[second, factor], ...] (straight lines between them), spread: dB between soft and loud ones before, was: LUFS before }, or None if nothing has to change.
     """
     found = []
     for start, end in _stretches(words):
@@ -42,22 +101,27 @@ def levels(sound: np.ndarray, words: list[dict]) -> dict | None:
         level = _db(float(np.sqrt((loud ** 2).mean())))
         if level > -55:
             found.append((start, end, level, float(np.abs(part).max())))
-    if len(found) < 2:
-        return None
+    if not found:  # nobody speaks: the whole sound by one amount
+        was = loudness(sound)
+        up = min(12.0, LOUD - was) if was is not None else 0
+        return {"points": [[0, round(10 ** (up / 20), 3)]], "spread": 0, "was": round(was, 1)} if abs(up) > 1.5 else None
     usual = float(np.median([f[2] for f in found]))
-    points, moved = [], False
+    points = []
     for start, end, level, peak in found:
         change = usual - level
         change = 0.0 if abs(change) < ENOUGH else max(-MOST, min(MOST, change * 0.9))
         factor = 10 ** (change / 20)
         if factor > 1:
             factor = max(1.0, min(factor, 0.97 / max(peak, 1e-6)))  # never so loud that it crackles
-        moved |= abs(factor - 1) > 0.1
         points += [[round(start, 2), round(factor, 3)], [round(end, 2), round(factor, 3)]]
-    if not moved:
+    at = np.arange(len(sound)) / RATE
+    was = loudness(sound * np.interp(at, [p[0] for p in points], [p[1] for p in points]).astype(np.float32))
+    up = 10 ** (max(-12.0, min(MOST_UP, LOUD - was)) / 20) if was is not None else 1.0  # the editor's limiter catches the peaks
+    points = [[t, round(v * up, 3)] for t, v in points]
+    if all(abs(v - 1) < 0.1 for _, v in points):
         return None
     low, high = np.percentile([f[2] for f in found], [10, 90])
-    return {"points": points, "spread": round(float(high - low), 1)}
+    return {"points": points, "spread": round(float(high - low), 1), "was": round(was, 1) if was is not None else None}
 
 
 def clean_cuts(cuts: list[dict], words: list[dict], length: float) -> list[dict]:

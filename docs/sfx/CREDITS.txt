@@ -1,0 +1,6 @@
+Recorded sounds from the default kit of github.com/Barty-Bart/motion-graphics (skills/sound-effects), all CC0 1.0 according to its manifest:
+whoosh.ogg  "Whoosh" by qubodup
+click.ogg   "Classic Click" by adh.dreaming
+pop.ogg     "POP SFX Neutral" by ethernel0
+riser.ogg   "Cinematic Riser #3 subtle"
+The rules for motion graphics in src/ai_video_editor/plan.py follow the ideas of the same project (MIT), in our own words.

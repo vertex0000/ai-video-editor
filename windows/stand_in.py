@@ -27,9 +27,10 @@ elif "There is no picture this time" in prompt:
 elif "You cut Shorts out of a long video" in prompt:
     answer = {"about": "Two good moments", "look": {"style": "bold"}, "shorts": [{"title": "The first half", "why": "It opens strong", "words": [0, 19]}, {"title": "The second half", "why": "It ends well", "words": [20, 39]}]}
 elif "You are the director" in prompt:
-    answer = {"about": "A team test", "look": {"style": "clean"}, "shots": [{"start": 0, "end": 5, "seen": "a test picture", "cuts": "take the pause out"}]}
+    answer = {"about": "A team test", "look": {"style": "clean", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "shots": [{"start": 0, "end": 5, "seen": "a test picture", "cuts": "take the pause out"}]}
 elif "You are one of a team of agents" in prompt:
-    answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {})}
+    answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {}),
+              **({"key": [0, 3]} if "You look after the captions" in prompt else {}), **({"sounds": [{"at": 2, "sound": "pop"}, {"at": 2.1, "sound": "ding"}]} if "You make the sound" in prompt else {})}
 elif "You are the senior editor who checks" in prompt:
     answer = {"note": "It was fine"}
 elif "This is a chat about the edit" in prompt and "kaunsa" in wish:

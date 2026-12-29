@@ -25,7 +25,7 @@ export const gradeFrom = (id) => {
   return { look: id, strength: 1, ...rest, nodes };
 };
 /** Where a window is at one moment: moved, turned and sized along with what was tracked, and with the zoom of the video. */
-export function windowAt(w, { mediaId, src, zoom = 1 }) {
+export function windowAt(w, { mediaId, src, zoom = 1, mid = [0.5, 0.5] }) {
   let { x, y } = w, k = zoom, turn = 0;
   const path = w.track?.[mediaId];
   if (path?.length) {
@@ -37,7 +37,7 @@ export function windowAt(w, { mediaId, src, zoom = 1 }) {
     k *= mix(3, 1);
     turn = mix(4, 0);
   }
-  return { ...w, x: 0.5 + (x - 0.5) * zoom, y: 0.5 + (y - 0.5) * zoom, w: w.w * k, h: w.h * k, rotate: (w.rotate || 0) + turn };
+  return { ...w, x: mid[0] + (x - mid[0]) * zoom, y: mid[1] + (y - mid[1]) * zoom, w: w.w * k, h: w.h * k, rotate: (w.rotate || 0) + turn };
 }
 
 // Every round picture of colours is turned as on a vectorscope: red at the top left, yellow at the left, blue at the right.

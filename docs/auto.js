@@ -36,7 +36,7 @@ function clipAt(clips, mediaId, t) {
  */
 export function buildEdit(plan, words, mediaId, duration, now = null, jumps = []) {
   const full = [{ id: uid(), mediaId, s: 0, e: duration }];
-  const clips = now || easeJumps(cutUp(plan, full, mediaId), jumps);
+  const clips = now || moveCamera(easeJumps(cutUp(plan, full, mediaId), jumps), plan.camera || [], mediaId);
   const place = (kind) => remapItems((plan[kind] || []).map((o) => ({ ...o, from: `${kind}:${JSON.stringify(o)}` })), full, clips);
   return { clips, words: planWords(words, plan), scenes: place("scenes"), big: place("big_words"), icons: place("icons"), broll: place("broll"), sounds: place("sounds") };
 }
@@ -50,6 +50,18 @@ function easeJumps(clips, jumps) {
     if (before && jumps.some((t) => Math.abs(t - c.s) < 0.03)) near = !near;
     else if (before && Math.abs(before.e - c.s) > 0.05) near = false; // another shot
     return near ? { ...c, near: CLOSER } : c;
+  });
+}
+
+/** Slow moves towards the face, or a closer picture for one moment. A move goes on through the cuts inside it. */
+function moveCamera(clips, camera, mediaId) {
+  if (!camera.length) return clips;
+  const edges = camera.flatMap((c) => [c.start, c.end]);
+  return splitAtSource(clips, mediaId, [...new Set(edges)].sort((a, b) => a - b), 0.4).map((c) => {
+    const o = camera.find((q) => (c.s + c.e) / 2 >= q.start && (c.s + c.e) / 2 < q.end);
+    if (!o) return c;
+    const far = 1 + Math.min(0.12, 0.022 * (o.end - o.start)), way = { in: [1, far], out: [far, 1], close: [1, 1.04] }[o.move];
+    return { ...c, ...(o.move === "close" && { near: 1.2 }), ...(way && { mid: o.at || [0.5, 0.4], push: { a: o.start, b: o.end, from: way[0], to: way[1] } }), ...(o.dim && { dim: true }) };
   });
 }
 

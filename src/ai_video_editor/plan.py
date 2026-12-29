@@ -16,6 +16,8 @@ STYLES = {
     "duo": "two slanted lines in capitals, white then coloured", "curve": "serif text on a curve", "count": "a number large beside its words",
     "punch": "big capitals, zooms and whooshes", "bigword": "soft captions with small zooms", "clean": "plain, spoken word coloured",
     "bold": "big capitals, spoken word coloured", "minimal": "one white word at a time", "boxed": "on a dark box, for busy pictures",
+    "headline": "one huge condensed word with small handwritten words above it, like the title of a film; with behind the huge word stands behind the speaker's head and the rest is written at the chest",
+    "note": "one or two white words, and under them a line of handwriting in the accent colour, at the height of the chest; calm and personal, good for a talking head",
     "pill": "dark words on a white pill low in the picture, the spoken word on a coloured pill; goes with the teal and pink themes",
 }
 FONTS = ["inter", "montserrat", "poppins", "anton", "bebas", "serif", "hand", "exo"]
@@ -24,14 +26,19 @@ SOUNDS = {  # the same names as in docs/sounds.js
     "whoosh": "fast movement", "swipe": "something slides in", "drop": "a water drop, for a small point", "pop": "something appears",
     "click": "a tap or a choice", "ding": "right, done, a good idea", "bell": "attention, a reminder", "cash": "money comes in or is spent",
     "sparkle": "magic, something new or beautiful", "shutter": "a photo", "typing": "text being typed", "boom": "a heavy moment, a big number",
-    "riser": "tension before a reveal (1.6 s, starts before it)", "wrong": "a mistake, a no",
+    "riser": "tension before a reveal (2 s, so it starts 2 s before it)", "wrong": "a mistake, a no",
 }
+GRADES = re.findall(r'^  "colour-([\w-]+)": \{ label', (WEB / "grade.js").read_text(encoding="utf-8"), re.M)
+MOVES = {"in": "comes slowly closer", "out": "goes slowly back", "close": "stands clearly closer for this moment, like a second camera", "still": "doesn't move"}
+MUSIC = {"calm": "soft slow chords", "beat": "a light steady beat"}
 THEMES = ["green", "purple", "blue", "light", "teal", "pink"]
-PHOTO_TEMPLATES = ["title3d"]
+PHOTO_TEMPLATES = ["title3d", "paper", "ending"]
 TEMPLATES = {  # name: (what it shows, the texts it needs, the texts it can have)
     "title3d": ("huge slanted 3D letters dropping in, 1 or 2 short lines with \\n between, the second one yellow; a number counts up; sub is a small label above", ["text"], ["sub"]),
     "tiles": ("tiles unfolding one by one for days, dates or a countdown; every line is \"small word | number\", text is a short 3D line under them", ["lines"], ["text"]),
     "ticket": ("a cinema ticket with a short text; sub is small above it", ["text"], ["sub"]),
+    "paper": ("a quiet page of light paper with a tilted black and white photo and a short line in capitals over its edge; sub is a few handwritten words under it. The photo is a picture from the video itself: \"at\" is the second to take it from, one where the person or the thing is seen well", ["text"], ["sub"]),
+    "ending": ("the last thing the viewer sees: a last line (text) and one thing to do (sub, on a button)", ["text"], ["sub"]),
     "kinetic": ("a strong short line in big moving text; \\n between lines, the last one is coloured", ["text"], []),
     "search": ("an AI search bar typing a question that is asked", ["text"], ["sub"]),
     "stat": ("one number counting up; sub says what it is", ["text", "sub"], []),
@@ -59,13 +66,14 @@ def icons() -> list[str]:
 
 SHAPE = {  # what a plan consists of
     "about": '"2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video\'s."',
-    "look": '{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition, "clean": true takes noise out of the sound}',
+    "look": '{"style": one of STYLES, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, headline, strike, steel only), "zoom": 1-1.2 zoom on every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition, "clean": true takes noise out of the sound, "grade": one of GRADES or "" for the colours of the whole video, "music": one of MUSIC or "" for soft music under the voice}',
+    "camera": '[{"words": [0, 12], "move": one of MOVES, "dim": true darkens the background behind the person}]',
     "fixes": '[{"words": [3, 5], "text": "what was really said"}]',
-    "key": "[positions of the words that carry the meaning, about one per caption]",
+    "key": "[positions of the words that carry the meaning, at most one per caption]",
     "cuts": '[{"start": 4.1, "end": 5.0, "why": "pause"}]',
     "transitions": '[{"at": 12.4, "type": one of TRANSITIONS}]',
     "scenes": '[{"tpl": one of TEMPLATES, "words": [20, 27], "theme": one of THEMES (optional), "color" and "bg": "#rrggbb" (optional), ...its texts}]',
-    "big_words": '[{"text": "FREEDOM", "words": [30, 33], "behind": true}]',
+    "big_words": '[{"text": "FREEDOM", "sub": "a few small handwritten words above it (optional)", "words": [30, 33], "behind": true}]',
     "icons": '[{"word": 14, "icon": "banknote", "text": "Money", "x": 0.2, "y": 0.25}]',
     "broll": '[{"search": "counting cash close up", "words": [20, 27]}, {"clip": "clip-1", "words": [31, 36]}]',
     "sounds": '[{"word": 14, "sound": one of SOUNDS, "vol": 0.1-0.8}, {"at": 12.4, "sound": "boom"}]',
@@ -76,6 +84,8 @@ def _lists() -> list[tuple[set, str]]:
     return [
         ({"look"}, f"STYLES: {'; '.join(f'{k} ({v})' for k, v in STYLES.items())}"),
         ({"look"}, f"FONTS: {', '.join(FONTS)} (leave out to keep the style's own)"),
+        ({"look"}, f"GRADES: {', '.join(GRADES)}\nMUSIC: {'; '.join(f'{k} ({v})' for k, v in MUSIC.items())}"),
+        ({"camera"}, f"MOVES: {'; '.join(f'{k} ({v})' for k, v in MOVES.items())}"),
         ({"transitions"}, f"TRANSITIONS: {', '.join(TRANSITIONS)}"),
         ({"sounds", "look"}, f"SOUNDS: {'; '.join(f'{k} ({v})' for k, v in SOUNDS.items())}"),
         ({"scenes"}, f"THEMES: {', '.join(THEMES)} (the first three are dark with a glow; teal and pink are a bright Miami pair with sun rays and a beach, made for title3d, tiles and ticket: change between the two from scene to scene. Without a theme each template keeps its own colours. Keep the scenes of one video in one family of colours that suits it)"),
@@ -87,13 +97,24 @@ def _lists() -> list[tuple[set, str]]:
 RULES = [  # (the parts of a plan it is about, or nothing for all of them; the rule)
     (set(), "Read the pictures. Keep captions, icons and big words off faces and off text that is already in the video. x and y are the middle of an icon, scene or big word, 0 to 1 from the left and the top; leave them out of scenes and big words unless something is in the way."),
     ({"look"}, '"clean" takes steady background noise (a fan, traffic, hiss) out of the whole sound, on the user\'s computer. It would take music and wanted atmosphere out too. Set it when the user asks for it, or when the sound between the words is less than 25 dB under the speech and nothing tells you that this is music or belongs there; then say so in "about".'),
+    ({"look"}, "One look for the whole video: at most three fonts, and one accent colour for captions, scenes and graphics, best taken from something in the picture (clothes, the product). It has to stand out clearly from what is behind the captions: light colours on dark pictures, dark or strong ones on bright pictures."),
+    ({"look"}, '"grade" suits the mood and keeps skin natural: teal-orange or cinema for most talking videos, clean for products and food, moody for serious ones; "" when the colours are already made. "music" only when nobody asked for silence, there is no music in the video, and the video is a reel, an ad or a story; never under something sad unless it is calm.'),
+    ({"camera"}, 'A talking head should never stand still for long: give nearly every shot a slow "in" or "out", change between them, and use "close" for the one or two sentences that matter most, for 1.5 to 4 seconds. "still" where something moves by itself or has to be read. "dim" only with a big word behind the person or on the strongest line, at most twice.'),
     ({"fixes", "key"}, 'Captions show the words by themselves; do not write them again. Use "fixes" for misheard words, names, spelling and full stops (a full stop also ends a caption). Keep the speaker\'s language and meaning; Hindi stays Hinglish in Roman letters, with English words in their usual English spelling.'),
+    ({"key"}, 'A key word carries the meaning when it stands alone: a thing, a name, a number, a strong verb or feeling. Never a filler or connecting word (just, even, now, my, the, and, really, very; bas, bhi, toh, hai, aur). A caption with nothing but such words gets no key word. Not in every caption: leave some quiet, so that the big ones count.'),
+    ({"cuts"}, 'Every sentence has to make sense after the cut: never take out a "not", a name or the end of a thought. Cut in the pause between two sentences.'),
     ({"cuts"}, "Cut long pauses, false starts and repeats. Leave about 0.1 s around words, and never cut into a word you keep. Leave pauses that carry feeling or show something."),
     ({"transitions"}, "Transitions belong where the subject, place or shot changes, not on every cut. Use one or two kinds."),
-    ({"icons"}, '"icons": when a word names something that can be pictured (money, time, phone, a place, a feeling), show it as that word is said. Choose by meaning in the sentence, not by the word alone. Leave at least a second between them, and none during a scene.'),
+    ({"icons"}, '"icons": when a word names something that can be pictured (money, time, phone, a place, a feeling) and it can NOT be seen in the video at that moment, show it as that word is said. Never on a face or on the product, and no text that repeats the big word of the caption. Choose by meaning in the sentence, not by the word alone. Leave at least a second between them, and none during a scene.'),
+    ({"scenes", "big_words"}, 'The video itself comes first: text goes over it, in the free room. Cover it with a full-screen scene only when the line describes something that has to be seen to be understood and the picture shows nothing useful: never when the director wrote "keep", never in the first second, never on an emotional line. Between two scenes the speaker is seen for at least 2 seconds.'),
+    ({"scenes", "big_words"}, 'One idea at a time, and only one thing that moves: first the thing, then its label beside it, a list line by line as it is spoken. Movements are quick and settle once; nothing keeps bouncing, glowing or spinning. No template talk ("Did you know?"), only words from this video.'),
+    ({"big_words"}, 'For a number, a name or the one word of a sentence, a big word behind the person is stronger than a scene: "9/10", "MICROMANAGING" with the "sub" "the truth about". One to three words, at most one every 6 seconds.'),
+    ({"scenes"}, 'If the speaker says what to do at the end (order, follow, comment, call, visit), or the video sells something, close with one "ending" scene over the last 2 seconds: the last line and that one action in their words. Never make up an address, a link or an offer.'),
     ({"scenes"}, '"scenes" cover the picture, so use them where the speech explains, counts, lists or asks, and not where the picture itself matters. Usually 1 to 5 seconds, together under 40% of the video, never overlapping. "behind": true keeps the speaker in front of a kinetic or title3d scene.'),
     ({"big_words"}, '"big_words" sit behind a person facing the camera, for the few strongest moments. Give them a "color" that stands out from the background there, and a word the caption is not already showing large.'),
     ({"broll"}, '"broll" shows another video over the whole picture while the speech goes on, 1.5 to 4 seconds each, where the words name something that can be filmed and the picture shows only the speaker. "search" finds a free stock clip: 2 to 4 English words for a common thing that can be seen (hands counting cash, busy city street), never a name, a brand, a certain person or an idea. Not in the first 2 seconds, never during a scene, at most one every 6 seconds, together under 30% of the video. No icon or big word at the same time.'),
+    ({"broll"}, "A clip has to show exactly what the words say. The same thing is never shown twice, and nothing that the video already shows."),
+    ({"sounds"}, "Every sound belongs to a change that is seen at that moment, and starts with it: a whoosh with something that moves in, a pop or a click with something small, a boom with the strongest word. When the video ends without speech, let one soft sound close it."),
     ({"sounds"}, '"sounds" make a moment land: when an icon, scene or big word appears, or when a word or something in the picture calls for one (money: cash, a photo: shutter, a wrong answer: wrong). Choose by meaning. Usually one every 3 to 6 seconds at most, "vol" 0.2-0.4 under speech, never two at once, and none in sad or serious moments. You cannot hear the video, only its words and how loud it is, so do not claim to have listened to it.'),
     (set(), 'Everything on screen must come from this video. Never make up a number, price, result, quote or chat. Every number has to be among the spoken words; if it was said in words, add "said": "fifty percent" with the exact words.'),
     (set(), "Match the energy: calm speech gets few, soft effects; fast speech can take more."),
@@ -117,8 +138,8 @@ def details(keys, photos=(), stock: bool = False) -> str:
     text = "\n".join(t for about, t in _lists() if about & keys)
     text += "\n\nWhat makes it good:\n" + "\n".join(f"- {t}" for about, t in RULES if not about or about & keys)
     if photos and "scenes" in keys:
-        text += (f"\n- The user gave photos for this video: {', '.join(photos)}. A title3d scene can have one: \"photo\": \"{photos[0]}\". It stands on the lower edge, "
-                 "in front of the title. Use each where the speech is about what it shows, and do not say it shows something it does not.")
+        text += (f"\n- The user gave photos for this video: {', '.join(photos)}. A title3d, paper or ending scene can have one: \"photo\": \"{photos[0]}\". In title3d it stands on the lower edge "
+                 "in front of the title, in paper it takes the place of the picture from the video, and an ending can have the logo. Use each where the speech is about what it shows, and do not say it shows something it does not.")
     if "broll" in keys and clips:
         text += f"\n- The user gave clips of their own: {', '.join(clips)}. You were shown one picture of each. Use one in \"broll\" with \"clip\" where the speech is about what it shows; that goes before a stock clip."
     if "broll" in keys and not stock:
@@ -232,6 +253,12 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
             look[k] = round(v) if k == "maxWords" else v
     if given.get("trSound") is not None and one_of(given["trSound"], ["", *SOUNDS], "look.trSound"):
         look["trSound"] = given["trSound"]
+    if (grade := str(given.get("grade") or "").removeprefix("colour-")) in GRADES:
+        look["grade"] = grade
+    if given.get("music") in MUSIC:
+        look["music"] = given["music"]
+    if given.get("frontY") is not None and (v := num(given, "frontY", 0.1, 0.92, "look")) is not None:
+        look["frontY"] = v
     look["behind"], look["clean"] = given.get("behind") is True, given.get("clean") is True
 
     fixes, taken = [], set()
@@ -267,6 +294,15 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
     if sum(c["end"] - c["start"] for c in merged) > length - 0.5:
         wrong.append("cuts: nothing of the video would be left")
 
+    camera: list[dict] = []
+    for where, o in items("camera"):
+        if s := span(o, where):
+            camera.append({"start": s[0], "end": s[1], "move": o["move"] if o.get("move") in MOVES else "still", "dim": o.get("dim") is True})
+    camera.sort(key=lambda o: o["start"])
+    for a, b in zip(camera, camera[1:]):
+        a["end"] = min(a["end"], b["start"])
+    camera = [c for c in camera if c["end"] - c["start"] > 0.3]
+
     transitions = []
     for where, o in items("transitions"):
         at = num(o, "at", 0, length, where)
@@ -289,6 +325,12 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
         scene = {"tpl": o["tpl"], **extras(o, where), **color(o, "bg", where), "behind": o.get("behind") is True}
         if o.get("theme") is not None and one_of(o["theme"], THEMES, f"{where}.theme"):
             scene["theme"] = o["theme"]
+        if o.get("back") == "plain":
+            scene["back"] = "plain"
+        if o.get("said"):
+            scene["said"] = str(o["said"])
+        if o["tpl"] == "paper" and isinstance(o.get("at"), (int, float)) and not isinstance(o["at"], bool):
+            scene["at"] = min(length, max(0.0, o["at"]))
         if o.get("photo") is not None:
             if o["tpl"] not in PHOTO_TEMPLATES:
                 wrong.append(f"{where}: only {', '.join(PHOTO_TEMPLATES)} can have a photo")
@@ -325,6 +367,8 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
                 scene[k] = str(v)
         spoken_numbers(o, [str(scene.get(k, "")) for k in ("text", "sub", "lines", "values")], where)
         if s:
+            if o["tpl"] == "paper":
+                scene.setdefault("at", s[0])
             scenes.append({**scene, "start": s[0], "end": min(length, max(s[1], s[0] + 1.2))})
     scenes.sort(key=lambda o: o["start"])
     for a, b in zip(scenes, scenes[1:]):
@@ -357,9 +401,10 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
         if not isinstance(o.get("text"), str) or not o["text"].strip():
             wrong.append(f"{where}: needs text")
             continue
-        spoken_numbers(o, [o["text"]], where)
+        sub = str(o.get("sub") or "").strip()[:40]
+        spoken_numbers(o, [o["text"], sub], where)
         if s:
-            big.append({"text": o["text"].strip(), "start": s[0], "end": min(length, max(s[1], s[0] + 0.6)), "behind": o.get("behind") is not False, **extras(o, where)})
+            big.append({"text": o["text"].strip(), "sub": sub, **({"said": str(o["said"])} if o.get("said") else {}), "start": s[0], "end": min(length, max(s[1], s[0] + 0.6)), "behind": o.get("behind") is not False, **extras(o, where)})
 
     cards = []
     for where, o in items("icons"):
@@ -393,5 +438,5 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
 
     if wrong:
         raise PlanError("The plan needs these corrections:\n- " + "\n- ".join(dict.fromkeys(wrong)))
-    return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions,
+    return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions, "camera": camera,
             "scenes": scenes, "big_words": big, "broll": broll, "icons": cards, "sounds": sounds}

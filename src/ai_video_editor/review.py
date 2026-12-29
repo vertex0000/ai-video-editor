@@ -13,9 +13,9 @@ from .live import Agent, Live
 from .plan import TIMES, check, details, shape
 from .team import STOPPED
 
-JOB = """You are the senior editor who checks this video before it goes out. A team made the edit; you see it finished, as the viewer will. First read these sheets with pictures from the finished edit: %s. Every picture has its time in the original video. "cut" pictures come in pairs, the last one before a cut and the first one after it.
+JOB = """You are the senior editor who checks this video one last time before it goes out. A team made the edit; every agent has checked its own work, and the computer has already moved text off faces, evened the voice and brought it to the loudness of reels. You see it finished, as the viewer will, and judge the whole. First read these sheets with pictures from the finished edit: %s. Every picture has its time in the original video. "cut" pictures come in pairs, the last one before a cut and the first one after it.
 
-Look for what an experienced editor would not let through:
+Look for what an experienced editor would not let through. First the whole: does the first second hold the viewer, does the pace fit the speech, is the story complete, does it keep to one accent colour and one way of doing things, does it close with something to do or a clear last line? Then the details:
 - Jump cuts: in a pair, the same person in the same shot who suddenly sits differently. The editor already comes closer or goes back at the ones marked "eased". Where a jump still hurts, move the cut to a better pause, lay a clip, an icon scene or a transition over it, or take the cut out if it saved little. Leave quick cuts alone when the pace wants them.
 - Captions: compare them with the words and the sense of the whole speech. Put wrong words, names, numbers and spelling right with "fixes". Captions must not cover a face or text in the picture (move them with "look": capY), and must be easy to read there.
 - The picture: graphics on a face, cut off at the edge, too much at once, two things that say the same, a speaker who is cut off when a wide video is shown upright ("look": focus).
@@ -32,7 +32,7 @@ def make_review(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict
         seen = {**seen, "skill": skill}
     keys = [k for k in plan if k not in ("about", "skill", "looks")]
     level = seen.get("levels")
-    sound = f"the voice went up and down by about {level['spread']} dB, and the editor has evened it out." if level else "the voice is even."
+    sound = f"the voice went up and down by about {level['spread']} dB, and the editor has evened it out." if level and level["spread"] >= 2 else "the voice is even."
     marks = {j for j in edit.get("jumps", [])}
     cuts = ", ".join(f"{c['start']:.2f} to {c['end']:.2f}{' (eased)' if c['end'] in marks else ''}" for c in edit["plan"]["cuts"]) or "none"
 

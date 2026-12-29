@@ -23,6 +23,13 @@ if ((Get-FileHash build\noise.tar.gz -Algorithm SHA256).Hash -ne "C94D91F7091100
 & "$env:SystemRoot\System32\tar.exe" -xzf build\noise.tar.gz -C build\noise
 Get-ChildItem build\noise -Recurse -Filter *.onnx | Copy-Item -Destination $to
 Invoke-WebRequest "$noise/LICENSE-MIT" -OutFile "$to\LICENSE-MIT"
+# the AI that finds faces, 1.2 MB (Ultra-Light-Fast-Generic-Face-Detector-1MB, MIT), see room.py
+$faces = "https://raw.githubusercontent.com/Linzaer/Ultra-Light-Fast-Generic-Face-Detector-1MB/master"
+$to = "$app\Lib\site-packages\ai_video_editor\face_ai"
+New-Item -ItemType Directory $to | Out-Null
+Invoke-WebRequest "$faces/models/onnx/version-RFB-320.onnx" -OutFile "$to\face.onnx"
+if ((Get-FileHash "$to\face.onnx" -Algorithm SHA256).Hash -ne "34CD7E60AEFF28744C657DE7A3DC64E872D506741DE66987F3426F2B79F88017") { throw "The face AI is not the file it should be" }
+Invoke-WebRequest "$faces/LICENSE" -OutFile "$to\LICENSE"
 # the speech AI needs these; not every computer has them
 Copy-Item "$env:SystemRoot\System32\msvcp140.dll", "$env:SystemRoot\System32\msvcp140_1.dll" $app
 Copy-Item windows\plane.ico $app

@@ -18,15 +18,16 @@ from . import skills
 from .brain import MATERIAL, ask_json, check_looks, lay_out, more_looks, need_claude
 from .live import Agent, Live
 from .plan import TIMES, PlanError, check, details, parts, shape
+from .tidy import tidy
 
 LIGHT = "sonnet"  # Claude Code's name for the current smaller model
 AGENTS = {  # name: (its parts of the plan, the model or "" for the user's own, its job)
     "Cuts": (["cuts", "transitions"], LIGHT, "You make the cuts: tighten the speech and place the transitions."),
-    "Captions": (["fixes", "key"], LIGHT, "You look after the captions: put right what was misheard and choose the words that stand out."),
-    "Motion": (["scenes", "big_words"], "", "You make the motion graphics: animated scenes and big words. Only take the shots where the director wrote a note for motion."),
-    "B-roll": (["scenes", "icons", "broll"], "", "You choose the pictures: icons for what is said, video clips over the speech if you can have them, and title3d scenes that show one of the user's photos. Only make a scene for a photo, and only in shots where the director wrote a note for broll."),
+    "Captions": (["fixes", "key"], LIGHT, "You look after the captions: put right what was misheard and choose the few words that stand out. Read every caption once more before you answer: no filler word is a key."),
+    "Motion": (["scenes", "big_words"], "", "You make the motion graphics: animated scenes and big words. Only take the shots where the director wrote a note for motion, and respect what each shot must never cover."),
+    "B-roll": (["scenes", "icons", "broll"], "", "You choose the pictures: icons for what is said, video clips over the speech if you can have them, and title3d scenes that show one of the user's photos. Only make a scene for a photo, and only in shots where the director wrote a note for broll. Nothing for a thing that the picture already shows."),
 }
-SOUND = (["sounds"], LIGHT, "You make the sound: effects that land together with what appears on screen.")
+SOUND = (["sounds"], LIGHT, "You make the sound: effects that land together with what appears on screen, never two at once, and quiet where the speech is strong.")
 STOPPED = (PlanError, RuntimeError, subprocess.SubprocessError)  # wrong twice, the plan's limit reached, or too slow
 ORDER = ["Director", *AGENTS, "Sound", "Reviewer"]
 NOTES = {"Cuts": "cuts", "Captions": "captions", "Motion": "motion", "B-roll": "broll", "Sound": "sound"}
@@ -37,10 +38,11 @@ Answer with this JSON:
 {
   "about": %s,
   "look": %s,
-  "shots": [{"start": 0, "end": 3.2, "seen": "what is in the picture, where the face and any text are, where there is free room (x and y from 0 to 1)", "cuts": "...", "captions": "...", "motion": "...", "broll": "...", "sound": "..."}]
+  "camera": %s,
+  "shots": [{"start": 0, "end": 3.2, "seen": "what is in the picture, where the face and any text are, where there is free room (x and y from 0 to 1)", "never_cover": "what the viewer has to see here: the face, the product, a text in the picture", "keep": true when the picture itself matters so much that no full-screen scene, clip or icon may take its place (the product, food, hands at work, a place, a strong face), "cuts": "...", "captions": "...", "motion": "...", "broll": "...", "sound": "..."}]
 }
 
-"shots" cover the whole video in order, a new one for every new thought or change of picture, usually 2 to 6 seconds. "seen" is always there. Leave a note out where that agent has nothing to do; most shots need only one or two. Say what the moment needs, in a few words, and leave the how to them. A shot gets a full-screen scene from motion or from broll, never from both, and scenes together stay under 40%% of the video. When the user asks for a style, bring it into the look and the notes."""
+"shots" cover the whole video in order, a new one for every new thought or change of picture, usually 2 to 6 seconds. "seen" and "never_cover" are always there. Leave a note out where that agent has nothing to do; most shots need only one or two. Say what the moment needs, in a few words, and leave the how to them. A shot gets a full-screen scene from motion or from broll, never from both, and scenes together stay under 40%% of the video. When the user asks for a style, bring it into the look and the notes."""
 
 
 SMALL = """When the user asks only for one or two small things, such as just captions or just cutting the pauses, the team is not needed: make those parts yourself. Answer with "about" and "look" as above, no "shots", and only the parts of the plan that were asked for:
@@ -52,7 +54,7 @@ SMALL = """When the user asks only for one or two small things, such as just cap
 def _notes(plan: dict) -> None:
     shots = plan.get("shots")
     if not isinstance(shots, list) or not shots or not all(isinstance(s, dict) and s.get("seen") for s in shots):
-        raise PlanError('"shots" must be a list with a "seen" for every shot.')
+        raise PlanError('"shots" must be a list with a "seen" and a "never_cover" for every shot.')
 
 
 def _merge(parts: list[dict]) -> dict:
@@ -94,7 +96,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
                 check_looks(plan, ready)
             if alone(plan):
                 return test(plan)
-            test({"about": plan.get("about"), "look": plan.get("look")})
+            test({k: plan.get(k) for k in ("about", "look", "camera")})
             _notes(plan)
 
         pictures = [f"The user gave photos for broll: {', '.join(given)}. Describe in the notes what each shows and in which shot it belongs." if given else "There are no photos of the user."]
@@ -106,9 +108,9 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             pictures.append("So broll can only add icons.")
         if without := [who for who in NOTES if who in off]:
             pictures.append(f"The user switched off these agents: {', '.join(without)}. Write no notes for them.")
-        head = DIRECTOR % tuple(shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0] for k in ("about", "look"))
+        head = DIRECTOR % tuple(shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0] for k in ("about", "look", "camera"))
         lead = ask_json(claude, "\n\n".join([
-            head, SMALL % (shape(parts_of), details(["look", *parts_of], photos, stock)) if said else details(["look"]),
+            head, SMALL % (shape(parts_of), details(["look", *parts_of], photos, stock)) if said else details(["look", "camera"]),
             f"The scenes motion can make: 3D titles, day tiles, tickets, moving text, numbers, charts, lists, chats and more. Themes: teal and pink (bright Miami pair, go with the pill captions), green, purple, blue, light. {' '.join(pictures)}",
             lay_out(seen, folder), seen["brief"], more_looks(ready) if ready else "", MATERIAL, skills.brief(seen, folder), said, "Answer with the JSON only.",
         ]), folder, test_director, agent=agents["Director"])
@@ -118,7 +120,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             for who in ORDER[1:]:
                 agents[who].state("skip")
             return {k: lead[k] for k in [*can, "skill"] if k in lead} | looks, team
-        base = {"about": lead["about"], "look": lead["look"]}
+        base = {"about": lead["about"], "look": lead["look"], "camera": lead.get("camera") or []}
         if skill := skills.picked(seen, lead):  # the others follow the one that the director took
             base["skill"], seen = skill["id"], {**seen, "skill": skill}
         finish("Director", f"{len(lead['shots'])} shots planned")
@@ -170,12 +172,20 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             made = dict(zip(busy, pool.map(lambda a: run(a, AGENTS[a]), busy)))
         together = _merge(list(made.values()))
 
+        def made_so_far() -> dict:
+            """What will really be on screen, so that no sound is made for something that isn't."""
+            try:
+                shown, _ = tidy(test({**base, **together}), seen, lead["shots"])
+            except PlanError:
+                return together
+            return {k: [{n: v for n, v in o.items() if n in ("start", "end", "at", "type", "tpl", "text", "icon", "search")} for o in shown[k]] for k in ("transitions", "scenes", "big_words", "icons", "broll")}
+
         sounds: dict = {}
         if "Sound" in off:
             agents["Sound"].state("skip")
         else:
             on_status("Sound: placing the effects")
-            sounds = run("Sound", SOUND, f"This is what the others made, with its times:\n{json.dumps(together, ensure_ascii=False)}")
+            sounds = run("Sound", SOUND, f"This is what the others made, with its times (what a computer check moved or left out is already gone):\n{json.dumps(made_so_far(), ensure_ascii=False)}")
 
         plan = {**base, **together, **sounds}
         try:

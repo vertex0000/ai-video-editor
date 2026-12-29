@@ -84,7 +84,7 @@ export function drawCaption(ctx, cap, look, W, H, t, part = "all") {
   const at = part === "front" ? null : cap.chunk.words.find((w) => w.at)?.at; // this caption was moved by itself
   if (at) look = { ...look, x: at[0], y: at[1], behindY: at[1] };
   ctx.translate(W * ((part === "front" ? look.frontX : look.x) - 0.5), 0);
-  const draw = { line: drawLine, stack: drawStack, flow: drawFlow, duo: drawDuo, curve: drawCurve, pill: drawPill, count: drawCount, custom: drawCustom }[look.layout];
+  const draw = { line: drawLine, stack: drawStack, flow: drawFlow, duo: drawDuo, curve: drawCurve, pill: drawPill, count: drawCount, note: drawNote, custom: drawCustom }[look.layout];
   draw(ctx, cap, look, W, H, t, part);
   ctx.restore();
 }
@@ -165,8 +165,8 @@ function drawPill(ctx, cap, look, W, H, t) {
 /** One big word with the small words tucked around it. */
 function drawStack(ctx, cap, look, W, H, t, part) {
   const words = cap.chunk.words, short = Math.min(W, H), maxW = W * 0.86;
-  let k = strongest(words);
-  if (k < 0) k = words.reduce((a, w, i) => (w.word.length > words[a].word.length ? i : a), 0);
+  let k = look.quiet ? -1 : strongest(words);
+  const little = look.smallFont || look.font, grow = little === "hand" ? 1.45 : 1; // handwriting looks smaller than print
   ctx.textBaseline = "alphabetic";
 
   const line = (list, font, light, upper, size) => {
@@ -189,22 +189,28 @@ function drawStack(ctx, cap, look, W, H, t, part) {
     }
   };
 
+  if (k < 0) { // nothing but small words: they stay small
+    if (part === "back") return;
+    const l = line(words, little, false, look.upper, short * 0.08 * grow * look.scale);
+    return paint(l, (W - l.w) / 2, H * (part === "front" ? look.frontY : look.y) + (l.up - l.down) / 2);
+  }
   const before = words.slice(0, k), after = words.slice(k + 1);
   if (part === "front") {
     if (after.length) {
-      const l = line(after, look.font, false, look.upper, short * 0.12 * look.scale);
+      const l = line(after, little, false, look.upper, short * (grow > 1 ? 0.15 : 0.12) * look.scale);
       paint(l, (W - l.w) / 2, H * look.frontY);
     }
     return;
   }
   const upper = look.upper || !!look.keyUpper;
   const key = line([words[k]], look.keyFont || look.font, false, upper, short * (look.keyMax || 0.24) * look.scale);
-  const smallSize = Math.max(short * 0.062 * look.scale, Math.min(key.size * 0.4, short * 0.09));
-  const top = before.length ? line(before, look.font, true, look.upper, smallSize) : null;
-  const low = after.length && part === "all" ? line(after, look.font, true, look.upper, smallSize) : null;
+  const smallSize = Math.max(short * 0.062 * look.scale, Math.min(key.size * 0.4, short * 0.09)) * grow;
+  const top = before.length ? line(before, little, true, look.upper, smallSize) : null;
+  const low = after.length && part === "all" ? line(after, little, true, look.upper, smallSize) : null;
   const gap = Math.max(key.size * 0.07, smallSize * 0.2), left = (W - key.w) / 2;
   const inside = (x, w) => Math.max(W * 0.05, Math.min(W * 0.95 - w, x));
-  const base = H * (part === "back" ? look.behindY : look.y) + (key.up - key.down) / 2;
+  // what stands above the big word stays inside the picture
+  const base = Math.max(H * (part === "back" ? look.behindY : look.y) + (key.up - key.down) / 2, H * 0.05 + key.up + (top ? gap + top.up + top.down : 0));
   if (top) paint(top, inside(left + key.size * 0.05, top.w), base - key.up - gap - top.down);
   if (low) paint(low, inside(left + key.w - low.w - key.size * 0.04, low.w), base + key.down + gap + low.up);
 
@@ -237,6 +243,30 @@ function drawStack(ctx, cap, look, W, H, t, part) {
       ctx.fill();
     }
   }
+}
+
+/** One or two white words, and the rest under them in handwriting. */
+function drawNote(ctx, cap, look, W, H, t) {
+  const words = cap.chunk.words, short = Math.min(W, H), cut = words.length > 2 ? Math.min(2, words.length - 1) : words.length;
+  const rows = [[words.slice(0, cut), look.font, short * 0.088, look.color], [words.slice(cut), "hand", short * 0.135, look.highlight]].filter(([list]) => list.length);
+  ctx.textBaseline = "alphabetic";
+  rows.forEach(([list, font, high, color], n) => {
+    const text = list.map((w) => wordText(w, look.upper));
+    let size = high * look.scale;
+    setFont(ctx, font, size);
+    const wide = ctx.measureText(text.join(" ")).width;
+    if (wide > W * 0.84) setFont(ctx, font, size *= (W * 0.84) / wide);
+    let x = (W - Math.min(wide, W * 0.84)) / 2;
+    const y = H * look.y + short * look.scale * (rows.length > 1 ? (n ? 0.115 : 0) : 0.03);
+    ctx.fillStyle = color;
+    lightUp(ctx, size, color, n ? look.glow : 0);
+    text.forEach((s, i) => {
+      const a = fadeIn(t, list[i].start);
+      ctx.globalAlpha = a;
+      ctx.fillText(s, x, y + (1 - a) * size * 0.2);
+      x += ctx.measureText(`${s} `).width;
+    });
+  });
 }
 
 /** Words in a row: quiet ones small and slanted, strong ones big and glowing. */
@@ -601,11 +631,23 @@ export function drawBigWord(ctx, g, t, W, H) {
   const left = Math.min(1, Math.max(0, (g.end - t) / 0.12));
   const ease = 1 - (1 - into) ** 3;
   ctx.globalAlpha = Math.min(ease, left);
-  ctx.translate(W * g.x, H * g.y);
+  const over = g.sub ? Math.min(Math.max(size * 0.3, Math.min(W, H) * 0.1), Math.min(W, H) * 0.15) * 1.1 : 0; // room for the words above it
+  ctx.translate(W * g.x, over ? Math.max(H * g.y, H * 0.05 + over + (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) / 2) : H * g.y);
   ctx.scale(1.18 - 0.18 * ease, 1.18 - 0.18 * ease);
+  if (into < 1) ctx.filter = `blur(${((1 - ease) * size * 0.05).toFixed(1)}px)`;
   ctx.fillStyle = g.color;
   const base = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
   ctx.fillText(text, 0, base);
+  if (g.sub) { // a few handwritten words on top of it
+    const font = ctx.font, high = Math.min(Math.max(size * 0.3, Math.min(W, H) * 0.1), Math.min(W, H) * 0.15);
+    setFont(ctx, "hand", high);
+    ctx.shadowColor = "rgba(0,0,0,0.45)";
+    ctx.shadowBlur = high * 0.2;
+    ctx.fillText(g.sub, 0, base - m.actualBoundingBoxAscent - high * 0.22, W * 0.9);
+    ctx.shadowColor = "transparent";
+    ctx.font = font;
+    ctx.letterSpacing = "0px";
+  }
   if (g.echo) { // outlined repeats that fade away below
     const solid = ctx.globalAlpha, step = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * 1.08;
     ctx.strokeStyle = g.color;

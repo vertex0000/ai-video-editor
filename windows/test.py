@@ -120,6 +120,12 @@ def use(page: Page, data: Path) -> None:
     asked = max((FAKE / "prompts").glob("*.txt")).read_text(encoding="utf-8")
     assert "You are the senior editor who checks" in asked and "finished-1.jpg" in asked, "the reviewer did not get pictures of the finished edit"
     chat = newest_chat(data)
+    assert "MEASURED IN THE PICTURE" in asked and "MUSIC IN THE VIDEO" in asked, "Claude was not told what was measured"
+    assert "two came at once" in page.locator("#talk").inner_text(), "the check on this computer did not put anything right"
+    now = chat["project"]
+    assert all(c.get("push") for c in now["clips"]), "the camera does not move"
+    assert (now.get("grade") or {}).get("look") == "colour-cinema", "the video has no colours"
+    assert [g for g in now["graphics"] if g.get("sound") == "music-calm" and g.get("duck")], "there is no music under the voice"
     words = [w["word"] for list_ in chat["project"]["words"].values() for w in list_]
     print("heard:", " ".join(words).encode("ascii", "backslashreplace").decode())
     assert len(words) > 8, "the Hindi speech was not heard"
@@ -210,7 +216,7 @@ def use(page: Page, data: Path) -> None:
     add(page, "music.mp4", team=False, speech=False)
     say(page, "gaane par edit karo")
     asked = max((FAKE / "prompts").glob("*.txt")).read_text(encoding="utf-8")
-    beat = [line for line in asked.splitlines() if line.startswith("MUSIC")]
+    beat = [line for line in asked.splitlines() if line.startswith("MUSIC: a steady beat")]
     print(beat)
     assert beat and "120" in beat[0] and "WORDS: none heard" in asked, "Claude was not told the beat"
     assert "Mera reel style. tez (file s" in asked and "ready-shot-ideas.md" in asked, "Claude was not offered the skills"
@@ -234,7 +240,23 @@ def use(page: Page, data: Path) -> None:
     picture("2-motion-open")
     page.click(".comp-open .dock-x")
     page.locator("#gfxHeads .row", has_text="Ravi").wait_for()
-    assert page.locator(".watch, .key").count() == 0, "keyframes are for the next installer"
+
+    step("Keyframes: a stopwatch, two values, and U shows only them")
+    page.locator("#gfxHeads .row", has_text="Ravi").locator(".fold").click()
+    opacity = page.locator("#gfxHeads .number", has_text="Opacity")
+    opacity.locator(".watch").click()
+    assert page.locator(".key").count() == 1, "the stopwatch made no keyframe"
+    page.evaluate("document.activeElement.blur()")
+    for _ in range(10):
+        page.keyboard.press("ArrowRight")
+    opacity.locator(".val").click()
+    page.keyboard.type("40")
+    page.keyboard.press("Enter")
+    page.wait_for_function("document.querySelectorAll('.key').length === 2")
+    page.evaluate("document.activeElement.blur()")
+    page.keyboard.press("u")
+    assert page.locator("#gfxHeads .number", has_text="Rotation").count() == 0 and opacity.count() == 1, "U must show only what has keyframes"
+    page.keyboard.press("u")
 
     step("A template, free clips without a key, and Shorts")
     new_chat(page)
