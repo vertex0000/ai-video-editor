@@ -29,7 +29,7 @@ from .review import make_review
 from .shorts import make_shorts
 from .speech_model import home, is_here
 from .tidy import as_raw, tidy
-from .team import ORDER, make_team_plan
+from .team import ORDER, make_team_change, make_team_plan
 from .transcribe import HINDI_MODEL, transcribe
 from .watch import watch
 
@@ -118,9 +118,9 @@ class Studio:
 
     def edit_upload(self, path: Path, name: str, model: str, language: str | None, wish: str, team: bool = False, photos: dict[str, bytes] | None = None, words: list[dict] | None = None, ready: dict | None = None, ai: str = "claude", free_clips: bool = False, upright: bool | None = None, shorts: tuple[int, int] | None = None, liked: dict | None = None, manner: dict | None = None, off: frozenset[str] = frozenset()) -> str:
         """off: agents of the team that were switched off. upright: the shape the edit will have, if it isn't the video's own. shorts: how many, and how long at most; the job then gives the ids of several edits.
-        liked: another video to take the manner of the edit from. Then one Claude does it all, because only who sees that video can follow it.
+        liked: another video to take the manner of the edit from.
         manner: the chosen skill and reference pictures, see skills.brief()."""
-        live, team = Live(), team and not liked and ai != "gemini"  # Gemini's free use is too small for a team
+        live, team = Live(), team and ai != "gemini"  # Gemini's free use is too small for a team
 
         def work(say):
             seen = self.look(path, name, model, language, words, say)
@@ -162,14 +162,16 @@ class Studio:
         seen = watch(str(path), model_size=model, language=language, words=words, on_status=say)
         return {**seen, "brief": seen["brief"].replace(path.name, name, 1), "path": str(path), "name": name}
 
-    def change(self, edit: dict, wish: str, ready: dict, talk: list[dict], ai: str = "claude", skill: dict | None = None) -> str:
-        """A request from the chat. The answer is an edit too; "same" says that only its reply or looks are new."""
+    def change(self, edit: dict, wish: str, ready: dict, talk: list[dict], ai: str = "claude", skill: dict | None = None, team: bool = False, off: frozenset[str] = frozenset()) -> str:
+        """A request from the chat. The answer is an edit too; "same" says that only its reply or looks are new.
+        team: the director hands the work to the agents it belongs to, instead of one Claude doing everything."""
         live, seen = Live(), {**edit["seen"], **(skill or {}), "ref_pictures": []}
-        live.wait(seen["words"], seen["length"], [brain.name_of(ai)])
+        team = team and ai != "gemini"
+        live.wait(seen["words"], seen["length"], [a for a in ORDER if a != "Reviewer"] if team else [brain.name_of(ai)])
 
         def work(say):
-            answer = brain.make_change(seen, wish, edit["raw"], ready, talk, say, live, ai)
-            key = self.add_edit(edit["path"], seen, answer["plan"] or edit["raw"], edit["name"], on_status=say, asked=True)
+            answer = make_team_change(seen, wish, edit["raw"], ready, talk, say, live, off) if team else brain.make_change(seen, wish, edit["raw"], ready, talk, say, live, ai)
+            key = self.add_edit(edit["path"], seen, answer["plan"] or edit["raw"], edit["name"], answer.get("team"), say, asked=True)
             self.edits[key].update(reply=answer["reply"], looks=answer["looks"], same=not answer["plan"], **{k: edit[k] for k in ("short", "about") if k in edit})
             if answer["plan"]:
                 live.final(self.edits[key]["plan"])
@@ -386,7 +388,7 @@ class _Handler(BaseHTTPRequestHandler):
         parts = url.path.strip("/").split("/")
         if len(parts) == 4 and parts[3] == "change" and (edit := self.studio.edits.get(parts[2])) and left < 200_000:
             ask = json.loads(self.rfile.read(left))
-            return self._json({"job": self.studio.change(edit, str(ask["wish"]), ask.get("ready", {}), ask.get("talk", []), ask.get("ai", "claude"), self.studio.skills.for_request(str(ask.get("skill") or "")))})
+            return self._json({"job": self.studio.change(edit, str(ask["wish"]), ask.get("ready", {}), ask.get("talk", []), ask.get("ai", "claude"), self.studio.skills.for_request(str(ask.get("skill") or "")), ask.get("team") is True, frozenset(map(str, ask.get("off") or [])))})
         if len(parts) == 4 and parts[3] == "review" and (edit := self.studio.edits.get(parts[2])) and left < 12_000_000:
             try:
                 sheets = [base64.b64decode(s) for s in json.loads(self.rfile.read(left))["sheets"]][:3]

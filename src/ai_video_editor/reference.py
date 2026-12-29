@@ -310,14 +310,16 @@ def lay_out(ref: dict, folder: str) -> str:
             + (f"the first {'row shows a change' if rows == 1 else f'{rows} rows show a change'} of picture, the others how words and graphics move inside a shot." if rows else "how words and graphics move inside a shot."))
 
 
-def brief(ref: dict, folder: str, length: float, again: bool = False) -> str:
-    """What make_plan adds to its request. again: the edit was already made this way and the user wants something changed."""
+def brief(ref: dict, folder: str, length: float, again: bool = False, part: bool = False) -> str:
+    """What make_plan adds to its request. part: for one agent of a team, whose answer has no "like". again: the edit was already made this way and the user wants something changed."""
     pictures = lay_out(ref, folder)
     answer = """Add one more part to the JSON:
   "like": {"same": "what you took over, in one or two short sentences", "different": "what of the liked video this editor can't do or this material doesn't allow, plainly; empty if nothing", "caps": true or false for captions in capitals, "glow": 0-1 around the captions, "colour": 0-1 how strongly the picture gets the liked video's colours}
 Write "same" and "different" in the language of "about". The colours are matched by a program from the pictures; you only choose how much: about 0.7 when the liked video has a grade of its own and this one can carry it, 0 when they already look alike or it would spoil skin or a product's real colour."""
+    if part:
+        answer = "Follow this only as far as your own part goes; the others do theirs."
     if again:
-        return f"The edit follows another video that the user likes. What was measured in it:\n{ref['facts']}\n{pictures} Read them only if the wish is about that video.\n\n{answer}\nCopy \"like\" from the plan before where nothing about it changes."
+        return f"The edit follows another video that the user likes. What was measured in it:\n{ref['facts']}\n{pictures} Read them only if the wish is about that video." + ("" if part else f"\n\n{answer}\nCopy \"like\" from the plan before where nothing about it changes.")
     pace = ref["changes"] * length
     return f"""THE LIKED VIDEO. The user wants this video edited in the same manner as another one that they like. Read its pictures too, then match it as closely as this editor allows. This comes before your own taste and before the usual amounts named above.
 

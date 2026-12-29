@@ -5,13 +5,14 @@ comes after them (review.py), because it looks at the finished edit."""
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 
-from . import skills
-from .brain import MATERIAL, ask_json, check_looks, lay_out, more_looks, need_claude
+from . import reference, skills
+from .brain import MATERIAL, _chat, ask_json, check_looks, lay_out, more_looks, need_claude
 from .live import Agent, Cancelled, Live
 from .plan import TIMES, PlanError, check, details, parts, shape
 
@@ -40,10 +41,12 @@ Answer with this JSON:
 "shots" cover the whole video in order, a new one for every new thought or change of picture, usually 2 to 6 seconds. Always give the "highlight" in "look": captions, scenes and graphics all take that colour. When the user asks for a style, bring it into the look."""
 
 
-SMALL = """When the user asks only for one or two small things, such as just captions or just cutting the pauses, the team is not needed: make those parts yourself, and its work is thrown away. Answer with "about" and "look" as above, no "shots", and only the parts of the plan that were asked for:
-%s
+SMALL = """When the user asks only for one or two small things, such as just captions or just cutting the pauses, most of the team is not needed. Then leave "shots" out and name the agents whose work was asked for: "only": ["Captions"]. They are at it already; the others are stopped. You can name %s. "only": [] when the look and the camera are all that was asked for. In "look" give a "style" and then only what was asked for. For anything bigger give "shots" and no "only"."""
 
-%s"""
+
+# what of the look belongs to an agent when the user asks for a change; the rest is the director's
+LOOK_OF = {"Captions": ("style", "highlight", "textColor", "font", "capX", "capY", "capSize", "maxWords", "behind"), "Cuts": ("trLen", "trColor"), "Sound": ("music", "trSound", "clean")}
+CAN = {"Cuts": "cuts and transitions, their length and colour", "Captions": "the words of the captions and what was misheard, key words, their style, colour, font, size and place", "Motion": "scenes, titles, big words", "B-roll": "icons and pictures of things, video clips over the speech", "Sound": "sound effects, music, noise"}
 
 
 def _notes(plan: dict) -> None:
@@ -69,7 +72,8 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
     given, clips = [p for p in photos if not p.startswith("clip-")], [p for p in photos if p.startswith("clip-")]
     test = lambda plan: check(plan, seen["words"], seen["length"], photos)  # noqa: E731
     said = f"The user says: {wish.strip()}" if wish.strip() else ""
-    ready = seen.get("ready") if said else None  # looks beyond a plan, only when the user asks for something
+    liked = seen.get("reference")
+    ready = seen.get("ready") if said or liked else None  # looks beyond a plan, only when the user asks for something
     team: list[dict] = []
     agents = {who: Agent(live, who) for who in ORDER}
     busy = [who for who in AGENTS if who not in off and (who != "Captions" or seen["words"])]  # without speech there is nothing to caption
@@ -92,25 +96,29 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
         pictures, skill = lay_out(seen, folder), skills.brief(seen, folder)  # the files are there before anybody starts
 
+        follow = reference.brief(liked, folder, seen["length"], part=True) if liked else ""
+
         def alone(plan: dict) -> bool:
             """Did the director do a small request without the team?"""
-            return bool(said) and "shots" not in plan
+            return bool(said) and "shots" not in plan and "only" in plan
 
         def test_director(plan: dict) -> None:
             if ready:
                 check_looks(plan, ready)
-            if alone(plan):
-                return test(plan)
+            if liked:
+                reference.check(plan)
+            if alone(plan) and not (isinstance(plan["only"], list) and set(map(str, plan["only"])) <= set(busy)):
+                raise PlanError(f'"only" must be a list with names out of {", ".join(busy)}')
             test({k: plan.get(k) for k in ("about", "look", "camera")})
-            _notes(plan)
+            if not alone(plan):
+                _notes(plan)
 
         def direct() -> dict:
             head = DIRECTOR % tuple(shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0] for k in ("about", "look", "camera"))
-            some = [k for k in can if k not in ("about", "look", "kit")]
             try:
                 return ask_json(claude, "\n\n".join([
-                    head, SMALL % (shape(some), details(["look", *some], photos, stock)) if said else details(["look", "camera"]),
-                    pictures, seen["brief"], more_looks(ready) if ready else "", MATERIAL, skill, said, "Answer with the JSON only.",
+                    head, SMALL % ", ".join(f"{a} ({CAN[a]})" for a in busy) if said else "", details(["look", "camera"], photos, stock),
+                    pictures, seen["brief"], reference.brief(liked, folder, seen["length"]) if liked else "", more_looks(ready) if ready else "", MATERIAL, skill, said, "Answer with the JSON only.",
                 ]), folder, test_director, agent=agents["Director"])
             finally:
                 left("Director")
@@ -128,7 +136,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             see = {PICTURES: pictures, ONE_PICTURE: "First read pictures-1.jpg, to see the colours and the mood of the video.", "": "You are not given the pictures; what was measured in them stands above."}[looks_at]
             prompt = "\n\n".join(filter(None, [
                 f"You are one of a team of agents editing a video. {task} You all work at the same moment, so you can't see what the others make: a director decides the look and the camera, others do {', '.join(a.lower() for a in AGENTS if a != who and a not in off)}. Answer only with your own part. Where two of you want the same moment, the computer keeps the stronger one.",
-                TIMES, wanted, details(keys, photos, stock), seen["brief"], see, *more, MATERIAL, skill.replace('Add one more part to the JSON: "skill": "the id of the skill you follow, or empty".', ""), said,
+                TIMES, wanted, details(keys, photos, stock), seen["brief"], see, follow if looks_at else follow.replace("Read its pictures too, then match", "Match"), *more, MATERIAL, skill.replace('Add one more part to the JSON: "skill": "the id of the skill you follow, or empty".', ""), said,
                 "When the user asks only for something small that is not your part (for example just the captions), answer {} and nothing else." if said else "", "An empty list is a good answer where nothing is needed. Answer with the JSON only.",
             ]))
 
@@ -166,20 +174,17 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             jobs = {who: pool.submit(run, who) for who in busy}
             try:
                 lead = pool.submit(direct).result()
-                if alone(lead):
-                    for who in busy:
+                for who in busy if alone(lead) else ():
+                    if who not in lead["only"]:
                         agents[who].cancel()
             except BaseException:  # without a look there is no edit
                 for who in busy:
                     agents[who].cancel()
                 raise
             looks = {"looks": lead["looks"]} if ready and lead.get("looks") else {}
-            if alone(lead):
-                finish("Director", "did it alone, the team wasn't needed")
-                agents["Reviewer"].state("skip")
-                return {k: lead[k] for k in [*can, "skill"] if k in lead} | looks, [a for a in team if a["who"] == "Director"]
-            finish("Director", f"{len(lead['shots'])} shots looked at, look and camera decided")
-            made = {who: job.result() for who, job in jobs.items()}
+            few = alone(lead)
+            finish("Director", (f"gave this to {' and '.join(lead['only'])}" if lead["only"] else "changed the look and the camera") if few else f"{len(lead['shots'])} shots looked at, look and camera decided")
+            made = {who: job.result() for who, job in jobs.items() if not few or who in lead["only"]}
 
         base = {"about": lead["about"], "look": lead["look"], "camera": lead.get("camera") or []}
         if picked := skills.picked(seen, lead):
@@ -197,7 +202,153 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
                     pass
             plan["scenes"] = keep
             test(plan)
-        plan["shots"] = lead["shots"]  # for the check on this computer and the reviewer
-        if "Reviewer" in off:
+        if liked:
+            plan["like"] = lead["like"]
+        if not few:
+            plan["shots"] = lead["shots"]  # for the check on this computer and the reviewer
+        else:
+            team[:] = [a for a in team if a["who"] in ("Director", *lead["only"])]
+        if few or "Reviewer" in off:
             agents["Reviewer"].state("skip")
     return plan | looks, sorted(team, key=lambda a: ORDER.index(a["who"]))
+
+
+CHAT = """You are the director of the team that edits this video, and you talk with the user. You don't make the edit alone: every kind of work has its own agent, and you give each one its part of what the user asks for. They start when you have answered, all at the same time.
+
+The agents: %s.
+
+Your own part is the camera and, in "look", these: %s."""
+HOW = """answer {"reply": "what will be different, said as done", "agents": {"Captions": "what exactly this agent has to do, in one or two sentences, with the user's wish and the times it is about"}}. Name every agent whose work the wish touches and no other; each one costs the user a request. When the user wants the whole edit made anew, name them all. For your own part add "look": {only what changes} or "camera": [the whole list as it should be]."""
+
+
+TALKS_OF = {  # words that name one agent's work without doubt, in English, Hinglish and Hindi
+    "Captions": r"captions?|subtitles?|कैप्शन\w*|सबटाइटल\w*",
+    "Cuts": r"cuts?|pauses?|kaato|kaat|silence|transitions?|कट|पॉज़?",
+    "Sound": r"music|sounds?|gaana|gaane|noise|shor|म्यूज़?िक|साउंड|गाना",
+    "B-roll": r"icons?|emojis?|b-?roll|stock|आइकन\w*",
+    "Motion": r"motion graphics?|titles?|scenes?|big words?|मोशन ग्राफिक्स",
+}
+ASKS = r"\?|\b(kya|kaise|kyun?|kyon|kaunsa|kaun|kitn[aei]|what|why|how|which|when|who|undo|wapas|sab|poora|puri|pura|everything|all|video)\b|क्या|कैसे|क्यों|कौन|कितन|पूरा|सब |वीडियो"
+
+
+def only_for(wish: str) -> str:
+    """The one agent that a short, plain wish is for, or nothing when the director has to read it. Saves a request."""
+    if len(wish.split()) > 12 or re.search(ASKS, wish, re.I):
+        return ""
+    hits = [who for who, words in TALKS_OF.items() if re.search(rf"(?<!\w)(?:{words})(?!\w)", wish, re.I)]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def make_team_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dict], on_status=lambda text, value=None: None, live: Live | None = None, off: frozenset[str] = frozenset()) -> dict:
+    """One request from the chat. The director answers the user and gives the work to the agents it belongs to, who do it at the same time.
+    Gives { reply, looks, plan, team }; plan is None when the edit itself stays as it is. A question takes one request, and so does a short wish
+    that is plainly for one agent; every other change takes one for the director and one for each agent."""
+    claude, live, photos, stock, liked = need_claude(), live or Live(), list(seen.get("photos") or {}), bool(seen.get("stock")), seen.get("reference")
+    can, team, lock = parts(photos, stock), [], Lock()
+    here = [a for a in AGENTS if a not in off and (a != "Captions" or seen["words"])]
+    agents = {who: Agent(live, who) for who in ORDER if who != "Reviewer"}
+    taken = {k for keys in LOOK_OF.values() for k in keys}
+    base = {**before, "about": before.get("about") or "-"}
+
+    def finish(who: str, note: str, failed: bool = False) -> None:
+        with lock:
+            team.append({"who": who, "note": note})
+        agents[who].done(note, failed)
+
+    def joined(own: dict) -> dict:
+        """The edit with this part put in."""
+        out = {**base, **own}
+        if own.get("look"):
+            out["look"] = {**base["look"], **own["look"]}
+        if own.get("new_sounds"):  # the ones it has are in use
+            names = {o.get("name") for o in own["new_sounds"] if isinstance(o, dict)}
+            out["new_sounds"] = [*(o for o in base.get("new_sounds") or [] if o.get("name") not in names), *own["new_sounds"]]
+        return out
+
+    def test(own: dict) -> dict:
+        return check(joined(own), seen["words"], seen["length"], photos)
+
+    def mine(answer: dict, who: str, keys) -> dict:
+        """What an agent may change, out of its answer."""
+        own = {k: answer[k] for k in keys if k in answer}
+        if isinstance(answer.get("look"), dict) and (look := {k: v for k, v in answer["look"].items() if (k in LOOK_OF[who] if who in LOOK_OF else who == "Director" and k not in taken)}):
+            own["look"] = look
+        return own
+
+    def test_director(answer: dict) -> None:
+        if not isinstance(answer.get("reply"), str) or not answer["reply"].strip():
+            raise PlanError('"reply" is missing')
+        check_looks(answer, ready)
+        work = answer.get("agents") or {}
+        if not isinstance(work, dict) or not set(work) <= set(here) or not all(isinstance(t, str) and t.strip() for t in work.values()):
+            raise PlanError(f'"agents" must say what each agent has to do, with names out of {", ".join(here)}')
+        test(mine(answer, "Director", ["camera"]))
+        if liked and "like" in answer:
+            reference.check(answer)
+
+    now = f"This is the edit as it is now:\n{json.dumps(before, ensure_ascii=False)}"
+    with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
+        pictures = lay_out(seen, folder).replace("First read these picture sheets from the video, all of them", "If you need to see the video for this request, read these picture sheets; otherwise don't, to save time")
+        skill, follow = skills.brief(seen, folder, True, "claude", before.get("skill", "")), reference.brief(liked, folder, seen["length"], again=True, part=True) if liked else ""
+        one = only_for(wish)
+        one = one if one in here else ""
+        if not one:
+            on_status("Director is working on it")
+        lead = {"reply": "", "agents": {one: wish.strip()}} if one else ask_json(claude, "\n\n".join(filter(None, [
+            CHAT % ("; ".join(f"{a}: {CAN[a]}" for a in here) or "all of them are switched off", ", ".join(k for k in ("feel", "grade", "zoom", "focus"))),
+            f"The user switched off: {', '.join(a for a in AGENTS if a in off)}. If the wish needs one of them, say so in the reply." if any(a in off for a in AGENTS) else "",
+            f"{shape(['look', 'camera'])}\n\n{details(['look', 'camera'], photos, stock)}", pictures, seen["brief"],
+            reference.brief(liked, folder, seen["length"], again=True) if liked else "", MATERIAL, skill, now,
+            _chat(ready, talk, HOW), f"The user says: {wish.strip()}", "Answer with one JSON object only.",
+        ])), folder, test_director, on_retry=lambda: on_status("Director is correcting the answer"), agent=agents["Director"])
+        work, looks = lead.get("agents") or {}, lead.get("looks") or []
+        done = mine(lead, "Director", ["camera"])
+
+        def run(who: str) -> dict:
+            keys, model, looks_at, task = AGENTS[who]
+            keys = [k for k in keys if k in can and not (who == "B-roll" and k == "scenes")]
+            own_look = f' In "look" you may change only {", ".join(LOOK_OF[who])}, and you give only what changes.' if who in LOOK_OF else ""
+            if who == "Captions":
+                own_look += ' When the user asks for one of the STYLES, answer "caption": {} too, so that the style made for this video goes.'
+            prompt = "\n\n".join(filter(None, [
+                f"You are one of a team of agents editing a video. {task} The edit is there already and the user wants something changed. The director gives you this to do: {work[who]}",
+                f"Do that and nothing else. Answer with JSON: \"note\", one short sentence for the user on what you changed, and every part of yours that changes, the whole part as it should be then, with everything else in it copied exactly. Leave out the parts that stay.{own_look}",
+                TIMES, shape([*(["look"] if who in LOOK_OF else []), *keys]), details([*(["look"] if who in LOOK_OF else []), *keys], photos, stock), seen["brief"],
+                pictures if looks_at else "", follow, MATERIAL, skill.replace('Add one more part to the JSON: "skill": "the id of the skill you follow, or empty".', ""), now, f"The user said: {wish.strip()}", "Answer with the JSON only.",
+            ]))
+            try:
+                answer = ask_json(claude, prompt, folder, lambda a: test(mine(a, who, keys)), model, agent=agents[who])
+            except STOPPED:
+                finish(who, "didn't finish its part, so that stays as it was", True)
+                return {}
+            finish(who, str(answer.get("note") or "done"))
+            return mine(answer, who, keys)
+
+        if work:
+            live.open()
+            for who, agent in agents.items():
+                if who != "Director" and who not in work:
+                    agent.state("skip")
+            if one:
+                agents["Director"].state("skip")
+            else:
+                finish("Director", f"gave the work to {', '.join(work)}")
+            on_status(f"{'All at work together' if len(work) > 1 else 'At work'}: {', '.join(work)}")
+            with ThreadPoolExecutor(len(work)) as pool:
+                for part in pool.map(run, work):
+                    if part:
+                        done = {**done, **part} | ({"look": {**done.get("look", {}), **part["look"]}} if part.get("look") else {})
+        elif done:
+            finish("Director", "did it")
+        else:
+            agents["Director"].state("done")
+    if liked and lead.get("like"):
+        done["like"] = lead["like"]
+    if lead.get("skill"):
+        done["skill"] = lead["skill"]
+    if not set(done) - {"skill", "like"}:
+        done = {}
+    if done:
+        test(done)
+    reply = lead["reply"].strip() or (f"{one}: {team[0]['note']}" if team else "")
+    return {"reply": reply, "looks": looks, "plan": {**joined(done), "about": before.get("about") or reply} if done else None, "team": sorted(team, key=lambda a: ORDER.index(a["who"])) if work and not one else []}

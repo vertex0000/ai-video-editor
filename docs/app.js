@@ -2765,9 +2765,10 @@ async function fetchRolls(edits) {
   return bad ? `${bad} free clip${bad > 1 ? "s" : ""} could not be opened, so ${bad > 1 ? "they are" : "it is"} not in the video.` : "";
 }
 
+const teamOn = () => $("autoTeam").checked && chosenAi() === "claude";
 /** What Claude gets to know about a video for a new edit. */
 const forClaude = (m, more = {}) => ({
-  model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), ai: chosenAi(), team: $("autoTeam").checked && chosenAi() === "claude", agentsOff: prefs.agentsOff, photos, speech: $("autoSpeech").checked, liked: liked.id(), skill: skills.id(), chat: hasProject ? chatId : "", clips: $("autoClips").checked, shape: P.aspect, ready: readyLooks(),
+  model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), ai: chosenAi(), team: teamOn(), agentsOff: prefs.agentsOff, photos, speech: $("autoSpeech").checked, liked: liked.id(), skill: skills.id(), chat: hasProject ? chatId : "", clips: $("autoClips").checked, shape: P.aspect, ready: readyLooks(),
   words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })), ...more,
 });
 /** Run one request with the live screen. ask(status, events) gives the id of the edit, or several. */
@@ -2821,7 +2822,7 @@ async function claudeEdit(wish = "", { fresh = false, aspect } = {}) {
   const status = sayStop, edits = [];
   for (const m of list) {
     const id = await watchClaude(m, status, (both, events) => (again
-      ? changeEdit(made.get(m.id).id, { wish, ai: chosenAi(), skill: skills.id(), ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, events)
+      ? changeEdit(made.get(m.id).id, { wish, ai: chosenAi(), team: teamOn(), agentsOff: prefs.agentsOff, skill: skills.id(), ready: readyLooks(), talk: messages.slice(-11, -1).map(({ text, mine }) => ({ text: text.slice(0, 1500), mine })) }, both, events)
       : editWithClaude(m.file, forClaude(m, aspect && { shape: aspect }), both, events).then((made) => reviewed(m, made, aspect, both, events))));
     edits.push({ m, id, ...(await getEdit(id)) });
   }

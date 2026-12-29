@@ -135,6 +135,12 @@ class Live:
         """For the chat: the screen only opens once something for the timeline is written, not for a question."""
         self.words, self.length, self.waiting = words, length, agents
 
+    def open(self) -> None:
+        """Something for the timeline is coming: show the screen now."""
+        if self.waiting:
+            agents, self.waiting = self.waiting, None
+            self.heard(self.words, self.length, agents)
+
     def heard(self, words: list[dict], length: float, agents: list[str]) -> None:
         self.words, self.length = words, length
         self.add("ready", length=round(length, 2), agents=agents, words=[[w["word"], w["start"], w["end"]] for w in words])

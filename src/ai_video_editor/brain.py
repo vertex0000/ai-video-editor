@@ -252,12 +252,15 @@ def more_looks(ready: dict[str, dict[str, str]]) -> str:
 {lines}"""
 
 
-def _chat(ready: dict[str, dict[str, str]], talk: list[dict]) -> str:
+WHOLE = """answer with the whole plan and "reply" in it."""
+
+
+def _chat(ready: dict[str, dict[str, str]], talk: list[dict], how: str = WHOLE) -> str:
     """How to answer in the chat, where the user may also only ask something."""
     said = "\n".join(f"{'User' if m['mine'] else 'You'}: {m['text']}" for m in talk)
     return f"""This is a chat about the edit. {f"What was said before:{chr(10)}{said}{chr(10)}{chr(10)}" if said else ""}Answer the user like a helpful colleague, in "reply": their language and way of writing (Hindi in Roman letters unless they write in Hindi letters), one to four short sentences, plain words. Say what you did and where it is in the video. If a part of what they ask can't be done in this editor, say so plainly and what you did instead; never claim something that isn't in your answer.
 
-If they only ask or tell you something, answer {{"reply": "..."}} and nothing else. To change the edit, answer with the whole plan and "reply" in it.
+If they only ask or tell you something, answer {{"reply": "..."}} and nothing else. To change the edit, {how}
 
 {more_looks(ready)} "looks" can also come with only "reply", without a plan."""
 

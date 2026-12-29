@@ -270,7 +270,7 @@ export function liveScreen({ file, photoOf, onStop }) {
       if (finalItems) {
         const by = Object.fromEntries(marks.map((m) => [m.part, m.who]));
         wipe((m) => m.part !== "shots");
-        for (const o of finalItems) mark(o, agents.has(laneOf(o)) ? laneOf(o) : by[o.part] || names[0]);
+        for (const o of finalItems) mark(o, agents.has(laneOf(o)) ? laneOf(o) : by[o.part] || [...agents.keys()][0]);
       }
       ui.status.textContent = "The edit is ready";
       if (!root.hidden) await wait(1600);
