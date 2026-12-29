@@ -16,8 +16,15 @@ for pipe in (sys.stdin, sys.stdout):
 prompt = sys.stdin.read()
 asked = HERE / "prompts"
 asked.mkdir(exist_ok=True)
-mine = asked / f"{time.time_ns()}.txt"
-mine.write_text(prompt, encoding="utf-8")
+began = time.time_ns()
+while True:  # Windows' clock moves in steps, so two agents can begin at the same time
+    mine = asked / f"{began}.txt"
+    try:
+        with mine.open("x", encoding="utf-8") as file:
+            file.write(prompt)
+        break
+    except FileExistsError:
+        began += 1
 
 
 
