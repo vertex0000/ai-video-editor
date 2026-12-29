@@ -121,6 +121,14 @@ async function write(method, query, body) {
   if (!done.length) throw new Error("Nothing was changed. The look is gone from the library, or this login may not change it.");
   return done[0];
 }
+/** The owner's keys for the photo sites, as { name: value }, or null when nobody is signed in. Only the owner's login can read that table. */
+export async function photoKeys() {
+  if (!login) return null;
+  const res = await send(`${SITE}/rest/v1/photoshop_photo_keys?select=name,value&name=in.(PEXELS_API_KEY,PIXABAY_API_KEY,UNSPLASH_ACCESS_KEY)`, { headers: { apikey: KEY, Authorization: `Bearer ${await access()}` } });
+  if (!res.ok) throw new Error(`The keys for the photo sites can't be read (${res.status}).`);
+  return Object.fromEntries((await res.json()).map((r) => [r.name, r.value]));
+}
+
 /** Put a recipe in the library, new or over an old one. Returns its id. */
 export async function shareRecipe(recipe, id) {
   const { kind } = recipe, name = recipe.name.trim() || "My look", data = { ...recipe, name };

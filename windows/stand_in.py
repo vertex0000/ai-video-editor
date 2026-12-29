@@ -55,6 +55,8 @@ elif "You are one of a team of agents" in prompt:
     all_there()
 elif "You are the senior editor who checks" in prompt:
     answer = {"note": "It was fine"}
+elif "ek photo" in wish:
+    answer = {**plan, "broll": [{"search": "ripe mango", "photo": True, "start": 4, "end": 6.5}], "reply": "Photo laga di."}
 elif "This is a chat about the edit" in prompt and "kaunsa" in wish:
     answer = {"reply": "Abhi clean style laga hai."}
 elif "This is a chat about the edit" in prompt and "naya" in wish:

@@ -139,9 +139,14 @@
         <p class="hint" id="teamHint">A director plans every shot, then separate agents do the cuts, captions, motion, pictures and sounds, and one checks it all. That is 4 to 7 requests to Claude for each video. Switch it off for one Claude doing everything in 1 request, to spare your plan. Later changes in the chat are always made by one.</p>
         <label class="f inline">Show me a preview before a big edit is kept <input type="checkbox" id="autoReview" checked></label>
         <label class="f inline">Start as soon as I add a video, without asking me <input type="checkbox" id="autoStart"></label>
-        <div id="rollBox"><h3>Clips over the speech (B-roll)</h3>
-        <label class="f inline">Add free clips that match what is said <input type="checkbox" id="autoClips" checked></label>
-        <p class="hint">They come from Pexels, which gives everybody a free key. <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">Get your key</a>, then paste it here once. Only the search words go to Pexels. <span id="clipKeyState"></span></p>
+        <div id="rollBox"><h3>Photos from the web</h3>
+        <form id="siteForm" class="sites" hidden><input type="search" id="siteWords" placeholder="What should be seen? (in English)" aria-label="Search for photos" maxlength="80"><button class="btn">Find</button></form>
+        <p class="hint" id="siteState"></p>
+        <button class="btn block" id="siteLogin">Open the photo sites</button>
+        <div class="site-photos" id="sitePhotos"></div>
+        <h3>Clips over the speech (B-roll)</h3>
+        <label class="f inline">Add free clips and photos that match what is said <input type="checkbox" id="autoClips" checked></label>
+        <p class="hint">They come from Pexels, which gives everybody a free key. <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">Get your key</a>, then paste it here once. Only the search words go to Pexels. Where there is no clip, a photo is used, if the photo sites are open. <span id="clipKeyState"></span></p>
         <label class="sr" for="clipKey">Pexels key</label>
         <input type="password" id="clipKey" placeholder="Pexels key" autocomplete="off" spellcheck="false">
         <button class="btn block" id="clipKeySave">Save the key</button>

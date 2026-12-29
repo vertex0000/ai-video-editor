@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import ae, brain, gemini, noise, outside, polish, reference, skills, stock
+from . import ae, brain, gemini, noise, outside, photo_sites, polish, reference, skills, stock
 from .chats import Chats
 from .projects import Projects
 from .skills import Skills
@@ -127,7 +127,7 @@ class Studio:
             seen["photos"], seen["ready"] = photos or {}, ready or {}
             seen |= manner or {}
             seen["reference"] = None if shorts else liked
-            seen["stock"] = free_clips and bool(stock.key())
+            seen["stock"] = free_clips and stock.ready()
             if upright is not None:
                 seen["upright"] = upright
             if shorts:
@@ -311,7 +311,7 @@ class _Handler(BaseHTTPRequestHandler):
             if path.is_file() and path.is_relative_to(WEB.resolve()) and path.suffix in TYPES:
                 return self._file(path, TYPES[path.suffix])
         elif parts[1:] == ["hello"]:
-            return self._json({"claude": brain.signed_in(), "gemini": bool(gemini.key()), "stock": bool(stock.key()), "noise": noise.here()})
+            return self._json({"claude": brain.signed_in(), "gemini": bool(gemini.key()), "stock": bool(stock.own_key()), "sites": photo_sites.sites(), "noise": noise.here()})
         elif parts[1:] == ["skills"]:
             return self._json({"skills": self.studio.skills.list()})
         elif parts[1:] == ["chats"]:
@@ -447,7 +447,21 @@ class _Handler(BaseHTTPRequestHandler):
                 stock.save_key(self.rfile.read(left).decode("utf-8", "replace"))
             except (RuntimeError, OSError) as err:
                 return self._json({"error": str(err)}, 400)
-            return self._json({"stock": bool(stock.key())})
+            return self._json({"stock": bool(stock.own_key())})
+        if parts[:2] == ["api", "sites"] and len(parts) == 3 and 0 < left < 5000:  # see photo_sites.py
+            try:
+                ask = json.loads(self.rfile.read(left))
+                if parts[2] == "keys":
+                    return self._json({"sites": photo_sites.set_keys(ask)})
+                if parts[2] == "search":
+                    photos, trouble = photo_sites.search(str(ask["words"]), bool(ask.get("upright")))
+                    return self._json({"photos": [photo_sites.shown(p) for p in photos], "trouble": trouble})
+                if parts[2] == "photo":
+                    return self._file(photo_sites.fetch(str(ask["id"])), "image/jpeg")
+            except (RuntimeError, OSError) as err:
+                return self._json({"error": str(err)}, 400)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                return self._json({"error": "This could not be read."}, 400)
         if url.path == "/api/connect" and not left:
             return self._json({"job": self.studio.connect()})
         if url.path == "/api/photos" and 0 < left < 4_000_000:
