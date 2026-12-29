@@ -1,5 +1,5 @@
 // The menu bar, the settings (Edit > Preferences) and the list of keys, on a computer screen.
-import { toggleMenu } from "./panels.js?v=29";
+import { toggleMenu } from "./panels.js?v=30";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls = "", text = "") => Object.assign(document.createElement(tag), { className: cls, textContent: text });

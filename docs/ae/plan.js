@@ -1,11 +1,11 @@
 // Makes the plans that After Effects builds: a motion scene, a set of captions, or a transition between two layers.
-import { STYLES, chunkWords, captionAt } from "../core.js?v=29";
-import { drawCaption } from "../draw.js?v=29";
-import { TEMPLATES, background, colours, drawScene } from "../scenes.js?v=29";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=29";
-import { mine } from "../recipe.js?v=29";
-import { shared } from "../library.js?v=29";
-import { Recorder, record, colour, thin, r2, r4, parts, apply } from "./record.js?v=29";
+import { STYLES, chunkWords, captionAt } from "../core.js?v=30";
+import { drawCaption } from "../draw.js?v=30";
+import { TEMPLATES, background, colours, drawScene } from "../scenes.js?v=30";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=30";
+import { mine } from "../recipe.js?v=30";
+import { shared } from "../library.js?v=30";
+import { Recorder, record, colour, thin, r2, r4, parts, apply } from "./record.js?v=30";
 
 const rgb = (css) => colour(css).slice(0, 3).map(r4);
 const still = (v) => [[0, v]];
