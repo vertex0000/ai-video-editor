@@ -102,7 +102,8 @@ class Studio:
             plan, put_right = tidy(plan, seen, shots, whole)
             raw = as_raw(plan, raw)
             if put_right:
-                team = [*(team or []), {"who": "Checked on this computer", "note": "; ".join(put_right)}]
+                was = [n for a in team or [] if a["who"] == "Checked on this computer" for n in a["note"].split("; ")]
+                team = [*(a for a in team or [] if a["who"] != "Checked on this computer"), {"who": "Checked on this computer", "note": "; ".join(dict.fromkeys([*was, *put_right]))}]
         plan["cuts"] = polish.clean_cuts(plan["cuts"], seen["words"], seen["length"])
         plan = place_beats(settle(plan), seen, shots)
         if trouble := stock.fill(plan, seen.get("upright", False), self.found, on_status):
@@ -189,7 +190,7 @@ class Studio:
         def work(say):
             say("Motion: looking at its own shots" if own else "Reviewer: looking at the finished edit")
             raw, note = (make_look if own else make_review)(edit, sheets, live)
-            key = self.add_edit(edit["path"], seen, raw, edit["name"], [*(a for a in edit["team"] if a["who"] not in (note["who"], "Checked on this computer")), note], say, edit.get("shots"))
+            key = self.add_edit(edit["path"], seen, raw, edit["name"], [*(a for a in edit["team"] if a["who"] != note["who"]), note], say, edit.get("shots"))
             self.edits[key] |= {k: edit[k] for k in ("looks", "wish", *(("shots", "began") if own else ())) if k in edit}
             live.final(self.edits[key]["plan"])
             return key

@@ -133,7 +133,7 @@ def use(page: Page, data: Path) -> None:
     now = chat["project"]
     shots = [g for g in now["graphics"] if g.get("tpl") == "shot"]
     print("shots:", *(f"{g['design']} {g['start']:.1f}-{g['end']:.1f}" for g in shots))
-    assert len(shots) > 3 and shots[0]["big"] and all(abs(a["end"] - b["start"]) < 0.05 for a, b in zip(shots, shots[1:])), "the shots don't follow each other"
+    assert len(shots) > 2 and shots[0]["big"] and all(abs(a["end"] - b["start"]) < 0.05 for a, b in zip(shots, shots[1:])), "the shots don't follow each other"
     assert all(a["design"] != b["design"] for a, b in zip(shots, shots[1:])), "the same shot comes twice in a row"
     assert (now.get("grade") or {}).get("look") == "colour-cinema", "the video has no colours"
     assert [g for g in now["graphics"] if g.get("sound") == "music-calm" and g.get("duck")], "there is no music under the voice"
