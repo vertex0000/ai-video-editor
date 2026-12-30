@@ -9,7 +9,7 @@ import json
 import random
 import re
 
-from .plan import GRADES, CAPTION_DESIGNS, SETS
+from .plan import GRADES, CAPTION_DESIGNS, MATERIALS, SETS
 from .speech_model import home
 
 KEPT = 60  # how many edits are remembered
@@ -33,7 +33,7 @@ SPICES = {
     "pure": "no frame, paper, split, duo or poster at all: only the real picture and good type",
 }
 CUTS = {"fade": "fade", "blur": "blur", "push": "push"}  # the transition of this edit
-CHOICES = {"set": SETS, "caption": CAPTION_DESIGNS, "opening": OPENINGS, "rhythm": RHYTHMS, "spice": SPICES, "transition": CUTS, "grade": {k: k for k in ("clean", "cinema", "golden", "faded") if k in GRADES}}
+CHOICES = {"material": MATERIALS, "set": SETS, "caption": CAPTION_DESIGNS, "opening": OPENINGS, "rhythm": RHYTHMS, "spice": SPICES, "transition": CUTS, "grade": {k: k for k in ("clean", "cinema", "golden", "faded") if k in GRADES}}
 
 
 def _file():
@@ -107,6 +107,7 @@ def brief(direction: dict, only_plain: bool) -> str:
         text["rhythm"] = tell("rhythm")
         text["designs"] = tell("spice")
         text["captions"] = f"look.style \"{d['caption']}\" ({tell('caption')})"
+        text["3d"] = f"if this edit has 3D scenes, their material is \"{d['material']}\""
         text["transitions"] = f"only \"{d['transition']}\", and few"
     if d["grade"]:
         text["grade"] = f"\"{d['grade']}\", if it suits the footage"

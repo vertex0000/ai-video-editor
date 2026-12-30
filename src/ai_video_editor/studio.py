@@ -145,7 +145,7 @@ class Studio:
             live.heard(seen["words"], seen["length"], ORDER if team else [brain.name_of(ai)])
             way, only_plain = directions.pick(seen), directions.plain(wish)
             seen["plain"], seen["direction"] = only_plain, "" if liked and not only_plain else directions.brief(way, only_plain)
-            raw, notes = make_team_plan(seen, wish, say, live, off | {"Motion", "B-roll", "Sound", "Reviewer"} if only_plain else off) if team else (brain.make_plan(seen, wish, on_status=say, live=live, ai=ai), [])
+            raw, notes = make_team_plan(seen, wish, say, live, off | {"Motion", "3D", "B-roll", "Sound", "Reviewer"} if only_plain else off) if team else (brain.make_plan(seen, wish, on_status=say, live=live, ai=ai), [])
             looks, shots = raw.pop("looks", None) or [], raw.pop("shots", None)
             if only_plain:
                 raw = directions.strip(raw)

@@ -51,8 +51,8 @@ GRADES = re.findall(r'^  "colour-([\w-]+)": \{ label', (WEB / "grade.js").read_t
 MOVES = {"in": "comes slowly closer", "out": "goes slowly back", "close": "stands clearly closer for this moment, like a second camera", "still": "doesn't move"}
 MUSIC = {"calm": "soft slow chords", "beat": "a light steady beat"}
 THEMES = ["green", "purple", "blue", "light", "teal", "pink"]
-PHOTO_TEMPLATES = ["title3d", "paper", "product", "ending"]
-FROM_VIDEO = ("paper", "product")  # scenes that show a picture of the video itself
+PHOTO_TEMPLATES = ["title3d", "paper", "product", "ending", "card3d", "device3d"]
+FROM_VIDEO = ("paper", "product", "card3d")  # scenes that show a picture of the video itself
 DESIGN_TYPES = ("text", "box", "circle", "line", "icon", "picture", "path", "image", "bar", "ring", "cursor")
 DESIGN_ENTERS = ("none", "fade", "blur", "pop", "rise", "drop", "left", "right", "grow", "type", "count", "spin")
 DESIGN = """DESIGNED SCENES. "design" is your strongest tool: you build the scene yourself, layer by layer, for exactly this sentence. A ready template says something; a designed scene shows how it works. {"tpl": "design", "name": "what it shows", "words": [20, 34], "over": true | false, "dim": 0-0.6, "camera": [{"word": 24, "x", "y", "zoom": 0.6-2.5}, ...], "items": [ITEM, ...]}
@@ -86,6 +86,34 @@ Example, for "just open the app, pick your colour and it is at your door" (words
  {"type": "picture", "icon": "📦", "x": 0, "y": -0.02, "size": 0.26, "word": 28, "enter": "pop"},
  {"type": "text", "text": "At your door", "x": 0, "y": 0.32, "size": 0.09, "color": "ink", "word": 29, "enter": "blur"},
  {"type": "cursor", "x": 0.36, "y": 0.5, "size": 0.1, "word": 20, "enter": "fade", "to": [{"word": 22, "x": 0.06, "y": 0.02}, {"word": 25, "x": 0.02, "y": 0.02}], "click_words": [23, 26], "until_word": 28}]}""" % " | ".join(f'"{e}"' for e in DESIGN_ENTERS)
+REAL3D = {  # real 3D objects under studio light, see docs/depth.js. Only the 3D agent makes them
+    "text3d": ("thick 3D letters that stand on the ground: one to four words, the strongest claim, a name or a spoken number; the last line has the accent colour; sub is one quiet line under it", ["text"], ["sub"]),
+    "device3d": ("a 3D phone, tablet or laptop that turns in, the video itself running on its screen (or one of the user's photos): for an app, a website, a post, something online; device is \"phone\", \"laptop\" or \"tablet\", text is a short line above", ["device"], ["text", "sub"]),
+    "card3d": ("the product on a thick 3D card that turns slowly in the light, its name or main benefit above (text), one quiet line under it (sub). The picture is taken from the video at the second \"at\": where the product is seen best, sharp and whole", ["text"], ["sub"]),
+    "bars3d": ("spoken numbers as 3D bars that grow; values like \"20, 45, 80\", 2 to 6 of them, the last one stands out", ["values"], ["text", "sub"]),
+    "object3d": ("one thing as a thick 3D object that turns in, for the one idea of a sentence; icon is an emoji:name, a logo:name or one of ICONS", ["icon"], ["text", "sub"]),
+}
+MATERIALS = {"metal": "polished, bands of light: strong, precious, technical", "gloss": "smooth coloured lacquer: friendly, products", "glass": "tinted and see-through: cool, modern, light", "matte": "soft and quiet: calm, homes, food"}
+VIEWS3D = {"orbit": "goes slowly round it", "push": "comes slowly closer", "rise": "comes up from below", "still": "stands"}
+DEPTH = {"push": "comes closer while the person or thing in front leaves the background behind: for the product and for the strongest line", "slide": "glides sideways, front and background move apart: for a place, a calm sentence, something in use", "focus": "the background goes soft and the front stays sharp: for a detail, a personal line"}
+THREE = """THE 3D OF THIS EDIT
+{
+  "role": "3D artist for the adverts of the best technology and home brands",
+  "less_is_more": "3D is precious because it is rare. scenes: at most 3 in the whole video, and only at the opening, the main benefit and the last line; none under 8 seconds of video, one up to 20 seconds. At least 5 seconds between two. The rest of the video stays simple.",
+  "cam3d": {
+    "what": "a camera that moves through the real picture in depth: person or product, background and words at different distances. The computer finds what is in front. It goes with whole thoughts of the speech.",
+    "moves": %s,
+    "how": "about every second or third thought, 3 to 7 seconds each, never two different ones directly after each other, always slow. Take a stretch where the footage stays in the same shot. Where the thing or the person fills the whole picture, leave it out."
+  },
+  "scenes": {
+    "templates": %s,
+    "fields": "\"material\": one of %s, the same in every scene of the video. \"cam3d\": one of %s",
+    "length": "2.5 to 4 seconds: it comes in, lands, and stands still long enough to be read"
+  },
+  "when_a_product_is_shown": "The product is first seen in the real picture, with cam3d push resting on it for at least 2 seconds. Only then may a card3d with its name or main benefit follow. Nothing 3D in the first 2 seconds, and never while the product is seen in use for the first time.",
+  "words": "only words and numbers that are spoken there, short: 'Soft and stable', '50%%'. Never a sentence.",
+  "never": ["3D as decoration", "a number that is not spoken", "3D letters over a face", "two 3D scenes with the same template after each other"]
+}"""
 PREMIUM = ("reveal", "words", "product", "bento", "shapes")
 TEMPLATES = {  # name: (what it shows, the texts it needs, the texts it can have)
     "design": ("a scene that you build yourself out of layers, see DESIGNED SCENES", [], []),
@@ -117,6 +145,7 @@ TEMPLATES = {  # name: (what it shows, the texts it needs, the texts it can have
     "alerts": ("notifications dropping in; every line is \"title | message\", only for things the speaker says come in", ["lines"], ["icon"]),
     "phone": ("a chat on a phone; only for a conversation the speaker retells. text is the other person, a line starting with > is the reply", ["text", "lines"], ["sub"]),
 }
+TEMPLATES |= REAL3D
 
 
 @lru_cache(maxsize=1)
@@ -211,8 +240,10 @@ SHAPE = {  # what a plan consists of
     "fixes": '[{"words": [3, 5], "was": "the words as they stand at these positions", "text": "what was really said"}]',
     "key": "[positions of the words that carry the meaning, at most one per caption]",
     "cuts": '[{"start": 4.1, "end": 5.0, "why": "pause"}]',
+    "slow": '[{"start": 12.0, "end": 14.5, "rate": 0.5}]',
     "transitions": '[{"at": 12.4, "type": one of TRANSITIONS}]',
     "scenes": '[{"tpl": one of TEMPLATES, "words": [20, 27], "theme": one of THEMES (optional), "color" and "bg": "#rrggbb" (optional), ...its texts}]',
+    "cam3d": '[{"words": [0, 12], "move": "push" | "slide" | "focus"}]',
     "big_words": '[{"text": "FREEDOM", "sub": "a few small handwritten words above it (optional)", "words": [30, 33], "behind": true}]',
     "icons": '[{"word": 14, "icon": "🦁", "text": "Lion", "x": 0.2, "y": 0.25}, {"word": 20, "icon": "instagram"}, {"word": 31, "text": "Rangoli", "draw": [{"d": "M50 5 L95 95 L5 95 Z", "fill": "#ff8800"}, ...]}]',
     "broll": '[{"search": "counting cash close up", "words": [20, 27]}, {"clip": "clip-1", "words": [31, 36]}]',
@@ -294,7 +325,8 @@ def _lists() -> list[tuple[set, str]]:
         ({"transitions"}, f"TRANSITIONS: {', '.join(TRANSITIONS)} (fade, blur and push are calm; the others are quick and loud)"),
         ({"sounds", "look"}, f"SOUNDS: {'; '.join(f'{k} ({v})' for k, v in SOUNDS.items())}"),
         ({"scenes"}, f"THEMES: {', '.join(THEMES)} (the first three are dark with a glow; teal and pink are a bright Miami pair with sun rays and a beach, made for title3d, tiles and ticket: change between the two from scene to scene. Without a theme each template keeps its own colours. Keep the scenes of one video in one family of colours that suits it)"),
-        ({"scenes"}, "TEMPLATES:\n" + "\n".join(f"- {k}: {what}. Needs {', '.join(need)}{'; can have ' + ', '.join(can) if can else ''}" for k, (what, need, can) in TEMPLATES.items())),
+        ({"scenes"}, "TEMPLATES:\n" + "\n".join(f"- {k}: {what}. Needs {', '.join(need)}{'; can have ' + ', '.join(can) if can else ''}" for k, (what, need, can) in TEMPLATES.items() if k not in REAL3D)),
+        ({"cam3d"}, THREE % tuple(json.dumps(o, ensure_ascii=False) for o in (DEPTH, {k: what for k, (what, _, _) in REAL3D.items()}, MATERIALS, VIEWS3D))),
         ({"scenes"}, DESIGN),
         ({"scenes"}, f"ICONS (for scenes): {', '.join(icons())}"),
         ({"icons", "scenes"}, f"LOGOS: {', '.join(pictures()[1])}"),
@@ -320,6 +352,7 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     ({"key"}, 'A key word carries the meaning when it stands alone: a thing, a name, a number, a strong verb or feeling. Never a filler or connecting word (just, even, now, my, the, and, really, very; bas, bhi, toh, hai, aur). A caption with nothing but such words gets no key word. Not in every caption: leave some quiet, so that the big ones count.'),
     ({"cuts"}, 'Every sentence has to make sense after the cut: never take out a "not", a name or the end of a thought. Cut in the pause between two sentences.'),
     ({"cuts"}, "Cut long pauses, false starts and repeats. Leave about 0.1 s around words, and never cut into a word you keep. Leave pauses that carry feeling or show something."),
+    ({"slow"}, '"slow": slow motion of the picture only, the voice goes on as it is. For the one or two moments worth looking at longer: the product in use, a hand on it, pouring, a landing. 1.2 to 4 seconds, ending where the footage changes to another picture. Never where somebody is seen speaking, because the lips would not fit. Mostly [] in a talk.'),
     ({"transitions"}, "Transitions belong where the subject, place or shot changes, not on every cut. Use one or two kinds."),
     ({"caption"}, 'Make a caption style of its own for this video: letters, colours, arrangement, marks and movement that fit its subject, its mood and the pace of the speech, and that a viewer would remember. Not the usual white capitals with a yellow word. It must be easy to read on this picture at a glance: strong contrast, or an outline, shadow or box; one or two fonts; calm for calm speech, bold for fast speech. The key word stands out by size, font or colour. Leave "caption" out when the user asks for one of the STYLES or for captions as they were.'),
     ({"icons"}, '"icon" is an emoji (any animal, food, object, place, planet, weather, feeling: it is shown as a big coloured picture, not as a character) or one of LOGOS when the speaker names that app or brand. When neither shows exactly what is said, draw it yourself with "draw" instead of "icon": 3 to 16 filled shapes in a box of 100 x 100, back to front, each {"d": SVG path, "fill": "#rrggbb" or ["#top", "#bottom"], or "stroke" and "width"}; clear big forms, soft shading, no letters, never a logo. Only for a named app, brand, animal, planet or thing that the viewer has to recognise and the picture does not show; at most one in 6 seconds, and none is a good answer. Never as decoration.'),
@@ -355,6 +388,10 @@ def details(keys, photos=(), stock: bool = False) -> str:
     """The names and rules that belong to these parts of a plan."""
     keys = set(keys)
     clips, photos = [p for p in photos if p.startswith("clip-")], [p for p in photos if not p.startswith("clip-")]
+    if keys == {"cam3d", "scenes"}:  # the 3D agent has its own scenes and rules
+        text = "\n".join([*(t for about, t in _lists() if about == {"cam3d"}), f"ICONS: {', '.join(icons())}", f"LOGOS: {', '.join(pictures()[1])}"])
+        text += "\n\nWhat makes it good:\n" + "\n".join(f"- {t}" for about, t in RULES if not about)
+        return text + (f"\n- The user gave photos: {', '.join(photos)}. A card3d or device3d scene can show one: \"photo\": \"{photos[0]}\"." if photos else "")
     text = "\n".join(t for about, t in _lists() if about & keys)
     text += "\n\nWhat makes it good:\n" + "\n".join(f"- {t}" for about, t in RULES if not about or about & keys)
     if photos and "scenes" in keys:
@@ -551,6 +588,17 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
         a["end"] = min(a["end"], b["start"])
     camera = [c for c in camera if c["end"] - c["start"] > 0.3]
 
+    slow = []
+    for where, o in items("slow"):
+        if s := span(o, where):
+            rate = o.get("rate") if isinstance(o.get("rate"), (int, float)) and not isinstance(o.get("rate"), bool) else 0.5
+            slow.append({"start": s[0], "end": s[1], "rate": round(min(0.8, max(0.5, rate)), 2)})
+
+    cam3d = []
+    for where, o in items("cam3d"):
+        if s := span(o, where):
+            cam3d.append({"start": s[0], "end": s[1], "move": o["move"] if o.get("move") in DEPTH else "push"})
+
     beats = []
     for where, o in items("beats"):
         if span(o, where) is None or "words" not in o:
@@ -682,9 +730,16 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
                 names = [str(n).strip() for n in v][:6]
                 if all([one_of(n, icons(), f"{where}.icons") for n in names]):
                     scene[k] = names
+            elif k == "icon" and o["tpl"] == "object3d":
+                if name := picture(v):
+                    scene[k] = name
+                else:
+                    wrong.append(f"{where}: there is no icon {v}")
             elif k == "icon":
                 if one_of(v, icons(), f"{where}.icon"):
                     scene[k] = v
+            elif k == "device":
+                scene[k] = v if v in ("phone", "tablet", "laptop") else "phone"
             elif k == "graph":
                 if one_of(v, ["bars", "line"], f"{where}.graph"):
                     scene[k] = v
@@ -696,6 +751,8 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
                     wrong.append(f"{where}: values needs at least two numbers")
             else:
                 scene[k] = str(v)
+        if o["tpl"] in REAL3D:
+            scene |= {"material": o["material"] if o.get("material") in MATERIALS else "gloss", "cam3d": o["cam3d"] if o.get("cam3d") in VIEWS3D else "orbit", "behind": False}
         spoken_numbers(o, [str(scene.get(k, "")) for k in ("text", "sub", "lines", "values")], where)
         if s:
             if o["tpl"] in FROM_VIDEO:
@@ -781,5 +838,5 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
 
     if wrong:
         raise PlanError("The plan needs these corrections:\n- " + "\n- ".join(dict.fromkeys(wrong)))
-    return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions, "camera": camera, "beats": beats,
+    return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions, "camera": camera, "beats": beats, **({"cam3d": cam3d} if cam3d else {}), **({"slow": slow} if slow else {}),
             "scenes": scenes, "big_words": big, "broll": broll, "icons": cards, "sounds": sounds, **({"caption": caption} if caption else {}), **({"kit": kit} if kit else {})}

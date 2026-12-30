@@ -31,7 +31,7 @@ while True:  # Windows' clock moves in steps, so two agents can begin at the sam
 def all_there():
     """Wait until the whole team has started, however slowly this computer starts programs. If they come one by one, it gives up."""
     until = time.time() + 20
-    while time.time() < until and sum("You are the director" in t or "You are one of a team of agents" in t for t in (p.read_text(encoding="utf-8", errors="ignore") for p in asked.glob("*.txt"))) < 6:
+    while time.time() < until and sum("You are the director" in t or "You are one of a team of agents" in t for t in (p.read_text(encoding="utf-8", errors="ignore") for p in asked.glob("*.txt"))) < 7:
         time.sleep(0.2)
 
 
@@ -64,6 +64,7 @@ elif "You are one of a team of agents" in prompt:
               **({"beats": [{"words": [0, 2], "design": "full", "big": [0, 1]}, {"words": [3, 5], "design": "stack", "big": [4, 4]}], "scenes": [{"tpl": "design", "name": "Test scene", "start": 5.7, "end": 8.2, "items": [
                   {"type": "box", "w": 0.4, "h": 0.2, "enter": "blur", "to": [{"at": 0.8, "w": 0.7}]}, {"type": "picture", "icon": "📦", "size": 0.1, "at": 0.6, "enter": "pop"},
                   {"type": "path", "d": "<script>"}, {"type": "cursor", "at": 0.2, "clicks": [1.2]}]}]} if "You direct the shots" in prompt else {}),
+              **({"cam3d": [{"start": 2.5, "end": 6, "move": "push"}], "scenes": [{"tpl": "text3d", "text": "Namaste", "material": "metal", "start": 4, "end": 5.4}, {"tpl": "reveal", "text": "Not mine", "start": 2, "end": 3}]} if "You are the 3D artist" in prompt else {}),
               **({"icons": [{"icon": "🦁", "text": "Lion", "start": 1.2, "end": 2.4}, {"icon": "instagram", "start": 3, "end": 4}, {"text": "Sign", "start": 4.4, "end": 5, "draw": [{"d": "M10 90 L50 10 L90 90 Z", "fill": "#ff8800"}, {"d": "<script>", "fill": "#ff0000"}]}]} if "You choose the pictures" in prompt else {}),
               **({"new_sounds": [{"name": "puff", "layers": [{"type": "noise", "from": 300, "to": 900, "len": 0.3}]}], "kit": {"icons": "puff"}, "sounds": [{"at": 2, "sound": "pop"}, {"at": 2.1, "sound": "ding"}]} if "You make the sound" in prompt else {})}
     all_there()

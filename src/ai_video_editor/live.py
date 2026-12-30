@@ -10,7 +10,7 @@ from threading import Lock
 
 from .plan import picture
 
-NAMES = {"camera": "camera", "scenes": "scene", "big_words": "big word", "icons": "icon", "broll": "clip", "shorts": "Short", "sounds": "sound", "cuts": "cut", "transitions": "transition", "fixes": "correction", "key": "key word", "shots": "shot", "beats": "shot"}
+NAMES = {"camera": "camera", "cam3d": "3D camera", "scenes": "scene", "big_words": "big word", "icons": "icon", "broll": "clip", "shorts": "Short", "sounds": "sound", "cuts": "cut", "slow": "slow motion", "transitions": "transition", "fixes": "correction", "key": "key word", "shots": "shot", "beats": "shot"}
 
 
 class Stopped(Exception):

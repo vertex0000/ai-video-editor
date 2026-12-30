@@ -3,6 +3,7 @@
 import { moved } from "./keys.js?v=32";
 import { graphemes } from "./core.js?v=32";
 import { alpha, iconPath, isLight, setFont } from "./draw.js?v=32";
+import { draw3d } from "./depth.js?v=32";
 import { drawArt } from "./art.js?v=32";
 
 /** Looks that Claude can name; the editor turns them into the colours of the scene. */
@@ -28,6 +29,11 @@ export const TEMPLATES = {
   product: { label: "Product card", group: "Premium", fields: ["text", "sub", "image"], captions: false, look: { bg: "#f5f5f7", color: "#5b3df5", back: "plain" }, start: { text: "Look closer.", sub: "", y: 0.48 }, thumb: { y: 0.5 } },
   bento: { label: "Feature tiles", group: "Premium", fields: ["lines"], captions: false, look: { bg: "#f5f5f7", color: "#5b3df5", back: "plain" }, start: { lines: "Soft | all day\nLight | to carry\nCool | in summer", y: 0.48 }, thumb: { y: 0.5 } },
   shapes: { label: "Friendly shapes", group: "Premium", fields: ["text", "sub"], captions: false, look: { bg: "#ffffff", color: "#3b6cf6", back: "plain" }, start: { text: "Here to help", sub: "", y: 0.48 }, thumb: { y: 0.5 } },
+  text3d: { label: "3D letters", group: "3D", real: true, fields: ["text", "sub"], captions: false, look: { bg: "#0d0b14", color: "#c9b6ff", back: "plain" }, start: { text: "Soft and stable", sub: "", material: "metal", cam3d: "orbit", font: "archivo", y: 0.5 }, thumb: { text: "Wow" } },
+  device3d: { label: "3D phone or laptop", group: "3D", real: true, fields: ["text", "sub", "device", "image"], captions: true, look: { bg: "#f1f2f6", color: "#4f8dff", back: "plain" }, start: { text: "See it work", sub: "", device: "phone", cam3d: "orbit", y: 0.5 }, thumb: { text: "" } },
+  card3d: { label: "3D product card", group: "3D", real: true, fields: ["text", "sub", "image"], captions: true, look: { bg: "#f4efe6", color: "#e8c98a", back: "plain" }, start: { text: "Look closer", sub: "", material: "gloss", cam3d: "push", y: 0.5 }, thumb: { text: "" } },
+  bars3d: { label: "3D chart", group: "3D", real: true, fields: ["text", "sub", "values"], captions: true, look: { bg: "#070b0b", color: "#6df2c1", back: "plain" }, start: { text: "Growth", sub: "", values: "12, 24, 38, 70", material: "gloss", cam3d: "orbit", y: 0.5 }, thumb: { text: "" } },
+  object3d: { label: "3D icon", group: "3D", real: true, fields: ["text", "sub", "icon"], captions: true, look: { bg: "#0a1220", color: "#8fd3ff", back: "plain" }, start: { text: "", sub: "", icon: "rocket", material: "metal", cam3d: "orbit", y: 0.5 } },
   title3d: { label: "3D title", group: "Text", fields: ["text", "sub", "photo"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#12c4c2", color: "#ff4fa6", back: "rays" }, start: { text: "Before\nlaunch", sub: "", y: 0.22, photoSize: 1 }, thumb: { y: 0.5 } },
   tiles: { label: "Day tiles", group: "Numbers", fields: ["lines", "text"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#ff86d2", color: "#14bdbb", back: "beach" }, start: { text: "Sold out", lines: "Day | 1\nDay | 2\nDay | 3", y: 0.24 }, thumb: { y: 0.5 } },
   ticket: { label: "Ticket", group: "Text", fields: ["text", "sub"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#ff86d2", color: "#ff3f9e", back: "beach" }, start: { text: "Admit one", sub: "Tonight only", y: 0.26 }, thumb: { y: 0.5 } },
@@ -1341,6 +1347,7 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
  * bare: without its background, to find out where its contents are.
  */
 export function drawScene(ctx, g, t, W, H, image, bare = false) {
+  if (TEMPLATES[g.tpl]?.real) return draw3d(ctx, g, t, W, H, image, bare);
   const age = (t - g.start) * (g.speed || 1), th = colours(g), u = Math.min(W, H), soft = g.soft || TEMPLATES[g.tpl]?.group === "Premium";
   const rise = soft || g.cut ? 1 : out(age / 0.38), left = g.cut ? 1 : soft ? clamp(age / 0.35) * clamp((g.end - t) / 0.35) : clamp((g.end - t) / 0.2);
   ctx.save();

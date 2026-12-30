@@ -1,6 +1,6 @@
 // Whole shots: background, person, type and movement as one composition, the way an editor builds them.
 // A shot gets the finished video frame and decides where everything goes. Its text is what is being said, so it needs no captions.
-import { FONTS, alpha, findFine, findPerson, fineReady, isLight } from "./draw.js?v=32";
+import { FONTS, alpha, findFine, findThing, thingReady, findPerson, fineReady, isLight } from "./draw.js?v=32";
 
 /** The looks: one for the whole video. small and big: the two kinds of type. */
 export const KITS = {
@@ -36,6 +36,79 @@ const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const mix = (a, b, k) => `#${rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * k).toString(16).padStart(2, "0")).join("")}`;
 /** Does this shot cut the person out? */
 export const cutsOut = (g) => ["stack", "behind", "far", "poster"].includes(g.design);
+/** The 3D camera: the picture in layers at different depths, and a slow camera between them. */
+export const CAMERAS = { push: { label: "Slowly closer" }, slide: { label: "Glide sideways" }, focus: { label: "Pull the focus" } };
+export const canDepth = (g) => ["full", "product", "close"].includes(g.design);
+const layered = (g) => !!(g && CAMERAS[g.cam3d] && isDepth(g.depth) && canDepth(g)); // depth: where the front is, see depthOf
+/** How far the layers are apart. p: from 0 to 1 through the shot. */
+function apart(g, p) {
+  if (!layered(g)) return null;
+  const way = g.side === "left" ? -1 : 1;
+  return g.cam3d === "push" ? { back: 0.015 * p, front: 0.085 * p, x: 0, soft: 0.0035 * p } : g.cam3d === "slide" ? { back: 0.05 * p, front: 0.07 * p, x: 0.021 * p * way, soft: 0.002 * p } : { back: 0.02 * p, front: 0.045 * p, x: 0, soft: 0.011 * p };
+}
+/** Where the front is, or null when nothing stands out. As a small picture that is kept with the shot: "18x32:" and a digit for each place. It is the mean of a few moments, so it never flickers. */
+export function depthOf(frames, show = null) {
+  const wide = frames[0].width > frames[0].height, gw = wide ? 32 : 18, gh = Math.max(4, Math.round((gw * frames[0].height) / frames[0].width)), sum = new Float32Array(gw * gh);
+  for (const frame of frames) {
+    const n = new Float32Array(gw * gh);
+    for (const m of [findPerson(frame), show && thingReady() ? findThing(frame, show) : null]) if (m) {
+      const cell = new Float32Array(gw * gh), all = new Float32Array(gw * gh);
+      for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) { const i = Math.floor((y * gh) / m.h) * gw + Math.floor((x * gw) / m.w); cell[i] += m.data[y * m.w + x]; all[i]++; }
+      for (let i = 0; i < n.length; i++) n[i] = Math.max(n[i], cell[i] / all[i]);
+    }
+    for (let i = 0; i < n.length; i++) sum[i] += n[i] / frames.length;
+  }
+  const share = sum.reduce((s, v) => s + v, 0) / sum.length;
+  return share < 0.03 || share > 0.86 ? null : `${gw}x${gh}:${Array.from(sum, (v) => Math.round(clamp(v) * 9)).join("")}`;
+}
+export const isDepth = (d) => typeof d === "string" && /^\d{2}x\d{1,2}:\d{100,2500}$/.test(d);
+let lens = null;
+/** One picture seen by a camera that moves a little: what is in front moves more, and in between the picture stretches softly. No edge can tear. */
+function bend(frame, depth, deep, ax, ay) {
+  if (lens === null) {
+    const c = document.createElement("canvas"), gl = c.getContext("webgl", { premultipliedAlpha: false }), shader = (type, code) => { const s = gl.createShader(type); gl.shaderSource(s, code); gl.compileShader(s); gl.attachShader(lens.p, s); };
+    lens = gl ? { c, gl, p: gl.createProgram(), map: document.createElement("canvas"), soft: document.createElement("canvas"), was: "" } : false;
+    if (!gl) return null;
+    shader(gl.VERTEX_SHADER, "attribute vec2 c;varying vec2 p;void main(){p=vec2(c.x,-c.y)*.5+.5;gl_Position=vec4(c,0.,1.);}");
+    shader(gl.FRAGMENT_SHADER, "precision highp float;varying vec2 p;uniform sampler2D f,s,m;uniform vec2 a;uniform vec4 k;void main(){vec2 q=p;float d=0.;for(int i=0;i<5;i++){d=texture2D(m,q).r;q=a+(p-a-vec2(k.z*mix(-.6,1.,d),0.))/(1.+mix(k.x,k.y,d));}q=clamp(q,.001,.999);gl_FragColor=vec4(mix(texture2D(s,q).rgb,texture2D(f,q).rgb,mix(1.-k.w,1.,smoothstep(.15,.7,d))),1.);}");
+    gl.linkProgram(lens.p); gl.useProgram(lens.p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const at = gl.getAttribLocation(lens.p, "c");
+    gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+    ["f", "s", "m"].forEach((name, i) => {
+      gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      for (const [key, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, v);
+      gl.uniform1i(gl.getUniformLocation(lens.p, name), i);
+    });
+  }
+  if (!lens || lens.gl.isContextLost()) return null;
+  const { c, gl, p, map, soft: blurred } = lens, { width: W, height: H } = frame, put = (i, image) => { gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image); };
+  if (lens.was !== depth) {
+    const [size, digits] = depth.split(":"), [gw, gh] = size.split("x").map(Number), tiny = document.createElement("canvas"), t = tiny.getContext("2d"), px = t.createImageData(gw, gh), q = map.getContext("2d");
+    tiny.width = gw; tiny.height = gh;
+    for (let i = 0; i < gw * gh; i++) { px.data[i * 4] = px.data[i * 4 + 1] = px.data[i * 4 + 2] = (Number(digits[i]) || 0) * 28.3; px.data[i * 4 + 3] = 255; }
+    t.putImageData(px, 0, 0);
+    map.width = gw * 8; map.height = gh * 8;
+    q.filter = "blur(9px)"; q.imageSmoothingQuality = "high";
+    q.drawImage(tiny, -16, -16, map.width + 32, map.height + 32);
+    lens.was = depth;
+    put(2, map);
+  }
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  const strong = clamp(deep.soft * 90); // the blurred background comes in slowly
+  fit(blurred, Math.round(W / 4), Math.round(H / 4));
+  const b = blurred.getContext("2d");
+  b.filter = `blur(${Math.min(W, H) * 0.0024}px)`;
+  b.drawImage(frame, 0, 0, blurred.width, blurred.height);
+  gl.viewport(0, 0, W, H);
+  put(0, frame); put(1, blurred);
+  gl.uniform2f(gl.getUniformLocation(p, "a"), ax, ay);
+  gl.uniform4f(gl.getUniformLocation(p, "k"), deep.back + 0.004 * strong, deep.front, deep.x, strong);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  return c;
+}
+const NONE = { back: 0, front: 0, x: 0, soft: 0 };
 export const kitFonts = (g) => [KITS[g.kit] || KITS.studio].flatMap((k) => [k.small.font, k.big.font]);
 const clamp = (v) => Math.min(1, Math.max(0, v)), lerp = (a, b, p) => a + (b - a) * p;
 const land = (p) => (p >= 1 ? 1 : 1 - 2 ** (-10 * clamp(p))); // quick start, long soft landing
@@ -377,7 +450,10 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
       dim = lerp(p.dim, dim, arrive);
     }
     if (!g.calm) box = grown(box, push, design);
-    const who = dim > 0.02 && !plain && !s.hide ? person() : null, needs = dim > 0.02;
+    const eased = (p) => { const q = clamp(p); return q * q * (3 - 2 * q); }, last = glide && layered(before) ? apart(before, 1) : null;
+    let deep = plain ? null : apart(g, eased(age / Math.max(1.5, len)));
+    if (last) deep = Object.fromEntries(Object.entries(deep || NONE).map(([k, v]) => [k, lerp(last[k], v, arrive)])); // nothing jumps between two shots
+    const needs = dim > 0.02, map = deep ? (layered(g) ? g.depth : before.depth) : null, who = needs && !plain && !s.hide ? person() : null;
     ctx.fillStyle = kit.base;
     ctx.fillRect(0, 0, W, H);
     if (needs) {
@@ -392,7 +468,10 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
     }
     if (!needs || dim < s.dim || before) { // the real room, or the way out of it
       ctx.globalAlpha = needs ? clamp(1 - dim / 0.5) : 1;
-      if (ctx.globalAlpha > 0.01) ctx.drawImage(frame, ...box);
+      if (ctx.globalAlpha > 0.01) {
+        if (deep) ctx.drawImage(bend(frame, map, deep, Math.min(0.65, Math.max(0.35, g.show?.[0] ?? 0.5)), Math.min(0.9, (g.show?.[1] ?? 0.6) + 0.1)) || frame, ...box);
+        else ctx.drawImage(frame, ...box);
+      }
       ctx.globalAlpha = 1;
     }
     if (design === "behind" || design === "far") {
@@ -416,6 +495,7 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
         ctx.globalAlpha = come;
         shade(ctx, W, H, g.top ? 0.34 : 0.6, g.top ? 0 : 1, 0.6);
         ctx.globalAlpha = clamp((len - age) / 0.35);
+        if (deep) ctx.translate(deep.x * W * 1.7, 0); // the words are nearest
         block(ctx, text, kit, g.top ? [m, H * 0.095, W - m * 2, H * 0.15] : [m, H * 0.7, W - m * 2, H * 0.15], age, { ...o, align: kit.align || "center", from: g.top ? "top" : "bottom", top: u * 0.115, most: 2 });
         ctx.globalAlpha = 1;
       }

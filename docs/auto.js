@@ -36,7 +36,7 @@ function clipAt(clips, mediaId, t) {
  */
 export function buildEdit(plan, words, mediaId, duration, now = null, jumps = []) {
   const full = [{ id: uid(), mediaId, s: 0, e: duration }];
-  const clips = now || moveCamera(easeJumps(cutUp(plan, full, mediaId), jumps), plan.camera || [], mediaId);
+  const clips = now || slowDown(moveCamera(easeJumps(cutUp(plan, full, mediaId), jumps), plan.camera || [], mediaId), plan.slow || [], mediaId);
   const place = (kind) => remapItems((plan[kind] || []).map((o) => ({ ...o, from: `${kind}:${JSON.stringify(o)}` })), full, clips);
   return { clips, words: planWords(words, plan), beats: chain(place("beats"), full, clips), scenes: place("scenes"), big: place("big_words"), icons: place("icons"), broll: place("broll"), sounds: place("sounds") };
 }
@@ -48,6 +48,15 @@ function chain(beats, full, clips) {
     const next = all[i + 1], end = next && next.start - b.end < 0.4 ? next.start : b.end, at = times.get(b.from);
     return { ...b, end, big: at ? [at.start - b.start, at.end - b.start] : null };
   }).filter((b) => b.end - b.start > 0.1);
+}
+
+/** Slow motion: the sound goes on as it is, only the picture runs slower. */
+function slowDown(clips, slow, mediaId) {
+  if (!slow.length) return clips;
+  return splitAtSource(clips, mediaId, slow.flatMap((o) => [o.start, o.end]).sort((a, b) => a - b), 0.2).map((c) => {
+    const o = slow.find((q) => (c.s + c.e) / 2 >= q.start && (c.s + c.e) / 2 < q.end);
+    return o ? { ...c, slow: { at: o.start, rate: o.rate } } : c;
+  });
 }
 
 const CLOSER = 1.1;

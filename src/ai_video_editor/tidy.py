@@ -7,13 +7,13 @@ import colorsys
 import re
 from functools import lru_cache
 
-from .plan import CALM, DESIGNS, CAPTION_DESIGNS, WEB
+from .plan import CALM, DESIGNS, CAPTION_DESIGNS, WEB, REAL3D
 from .room import View
 
 SHORT = set("a an the my now so and but or is are was were to of in on at it we he she me you our its not no yes ok too as by if do did has had can all any one get got let up out off hai ho ka ki ke ko se ye wo jo ek bhi na ji ab hi aur par tab jab".split())
 BEHIND = ("stack", "tall", "strike", "steel", "headline")  # styles whose big word can stand behind the person
 QUIET = {"boom": "thud", "impact": "thud", "drum": "thud", "whoosh": "swoosh", "swipe": "swoosh", "cash": "chime", "pop": "tick", "glitch": "blip"}  # for the premium feel
-SPOKEN = ("kinetic", "title3d", "highlight", "stat", "reveal")  # scenes that are only a few words, so the video can stay in sight under them
+SPOKEN = ("kinetic", "title3d", "highlight", "stat", "reveal", "text3d")  # scenes that are only a few words, so the video can stay in sight under them
 SAFE = {True: (0.14, 0.72), False: (0.08, 0.86)}  # upright: the app's own buttons and texts lie above and below this
 
 
@@ -160,6 +160,17 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         zoom = {"close": 1.22, "in": 1.1, "out": 1.1}.get(shot["move"], 1.0) if shot else 1.0
         return view.faces(o["start"], o["end"], zoom, shot["at"] if shot else (0.5, 0.5))
 
+    # ---------- slow motion: it ends where the picture changes, or the jump back to real time would show ----------
+    if plan.get("slow"):
+        edges, kept = [*(t for t in seen.get("shots") or []), *(c["start"] for c in plan["cuts"]), length], []
+        for o in sorted(plan["slow"], key=lambda o: o["start"]):
+            end = min(edges, key=lambda t: abs(t - o["end"]))
+            start = max([o["start"], *(t for t in edges if o["start"] - 0.05 < t < end - 0.5)])  # inside one picture
+            if abs(end - o["end"]) <= 1.2 and 0.9 <= end - start <= 6 and len(kept) < 3 and (not kept or start - kept[-1]["end"] > 3) and (is_calm(plan) or not view.faces(start, end)):
+                kept.append({**o, "start": round(start, 3), "end": round(end, 3)})
+        told(len(plan["slow"]) - len(kept), "a slow motion left out, it would have jumped or the lips would not fit", "{} slow motions left out, they would have jumped or the lips would not fit")
+        plan["slow"] = kept
+
     # ---------- captions ----------
     text = {i: w["word"] for i, w in enumerate(words)}
     for f in plan["fixes"]:
@@ -199,6 +210,16 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
             notes.append("caption colour made easier to read" if not from_style else "captions got a colour that can be read here")
     captions = [0.08, 0.6, 0.92, 0.86] if beats else [0.08, look[place] - high, 0.92, look[place] + high]
 
+    # ---------- 3D: rare, and out of one hand ----------
+    solid, most3d = [s for s in plan["scenes"] if s["tpl"] in REAL3D], 0 if length < 8 else 1 if length < 20 else 2 if length < 40 else 3
+    if solid:
+        few = []
+        for s in solid:
+            if len(few) < most3d and (not few or s["start"] - few[-1]["end"] >= 4):
+                few.append(s)
+        told(len(solid) - len(few), "a 3D scene left out, 3D stays rare", "{} 3D scenes left out, 3D stays rare")
+        plan["scenes"] = [{**s, "material": few[0]["material"]} if s["tpl"] in REAL3D else s for s in plan["scenes"] if s["tpl"] not in REAL3D or any(s is o for o in few)]
+
     # ---------- motion: the video stays in sight ----------
     scenes, big, moved = [], list(plan["big_words"]), 0
     for s in plan["scenes"]:
@@ -206,7 +227,7 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         if s["tpl"] == "design" and covered >= 0.4 * (s["end"] - s["start"]):
             s = {**s, "over": True}  # the video stays in sight under it
             covered = 0
-        if covered < 0.4 * (s["end"] - s["start"]) or s["tpl"] in ("ending", "product"):
+        if covered < 0.4 * (s["end"] - s["start"]) or s["tpl"] in ("ending", "product", "card3d", "device3d"):
             scenes.append(s)
             continue
         moved += 1
@@ -532,6 +553,13 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
             b["bigAt"] = [words[b["big"][0]]["start"], words[b["big"][1]]["end"]]
         else:
             b.pop("bigAt", None)
+    for b in chain:  # the 3D camera belongs to the thought it was made for
+        b.pop("cam3d", None)
+        over = lambda c: min(b["end"], c["end"]) - max(b["start"], c["start"])  # noqa: E731,B023
+        best = max(plan.get("cam3d") or [], key=over, default=None)
+        turned = any(b["start"] + 0.4 < t < b["end"] - 0.4 for t in turns)  # another picture in the middle: what is in front changes
+        if best and not turned and b["end"] - b["start"] >= 1.2 and over(best) > 0.5 * (b["end"] - b["start"]) and b["design"] in ("full", "product", "close"):
+            b["cam3d"] = best["move"]
     return {**plan, "beats": chain}
 
 

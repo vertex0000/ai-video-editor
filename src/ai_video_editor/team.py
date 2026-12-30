@@ -14,15 +14,16 @@ from threading import Lock
 from . import reference, skills
 from .brain import MATERIAL, _chat, ask_json, check_looks, lay_out, more_looks, need_claude
 from .live import Agent, Cancelled, Live
-from .plan import TIMES, PlanError, check, details, parts, shape
+from .plan import REAL3D, TIMES, PlanError, check, details, parts, shape
 from .tidy import hits
 
 LIGHT = "sonnet"  # Claude Code's name for the current smaller model
 PICTURES, ONE_PICTURE = "all", "one"  # what an agent looks at
 AGENTS = {  # name: (its parts of the plan, the model or "" for the user's own, the pictures it needs, its job)
-    "Cuts": (["cuts", "transitions"], LIGHT, "", "You make the cuts: tighten the speech and place the transitions."),
+    "Cuts": (["cuts", "transitions", "slow"], LIGHT, "", "You make the cuts: tighten the speech and place the transitions."),
     "Captions": (["fixes", "key", "caption"], LIGHT, ONE_PICTURE, "You look after the captions: put right what was misheard, and choose the words that carry the meaning. Only when the user asks for captions in a certain look, make that style. Read every word once more before you answer: no filler word is a key."),
     "Motion": (["beats", "scenes", "big_words"], "", PICTURES, "You direct the shots, and they decide whether this edit looks professional: with \"beats\" you give every thought of the speech one whole composition. Leave \"color\", \"bg\" and \"theme\" out unless the user asks for colours: the scenes get the colours of the edit."),
+    "3D": (["cam3d", "scenes"], LIGHT, PICTURES, "You are the 3D artist: the camera that moves through the picture in depth, and one to three real 3D scenes at the moments that matter most. The colours come from the edit, so give none."),
     "B-roll": (["scenes", "icons", "broll"], "", PICTURES, "You choose the pictures: the few icons that are really needed, video clips over the speech if you can have them, and title3d scenes that show one of the user's photos. Only make a scene for a photo. Nothing for a thing that the picture already shows."),
     "Sound": (["new_sounds", "sounds", "kit"], LIGHT, "", "You make the sound: new sounds for this video, effects at the words that call for one, never two at once, and quiet where the speech is strong."),
 }
@@ -47,7 +48,7 @@ SMALL = """When the user asks only for one or two small things, such as just cap
 
 # what of the look belongs to an agent when the user asks for a change; the rest is the director's
 LOOK_OF = {"Captions": ("style", "highlight", "textColor", "font", "capX", "capY", "capSize", "maxWords", "behind"), "Cuts": ("trLen", "trColor"), "Sound": ("music", "trSound", "clean")}
-CAN = {"Cuts": "cuts and transitions, their length and colour", "Captions": "the words of the captions and what was misheard, key words, their style, colour, font, size and place", "Motion": "the shots (beats): their design, their big words, where the person stands; scenes, titles, big words", "B-roll": "icons and pictures of things, video clips over the speech", "Sound": "sound effects, music, noise"}
+CAN = {"Cuts": "cuts, transitions and slow motion, their length and colour", "Captions": "the words of the captions and what was misheard, key words, their style, colour, font, size and place", "Motion": "the shots (beats): their design, their big words, where the person stands; scenes, titles, big words", "3D": "the 3D camera on the real picture, and real 3D scenes: letters, phone or laptop, product card, bars, objects", "B-roll": "icons and pictures of things, video clips over the speech", "Sound": "sound effects, music, noise"}
 
 
 def _notes(plan: dict) -> None:
@@ -64,6 +65,11 @@ def _merge(parts: list[dict]) -> dict:
     return out
 
 
+def wants_3d(seen: dict, wish: str) -> bool:
+    """The 3D agent costs a request, so it only comes when there is something for it: not in a very short video, and not when the user wants none."""
+    return seen["length"] >= 5 and not seen.get("plain") and not re.search(r"\b(no|without|bina)\s+3\s?-?d\b|\b3\s?-?d\b[^,.;]{0,12}\b(nahi|nahin|nhi|mat|hatao)\b", wish, re.I)
+
+
 def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live: Live | None = None, off: frozenset[str] = frozenset()) -> tuple[dict, list[dict]]:
     """Returns the plan as check() takes it, with the director's shots if there was a team, and what each agent says it did: [{ who, note }, ...].
 
@@ -77,7 +83,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
     ready = seen.get("ready") if said or liked else None  # looks beyond a plan, only when the user asks for something
     team: list[dict] = []
     agents = {who: Agent(live, who) for who in ORDER}
-    busy = [who for who in AGENTS if who not in off and (who != "Captions" or seen["words"])]  # without speech there is nothing to caption
+    busy = [who for who in AGENTS if who not in off and (who != "Captions" or seen["words"]) and (who != "3D" or wants_3d(seen, wish))]  # without speech there is nothing to caption
     working, lock = {"Director", *busy}, Lock()
 
     def tell() -> None:
@@ -147,6 +153,8 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
                     raise PlanError(f"Every part must be written as shown: {', '.join(keys)}.")
                 if who == "B-roll":
                     part["scenes"] = [s for s in part["scenes"] if not isinstance(s, dict) or s.get("photo")]
+                if "scenes" in part and who != "B-roll":
+                    part["scenes"] = [s for s in part["scenes"] if not isinstance(s, dict) or (s.get("tpl") in REAL3D) == (who == "3D")]
                 return {k: v for k, v in part.items() if v}
 
             try:
@@ -193,9 +201,9 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
         plan = {**base, **_merge(list(made.values()))}
         try:
             test(plan)
-        except PlanError:  # each part was checked by itself; only the scenes of two agents can clash, and then the photo titles give way
-            keep = list(made.get("Motion", {}).get("scenes", []))
-            for scene in made.get("B-roll", {}).get("scenes", []):
+        except PlanError:  # each part was checked by itself; only the scenes of two agents can clash. The few in 3D stay, then what motion made, and the photo titles give way
+            keep = list(made.get("3D", {}).get("scenes", []))
+            for scene in [*made.get("Motion", {}).get("scenes", []), *made.get("B-roll", {}).get("scenes", [])]:
                 try:
                     test({**plan, "scenes": [*keep, scene]})
                     keep.append(scene)
@@ -224,9 +232,10 @@ HOW = """answer {"reply": "what will be different, said as done", "agents": {"Ca
 
 TALKS_OF = {  # words that name one agent's work without doubt, in English, Hinglish and Hindi
     "Captions": r"captions?|subtitles?|कैप्शन\w*|सबटाइटल\w*",
-    "Cuts": r"cuts?|pauses?|kaato|kaat|silence|transitions?|कट|पॉज़?",
+    "Cuts": r"slow ?-?mo(?:tion)?|cuts?|pauses?|kaato|kaat|silence|transitions?|कट|पॉज़?",
     "Sound": r"music|sounds?|gaana|gaane|noise|shor|म्यूज़?िक|साउंड|गाना",
     "B-roll": r"icons?|emojis?|b-?roll|stock|आइकन\w*",
+    "3D": r"3\s?-?d|थ्री ?डी",
     "Motion": r"motion graphics?|titles?|scenes?|big words?|मोशन ग्राफिक्स",
 }
 ASKS = r"\?|\b(kya|kaise|kyun?|kyon|kaunsa|kaun|kitn[aei]|what|why|how|which|when|who|undo|wapas|sab|poora|puri|pura|everything|all|video)\b|क्या|कैसे|क्यों|कौन|कितन|पूरा|सब |वीडियो"
@@ -279,6 +288,9 @@ def make_team_change(seen: dict, wish: str, before: dict, ready: dict, talk: lis
                 if any(not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(old) for i in same):
                     raise PlanError(f'{k}: "same" must be a position in the list as it is now, 0 to {len(old) - 1}')
                 own[k] = [old[o["same"]] if isinstance(o, dict) and set(o) == {"same"} else o for o in new]
+        if who in ("3D", "Motion") and isinstance(own.get("scenes"), list):  # each has its own kind of scene and leaves the other's alone
+            theirs = lambda s: isinstance(s, dict) and (s.get("tpl") in REAL3D) == (who == "3D")  # noqa: E731
+            own["scenes"] = [*(s for s in own["scenes"] if theirs(s)), *(s for s in base.get("scenes") or [] if not theirs(s))]
         if isinstance(answer.get("look"), dict) and (look := {k: v for k, v in answer["look"].items() if (k in LOOK_OF[who] if who in LOOK_OF else who == "Director" and k not in taken)}):
             own["look"] = look
         return own
@@ -343,7 +355,10 @@ def make_team_change(seen: dict, wish: str, before: dict, ready: dict, talk: lis
                 finish("Director", f"gave the work to {', '.join(work)}")
             on_status(f"{'All at work together' if len(work) > 1 else 'At work'}: {', '.join(work)}")
             with ThreadPoolExecutor(len(work)) as pool:
-                for part in pool.map(run, work):
+                for who, part in zip(work, pool.map(run, work)):
+                    if "scenes" in part and "scenes" in done:  # motion and 3D both changed theirs
+                        flat, deep = (part, done) if who == "Motion" else (done, part)
+                        part = {**part, "scenes": [*(s for s in flat["scenes"] if s.get("tpl") not in REAL3D), *(s for s in deep["scenes"] if s.get("tpl") in REAL3D)]}
                     if part:
                         done = {**done, **part} | ({"look": {**done.get("look", {}), **part["look"]}} if part.get("look") else {})
         elif done:

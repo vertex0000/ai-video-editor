@@ -161,7 +161,7 @@ function card(k, id) {
 function renderGrid() {
   const find = $("search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const all = Object.entries(TYPES).filter(([k]) => find.length || k === type)
-    .flatMap(([k, o]) => offered(o.looks).map(([id]) => [k, id, `${o.name(id)} ${o.label} ${o.words(id)}`.toLowerCase()]))
+    .flatMap(([k, o]) => offered(o.looks).filter(([, one]) => !one.hidden && !one.real).map(([id]) => [k, id, `${o.name(id)} ${o.label} ${o.words(id)}`.toLowerCase()]))
     .filter(([,, text]) => find.every((w) => text.includes(w)));
   const starred = ([k, id]) => stars.has(`${k}:${id}`);
   const list = [...all.filter(starred), ...all.filter((o) => !starred(o))];

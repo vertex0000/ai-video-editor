@@ -2,10 +2,11 @@ import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt, skipIds,
 } from "./core.js?v=32";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, fineReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=32";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, loadThing, personReady, fineReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=32";
 import { TRANSITIONS, drawTransition } from "./transitions.js?v=32";
 import { ICONS } from "./icons.js?v=32";
-import { KITS, SHOTS, drawShot, kitFonts, cutFine, cutsOut, hasCut } from "./shots.js?v=32";
+import { CAMERAS, KITS, SHOTS, canDepth, depthOf, drawShot, kitFonts, cutFine, cutsOut, hasCut } from "./shots.js?v=32";
+import { DEVICES, MATERIALS, MOVES3D, load3d, no3d, ready3d } from "./depth.js?v=32";
 import { THEMES, TEMPLATES, BACKS, colours, drawScene } from "./scenes.js?v=32";
 import { place as scenery } from "./place.js?v=32";
 import { preparePhoto, previewOf } from "./photo.js?v=32";
@@ -158,7 +159,7 @@ function refresh() {
     group = left;
   }
   loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", "hand", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.filter((g) => g.move).map((g) => g.font), ...P.graphics.flatMap((g) => [...recipeFonts(TEMPLATES[g.tpl]?.recipe), ...recipeFonts(g.recipe), ...(g.tpl === "shot" ? kitFonts(g) : []), ...(TEMPLATES[g.tpl]?.fonts || [])])]).then(repaint);
-  loadArt(P.graphics).then(repaint);
+  loadLooks().then(repaint);
   if (needsPerson() && (!personReady() || (withCuts() && !fineReady()))) startPerson();
   sizeView();
   renderControls();
@@ -192,6 +193,7 @@ function matchSound() {
         });
         URL.revokeObjectURL(was);
         m.isClean = clean;
+        m.twin = null; // it still plays the old file
       } catch (err) {
         console.error(err);
         m.cannotClean = true; // don't try again and again
@@ -214,6 +216,27 @@ function gradeOf(clip) {
   if (!isActive(g)) return justDark;
   if (!darker.has(g.nodes)) darker.set(g.nodes, [...g.nodes, { ...justDark.nodes[0], ...(g.out && { from: g.out }) }]);
   return { ...g, nodes: darker.get(g.nodes), ...(g.out && { out: "dim" }) };
+}
+/** What the graphics of this video need before they can be drawn: coloured icons, and the 3D part. */
+const loadLooks = () => Promise.all([loadArt(P.graphics), P.graphics.some((g) => TEMPLATES[g.tpl]?.real) && load3d()]);
+/** The 3D camera has to know what stands in front. It looks at two moments of the shot, once; the answer stays with the shot. */
+const depths = new Map();
+async function findDepth() {
+  const list = P.graphics.filter((g) => g.tpl === "shot" && CAMERAS[g.cam3d] && canDepth(g) && g.depth === undefined && !g.off);
+  if (!list.length) return;
+  try {
+    await Promise.all([loadPerson(), list.some((g) => g.show) && loadThing()]);
+    const found = new Map();
+    for (const g of list) {
+      const from = locate(P.clips, g.start + 0.05), key = `${from?.clip.mediaId}:${from?.src.toFixed(1)}:${(g.end - g.start).toFixed(1)}:${view.width}x${view.height}:${P.focus}:${g.show}`, frames = [];
+      if (depths.has(key)) { found.set(g.id, depths.get(key)); continue; }
+      for (const k of [0.3, 0.75]) { const at = locate(P.clips, g.start + (g.end - g.start) * k); if (at) frames.push(await frameAt(at.clip.mediaId, slowSrc(at.clip, at.src), 512)); }
+      found.set(g.id, frames.length ? depthOf(frames, g.show) : null);
+      depths.set(key, found.get(g.id));
+    }
+    for (const g of P.graphics) if (found.has(g.id)) g.depth = found.get(g.id);
+    saveSoon();
+  } catch (err) { console.warn("3D camera:", err); } // the shot then comes closer as a whole
 }
 const withCuts = () => P.graphics.some((g) => g.tpl === "shot" && cutsOut(g) && !g.off);
 const needsPerson = () => stackBehind() || P.clips.some((c) => usesPerson(gradeOf(c))) || P.graphics.some((g) => (g.behind || (g.tpl === "shot" && cutsOut(g))) && !g.off);
@@ -256,9 +279,9 @@ let stillKey = null;
 const keyOf = (clip) => `${clip.mediaId}:${clip.e}:${clip.near || 1}:${JSON.stringify([clip.push, clip.mid])}:${view.width}x${view.height}:${P.zoom}:${P.focus}:${JSON.stringify(gradeOf(clip))}`;
 function keepStill(clip, t) {
   if (still.width !== view.width || still.height !== view.height) { still.width = view.width; still.height = view.height; }
-  const { video } = media.get(clip.mediaId), zoom = closeness(clip, t, video.currentTime);
+  const player = media.get(clip.mediaId).video, zoom = closeness(clip, t, player.currentTime), [video, second] = pictureOf(clip, player);
   drawFrame(stillCtx, video, zoom, clip.mid);
-  colourIn(stillCtx, clip, video.currentTime, zoom);
+  colourIn(stillCtx, clip, second, zoom);
   stillKey = keyOf(clip);
 }
 /** The transition running at time t: { type, prev, start, p } or null. */
@@ -272,7 +295,7 @@ async function fetchStill(t) {
   const tr = transitionAt(t);
   if (!tr || stillKey === keyOf(tr.prev)) return;
   const m = media.get(tr.prev.mediaId);
-  await seek(m.video, Math.min(tr.prev.e, m.duration) - 0.03);
+  await Promise.all([seek(m.video, Math.min(tr.prev.e, m.duration) - 0.03), seekSlow(tr.prev, tr.prev.e - 0.03)]);
   if (!run || run.video !== m.video || m.video.paused) keepStill(tr.prev, tr.start - 0.01);
 }
 
@@ -290,7 +313,7 @@ function onScreen(t) {
   const own = cap?.chunk.words.find((w) => w.at)?.at; // [x, y, behind the person]
   const capBehind = cap && stackBehind() && !word && !scene && !roll && (!own || own[2]); // a big word or a scene already fills that place
   const room = view.height > view.width * 1.2; // only an upright video has space for a scene and captions
-  return { cap: cap && (!scene || scene.recipe?.over || (room && TEMPLATES[scene.tpl].captions)) ? cap : null, capBehind, scene, roll, shown };
+  return { cap: cap && (!scene || scene.recipe?.over || scene.captions || (room && TEMPLATES[scene.tpl].captions)) ? cap : null, capBehind, scene, roll, shown };
 }
 
 // something half clear is drawn by itself first, so that its parts don't shine through each other
@@ -336,11 +359,40 @@ function moveOf(g) {
 /** Next to a big word the captions stay small: one large thing at a time. */
 const lookNow = (shown) => (canGoBehind() && shown.some((g) => isWord(g)) ? { ...look, quiet: true, y: P.behind ? P.frontY : look.y } : look);
 const sized = (style, cap) => (cap.chunk.size ? { ...style, scale: style.scale * cap.chunk.size } : style);
-function paint(video, t, clip) {
+/** Slow motion: the picture of a clip runs slower than its sound. A second, silent copy of the video shows it. */
+const slowSrc = (clip, src) => (clip?.slow ? clip.slow.at + (src - clip.slow.at) * clip.slow.rate : src);
+function twinOf(m) {
+  if (!m.twin) {
+    m.twin = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "auto", src: m.video.currentSrc || m.video.src });
+  }
+  return m.twin;
+}
+/** Which video shows this clip now, and at which second of it. */
+function pictureOf(clip, video) {
+  const twin = clip?.slow && media.get(clip.mediaId)?.twin;
+  return twin?.readyState >= 2 ? [twin, twin.currentTime] : [video, video.currentTime];
+}
+const seekSlow = (clip, src) => (clip?.slow ? seek(twinOf(media.get(clip.mediaId)), slowSrc(clip, src)).catch(() => {}) : null);
+/** While playing: the copy runs along, and is ready before its clip begins. */
+function runSlow(clip, src, next) {
+  if (clip.slow) {
+    const twin = twinOf(media.get(clip.mediaId)), want = slowSrc(clip, src);
+    twin.playbackRate = clip.slow.rate;
+    if (Math.abs(twin.currentTime - want) > 0.2 && !twin.seeking) twin.currentTime = want;
+    if (twin.paused) twin.play().catch(() => {});
+  } else if (next?.slow && clip.e - src < 1.5) {
+    const twin = twinOf(media.get(next.mediaId));
+    twin.pause();
+    if (Math.abs(twin.currentTime - slowSrc(next, next.s)) > 0.04 && !twin.seeking) twin.currentTime = slowSrc(next, next.s);
+  }
+}
+const restSlow = () => media.forEach((m) => m.twin?.pause());
+function paint(player, t, clip) {
+  const [video, second] = pictureOf(clip, player);
   const { cap, capBehind, scene, roll, shown } = onScreen(t), look = lookNow(shown), shot = scene?.tpl === "shot" ? scene : null; // a shot has its own camera
-  const W = view.width, H = view.height, zoom = shot ? 1 : closeness(clip, t, video.currentTime);
+  const W = view.width, H = view.height, zoom = shot ? 1 : closeness(clip, t, player.currentTime);
   drawFrame(ctx, video, zoom, clip?.mid);
-  colourIn(ctx, clip, video.currentTime, zoom, colour.view());
+  colourIn(ctx, clip, second, zoom, colour.view());
   if (!exporting) colour.see(view, !!run);
   const tr = shot ? null : transitionAt(t);
   if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor, mine.get(tr.type) || shared.get(tr.type) || gone.get(tr.type));
@@ -348,7 +400,7 @@ function paint(video, t, clip) {
   if (roll) pose(ctx, roll, t, W, H, (to, o) => drawRoll(to, o, W, H, t));
   const draw = (g) => pose(ctx, g, t, W, H, (to, o) => drawerOf(o)(to, o, t, W, H));
   const person = (capBehind || scene?.behind || (!roll && shown.some((g) => g.behind))) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
-  if (shot) paintShot(shot, t, !!roll, clip, video.currentTime);
+  if (shot) paintShot(shot, t, !!roll, clip, second);
   else if (scene) pose(ctx, scene, t, W, H, (to, o) => drawScene(to, P.graphics.some((g) => g.tpl === "shot") ? { ...o, cut: true } : o, t, W, H, pictures.get(o.image)));
   shown.filter((g) => g.behind).forEach(draw);
   if (capBehind) drawCaption(ctx, cap, sized(look, cap), W, H, t, "back");
@@ -382,7 +434,7 @@ async function cutAhead() {
     for (let t = g.start; t < g.end; t += 1 / 25) {
       if (!$("exportDialog").open) return;
       const at = locate(P.clips, t);
-      if (at && !hasCut(cutKey(at.clip, at.src))) await show(t);
+      if (at && !hasCut(cutKey(at.clip, slowSrc(at.clip, at.src)))) await show(t);
       $("exportBar").value = (done + t - g.start) / all;
     }
     done += g.end - g.start;
@@ -521,7 +573,7 @@ async function show(t) {
     const m = media.get(at.clip.mediaId);
     await fetchStill(T);
     const roll = P.showGraphics && rollAt(P.graphics, T);
-    await Promise.all([seek(m.video, Math.min(at.src, m.duration - 0.03)), roll && seekRoll(roll, T)]);
+    await Promise.all([seek(m.video, Math.min(at.src, m.duration - 0.03)), seekSlow(at.clip, at.src), roll && seekRoll(roll, T)]);
     if (!run) paint(m.video, T, at.clip);
   } while (showAgain); } finally { showing = false; }
   if (!run && hasKeys(selected && getSelected()) && !$("props").contains(document.activeElement)) { propsKey = null; renderProps(); } // its numbers are others here
@@ -573,6 +625,7 @@ function makeRoom(t) {
   connectSound.music.gain.setTargetAtTime(speaks ? 0.4 : 1, audio().currentTime, speaks ? 0.12 : 0.4);
 }
 function hush() {
+  restSlow();
   stopRolls();
   ringing.forEach((end) => end());
   ringing.clear();
@@ -598,7 +651,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
       me.video = v;
       // a recording lets the next piece run up unheard, or the moment in which it starts would be a pause in the finished video
       const lead = hold && prev ? Math.min(0.3, c.s) : 0, begin = i === from.i ? t : offset, roll = P.showGraphics && rollAt(P.graphics, begin);
-      await Promise.all([seek(v, i === from.i ? from.src : c.s - lead), roll && seekRoll(roll, begin)]);
+      await Promise.all([seek(v, i === from.i ? from.src : c.s - lead), seekSlow(c, i === from.i ? from.src : c.s), roll && seekRoll(roll, begin)]);
       if (!live()) break;
       if (lead) {
         await v.play();
@@ -623,6 +676,7 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
         const src = v.currentTime;
         T = Math.max(offset, Math.min(offset + c.e - c.s, offset + src - c.s));
         if (comp && !exporting && T > zero() + span() - 1.5 / FPS) { stop(); show(T); return done(); }
+        runSlow(c, src, after);
         paint(v, T, c);
         // keep the last picture before the cut; by the time the cut is noticed, the next shot may already show
         if (P.clips[i + 1]?.tr && src > c.e - 0.3 && src < c.e - 0.02) keepStill(c, T);
@@ -1529,7 +1583,7 @@ const PART_NUMBERS = [
   ["Scale", [{ k: "scale", by: 100, min: 0, max: 6, unit: "%" }]], TURN, CLEAR,
 ];
 const PART_NAMES = { picture: "Picture", path: "Drawing", cursor: "Cursor", box: "Box", circle: "Circle", line: "Line", icon: "Icon", image: "Picture", bar: "Bar", ring: "Ring" };
-const FIELD_NAMES = { text: "Text", sub: "Small text", lines: "Lines", values: "Numbers", icon: "Icon", icons: "Icons", image: "Picture", photo: "Photo", graph: "Graph" };
+const FIELD_NAMES = { text: "Text", sub: "Small text", lines: "Lines", values: "Numbers", icon: "Icon", icons: "Icons", image: "Picture", photo: "Photo", graph: "Graph", device: "Device" };
 const partId = (id) => (/^\d+$/.test(id) ? +id : id);
 /** Which of the texts an item shows. */
 const textAt = (g, i) => itemsOf(g).slice(0, i).filter((o) => o.type === "text").length;
@@ -1836,12 +1890,22 @@ function nearEffect(clip) {
   return effect({ id: "near", name: "Closer", note: "A clip that is a little closer than the one before hides a jump at the cut.", reset: () => rebuild(() => set(1)) },
     slider("Amount", clip.near || 1, (v) => change(() => set(v), "near"), 1, 1.4));
 }
+/** The clip in depth: a shot over it that keeps the captions. Its settings are in the shot. */
+function add3dCamera(clip) {
+  const start = clipStart(P.clips, P.clips.findIndex((c) => c.id === clip.id)), end = start + clip.e - clip.s;
+  if (P.graphics.some((g) => TEMPLATES[g.tpl] && !g.off && g.start < end - 0.05 && g.end > start + 0.05)) return say("There is already a scene or a shot over this clip. Choose it on the timeline: a shot has its own 3D camera setting.", { bad: true });
+  const g = makeScene({ tpl: "shot", kit: "studio", design: "full", side: "right", big: null, calm: true, captions: true, cam3d: "push", start, end });
+  change(() => { P.graphics.push(g); P.showGraphics = true; });
+  select({ type: "graphic", id: g.id });
+  return task(async () => { await findDepth(); if (!P.graphics.find((o) => o.id === g.id)?.depth) say("Nothing stands out from the background in this clip, so the whole picture comes closer."); show(start + (end - start) * 0.8); });
+}
 /** The slow move that Claude gave a clip, or one of your own. */
 function cameraEffect(clip) {
   const put = (o) => rebuild(() => { P.clips = P.clips.map((c) => (c.id === clip.id ? { ...c, ...o } : c)); }), m = clip.push, now = !m ? "" : m.to >= m.from ? "in" : "out";
   const move = (v) => put({ mid: clip.mid || [0.5, 0.4], push: v ? { a: clip.s, b: clip.e, from: v === "in" ? 1 : 1.1, to: v === "in" ? 1.1 : 1 } : null });
-  return effect({ id: "camera", name: "Camera", reset: () => put({ push: null, dim: false }) },
-    field("Slow move", choice({ "": "None", in: "Closer", out: "Back" }, now, move)), tick("Darker background behind the person", !!clip.dim, (v) => put({ dim: v })));
+  return effect({ id: "camera", name: "Camera", reset: () => put({ push: null, dim: false, slow: null }) },
+    field("Slow motion", choice({ "": "Off", 0.75: "A little", 0.5: "Half speed" }, String(clip.slow?.rate || ""), (v) => put({ slow: v ? { at: clip.slow?.at ?? clip.s, rate: +v } : null }))),
+    field("Slow move", choice({ "": "None", in: "Closer", out: "Back" }, now, move)), button("3D camera on this clip", () => add3dCamera(clip), "btn block"), tick("Darker background behind the person", !!clip.dim, (v) => put({ dim: v })));
 }
 /** Which part of a wide video an upright picture shows. */
 function frameEffect() {
@@ -2072,6 +2136,11 @@ function shotProps(box, s) {
     el("h2", "", "Shot"),
     effect({ id: "main", name: "This shot", on: !s.off, toggle: (on) => redo({ off: !on }), reset: () => redo({ design: "full", big: null }), remove: removeSelected, removes: "Delete shot" },
       field("Design", choice(Object.fromEntries(Object.entries(SHOTS).map(([k, o]) => [k, o.label])), s.design, (v) => put({ design: v, auto: false }, "design"))),
+      ...(canDepth(s) ? [field("3D camera", choice({ "": "Off", ...Object.fromEntries(Object.entries(CAMERAS).map(([k, o]) => [k, o.label])) }, s.cam3d || "", async (v) => {
+        put({ cam3d: v || null, depth: undefined, auto: false }, "cam3d");
+        if (v) await task(findDepth);
+        show(T);
+      }))] : []),
       field("Person stands", choice({ left: "Left", right: "Right" }, s.side, (v) => put({ side: v, auto: false }, "side"))),
       field("Huge words from", choice(names, String(first), (v) => pick(+v, Math.max(+v, last)))),
       ...(chosen.length ? [field("to", choice(Object.fromEntries(said.slice(first, first + 4).map((w, i) => [first + i, w.word])), String(last), (v) => pick(first, +v)))] : [])),
@@ -2129,14 +2198,21 @@ function sceneProps(box, s, only) {
       }))));
       return d;
     },
+    device: () => field("Device", choice(DEVICES, s.device, (v) => put({ device: v }, "device"))),
     graph: () => field("Graph", choice({ bars: "Bars", line: "Line" }, s.graph, (v) => put({ graph: v }, "graph"))),
-    image: () => field(s.tpl === "orbit" ? "Your logo in the middle" : ["paper", "product"].includes(s.tpl) ? "Photo" : s.tpl === "ending" ? "Your logo" : "Your screenshot", picture),
+    image: () => field(s.tpl === "orbit" ? "Your logo in the middle" : ["paper", "product", "card3d"].includes(s.tpl) ? "Photo" : s.tpl === "device3d" ? "Picture on the screen (without one it shows the video)" : s.tpl === "ending" ? "Your logo" : "Your screenshot", picture),
   };
   const { x, y, size, tilt, behind, photoSize, graph } = makeScene({ tpl: s.tpl });
   box.replaceChildren(
     el("h2", "", label),
     effect({ id: "main", name: `Motion: ${label}`, on: !s.off, toggle: (on) => redo({ off: !on }), reset: () => redo({ ...(photoSize && { photoSize }), ...(graph && { graph }), x, y, size, tilt, behind, bg2: null, ...TEMPLATES[s.tpl].look }), remove: removeSelected, removes: "Delete scene" },
       ...(only ? [only] : fields).map((f) => makers[f]()),
+      ...(TEMPLATES[s.tpl].real && !only ? [
+        ...(s.tpl === "device3d" ? [] : [field("Material", choice(MATERIALS, s.material, (v) => put({ material: v }, "material")))]),
+        ...(s.tpl === "text3d" ? [field("Font", choice(Object.fromEntries(Object.entries(FONTS).map(([k, f]) => [k, f.label])), s.font, (v) => put({ font: v }, "font")))] : []),
+        field("Camera", choice(MOVES3D, s.cam3d, (v) => put({ cam3d: v }, "cam3d"))),
+        ...(s.tpl === "device3d" ? [] : [tick("On top of the video", !!s.over, (v) => put({ over: v }, "over"))]),
+      ] : []),
       ...(only ? [] : [slider("Speed", s.speed || 1, (v) => put({ speed: v }, "speed"), 0.25, 3, 0.05)]),
       ...(layered() && !comp ? [button("Open its layers", () => openComp(s.id), "btn block")] : [])),
     effect({ id: "colours", name: "Colours and backdrop", reset: () => redo({ bg2: null, ...TEMPLATES[s.tpl].look }) },
@@ -2523,6 +2599,12 @@ function drawTemplate(b, t = 2.8) {
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.globalAlpha = 1;
   drawScene(ctx, g, t, c.width, c.height, null, true);
+  if (TEMPLATES[tpl].real && !ready3d()) { // the 3D part is fetched when somebody looks at the 3D scenes
+    ctx.fillStyle = isLight(g.bg) ? "#15161c" : "#ffffff";
+    ctx.font = "800 64px Poppins, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("3D", c.width / 2, c.height / 2 + 22);
+  }
 }
 /** Under the mouse it moves, as it will in the video. */
 function playTemplate(b, draw = drawTemplate) {
@@ -2706,7 +2788,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   const before = JSON.stringify(P), depth = undoStack.length;
   const last = edits.length === 1 && usedMedia().length === 1 && made.get(edits[0].m.id)?.plan;
   const kept = (...keys) => last && keys.every((k) => same(last[k], edits[0].plan[k]));
-  const keepWords = kept("fixes", "key"), keepClips = kept("cuts", "transitions", "camera") || (last && off.has("cuts"));
+  const keepWords = kept("fixes", "key"), keepClips = kept("cuts", "transitions", "camera", "slow") || (last && off.has("cuts"));
   const { grade: colours, music, set, accent, ...given } = edits[0].plan.look, own = captionOf(edits[0].plan), wasOwn = last && captionOf(last);
   const look = { ...given, maxWords: String(edits[0].plan.look.maxWords || "") };
   const built = edits.map(({ m, plan, words: heard, jumps, levels }) => ({ m, heard, levels, ...buildEdit(off.has("cuts") ? { ...plan, cuts: [], transitions: [] } : plan, heard, m.id, m.duration, keepClips && P.clips, jumps) }));
@@ -2744,7 +2826,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   });
 
   // the photo on a paper page is a picture from the video
-  for (const g of items.scenes) if (["paper", "product"].includes(g.tpl) && !g.photo && media.get(g.film)?.video.videoWidth) {
+  for (const g of items.scenes) if (["paper", "product", "card3d"].includes(g.tpl) && !g.photo && media.get(g.film)?.video.videoWidth) {
     const key = `${g.film}:${g.at}:${view.width}x${view.height}:${P.focus}`;
     try {
       if (!filmed.has(key)) {
@@ -2795,7 +2877,8 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
       ...(SOUNDS[`music-${music}`] && !off.has("sounds") && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ sound: `music-${music}`, start: 0, end: total, vol: 0.12, duck: true, auto: true, from: "music" })] : []),
     ].sort((a, b) => a.start - b.start);
   });
-  await loadArt(P.graphics);
+  await loadLooks();
+  await findDepth();
   undoStack.length = Math.min(depth, undoStack.length);
   undoStack.push(before);
   for (const { m, id, plan, like } of edits) made.set(m.id, { id, plan, like });
@@ -3421,7 +3504,7 @@ async function film(title) {
     $("exportTitle").textContent = title;
     await sound;
     if (needsPerson()) await loadPerson(withCuts());
-    await loadArt(P.graphics);
+    await loadLooks();
     if (exporting && withCuts()) {
       $("exportTitle").textContent = "Cutting you out of the picture";
       await cutAhead();
@@ -3768,6 +3851,7 @@ function renderLooks() {
     const b = el("button", name === "All" ? "on" : "", name);
     b.onclick = () => {
       for (const o of $("groups").children) o.classList.toggle("on", o === b);
+      if (name === "3D" && !ready3d()) load3d().then(() => { if (no3d()) say("3D doesn't work on this computer's graphics card.", { bad: true }); [...$("templates").children].filter((o) => TEMPLATES[o.dataset.tpl].real).forEach((o) => drawTemplate(o)); });
       for (const o of $("templates").children) o.hidden = name !== "All" && TEMPLATES[o.dataset.tpl].group !== name;
     };
     $("groups").append(b);

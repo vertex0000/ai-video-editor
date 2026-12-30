@@ -142,7 +142,7 @@ def use(page: Page, data: Path) -> None:
     team = [p for p, text in texts.items() if "You are the director" in text or "You are one of a team of agents" in text]
     ends = [p.with_suffix(".done").stat().st_mtime for p in team]
     begun = [int(p.stem) / 1e9 for p in team]
-    assert len(team) == 6 and max(begun) < min(ends), f"the agents did not all work at the same time: {len(team)} began within {max(begun) - min(begun):.1f} s, the first was done after {min(ends) - min(begun):.1f} s"
+    assert len(team) == 7 and max(begun) < min(ends), f"the agents did not all work at the same time: {len(team)} began within {max(begun) - min(begun):.1f} s, the first was done after {min(ends) - min(begun):.1f} s"
     icons = {g["icon"]: g for g in now["graphics"] if g.get("icon")}
     print("icons:", *icons)
     assert icons and set(icons) <= {"emoji:lion", "logo:instagram", "drawn"} and len(icons.get("drawn", {"draw": [1]})["draw"]) == 1, "the icons are not as they should be"
@@ -152,6 +152,11 @@ def use(page: Page, data: Path) -> None:
     made = [g["recipe"]["items"] for g in now["graphics"] if g.get("tpl") == "design"]
     assert len(made) == 1 and [o["type"] for o in made[0]] == ["box", "picture", "cursor"] and made[0][0]["keys"]["w"][-1]["v"] == 0.7, "the scene that Claude designed is not as it should be"
     assert [g for g in now["graphics"] if g.get("sound") == "click"], "the click inside the designed scene makes no sound"
+    solid = [g for g in now["graphics"] if g.get("tpl") == "text3d"]
+    assert len(solid) == 1 and solid[0]["material"] == "metal" and not [g for g in now["graphics"] if g.get("text") == "Not mine"], "the 3D agent's scene is not as it should be"
+    deep = [g for g in shots if g.get("cam3d")]
+    assert len(deep) == 1 and deep[0]["cam3d"] == "push", "the 3D camera did not reach its shot"
+    print("3D camera:", deep[0]["design"], "depth found" if deep[0].get("depth") else "nothing stands out, or no AI for it here")
     assert now["zoom"] == 1, "the picture still zooms with every other caption"
     words = [w["word"] for list_ in chat["project"]["words"].values() for w in list_]
     print("heard:", " ".join(words).encode("ascii", "backslashreplace").decode())

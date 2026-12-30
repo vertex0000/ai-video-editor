@@ -758,6 +758,26 @@ export function findFine(frame) {
 }
 
 /** Find the person in a frame. Returns { data, w, h } with 0..1 per pixel. */
+// The thing at one point of a picture, such as a product
+const THING_MODEL = "https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite";
+let thingAI = null, thingLoading = null;
+export const thingReady = () => !!thingAI;
+/** Never fails: without it the camera moves the whole picture. */
+export function loadThing() {
+  thingLoading ||= (async () => {
+    const { FilesetResolver, InteractiveSegmenterLegacy: Tap } = await import(`${VISION}/vision_bundle.mjs`), files = await FilesetResolver.forVisionTasks(`${VISION}/wasm`);
+    thingAI = await Tap.createFromOptions(files, { baseOptions: { modelAssetPath: THING_MODEL, delegate: "CPU" }, outputConfidenceMasks: true, outputCategoryMask: false });
+  })().catch((err) => { console.warn(err); thingLoading = null; });
+  return thingLoading;
+}
+export function findThing(frame, [x, y]) {
+  const k = 512 / Math.max(frame.width, frame.height), w = Math.round(frame.width * k), h = Math.round(frame.height * k);
+  if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }
+  smallCtx.drawImage(frame, 0, 0, w, h);
+  let out = null;
+  thingAI.segment(small, { keypoint: { x, y } }, (r) => { const m = r.confidenceMasks.at(-1); out = { data: m.getAsFloat32Array().slice(), w: m.width, h: m.height }; });
+  return out;
+}
 export function findPerson(frame) {
   const k = 256 / Math.max(frame.width, frame.height);
   const w = Math.round(frame.width * k), h = Math.round(frame.height * k);

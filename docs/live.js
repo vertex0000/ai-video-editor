@@ -3,16 +3,17 @@
 // is thinking it stands still. The only thing done here for the eye is that entries arriving together are shown one by one.
 import { THEMES, TEMPLATES, drawScene } from "./scenes.js?v=32";
 import { drawBigWord, drawCard, loadFonts } from "./draw.js?v=32";
+import { load3d } from "./depth.js?v=32";
 import { artLabel, loadArt } from "./art.js?v=32";
 import { designed } from "./recipe.js?v=32";
 import { drawShot, kitFonts, cutFine, cutsOut } from "./shots.js?v=32";
 import { personReady } from "./draw.js?v=32";
 
-const COLOUR = { Director: "#ffd35c", Cuts: "#ff7a6b", Captions: "#4fd1b8", Motion: "#b59bff", "B-roll": "#ffa24d", Sound: "#7ddc6f", Reviewer: "#6bb8ff", Claude: "#ff9a6b", Gemini: "#7aa7ff" };
-const LANES = ["Plan", "Cuts", "Captions", "Motion", "B-roll", "Sound"];
+const COLOUR = { Director: "#ffd35c", Cuts: "#ff7a6b", Captions: "#4fd1b8", Motion: "#b59bff", "3D": "#ff7ad9", "B-roll": "#ffa24d", Sound: "#7ddc6f", Reviewer: "#6bb8ff", Claude: "#ff9a6b", Gemini: "#7aa7ff" };
+const LANES = ["Plan", "Cuts", "Captions", "Motion", "3D", "B-roll", "Sound"];
 const HOME = { Director: "Plan", Claude: "Plan", Gemini: "Plan" }; // where a cursor waits; the others wait in the row with their own name
-const laneOf = ({ part, item }) => ({ shots: "Plan", beats: "Motion", camera: "Plan", cuts: "Cuts", transitions: "Cuts", fixes: "Captions", key: "Captions", big_words: "Motion", icons: "B-roll", broll: "B-roll", shorts: "Plan", sounds: "Sound" }[part] || (item?.photo ? "B-roll" : "Motion"));
-const WHAT = { shots: "shot", beats: "shot", camera: "camera move", cuts: "cut", transitions: "transition", fixes: "correction", key: "key word", scenes: "scene", big_words: "big word", icons: "icon", broll: "clip", shorts: "Short", sounds: "sound" };
+const laneOf = ({ part, item }) => ({ shots: "Plan", beats: "Motion", cam3d: "3D", camera: "Plan", cuts: "Cuts", slow: "Cuts", transitions: "Cuts", fixes: "Captions", key: "Captions", big_words: "Motion", icons: "B-roll", broll: "B-roll", shorts: "Plan", sounds: "Sound" }[part] || (TEMPLATES[item?.tpl]?.real ? "3D" : item?.photo ? "B-roll" : "Motion"));
+const WHAT = { shots: "shot", beats: "shot", cam3d: "3D camera move", camera: "camera move", cuts: "cut", slow: "slow motion", transitions: "transition", fixes: "correction", key: "key word", scenes: "scene", big_words: "big word", icons: "icon", broll: "clip", shorts: "Short", sounds: "sound" };
 const DOING = { start: "starting", think: "thinking", read: "looking", write: "writing", fix: "correcting", done: "done", failed: "stopped", skip: "not needed" };
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -84,6 +85,7 @@ class Preview {
       const { look, start } = TEMPLATES[item.tpl], g = { size: 1, tilt: 0, x: 0.5, y: 0.42, ...look, ...THEMES[theme], ...start, ...item, ...at };
       for (const f of ["lines", "values"]) if (Array.isArray(g[f])) g[f] = g[f].join(f === "lines" ? "\n" : ", ");
       if (typeof g.icons === "string") g.icons = g.icons.split(",").map((s) => s.trim());
+      if (TEMPLATES[item.tpl].real) await Promise.all([load3d(), loadArt([g])]);
       await loadFonts(`${g.text || ""}${g.lines || ""}` || "Aa", ["inter", ...(TEMPLATES[item.tpl].fonts || [])]);
       drawScene(ctx, g, t, W, H, this.photoOf(item.photo));
     } else if (o.part === "big_words") drawBigWord(ctx, { size: 1, x: 0.5, y: 0.3, color: "#ffffff", ...item, ...at }, t, W, H);

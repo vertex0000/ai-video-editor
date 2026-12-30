@@ -56,7 +56,7 @@ function mirror(id) {
 }
 // The team that makes an edit (team.py). The director can't be switched off: the others work from its plan.
 const AGENTS = [
-  ["Director", "watches the video and plans every shot, always on"], ["Cuts", "tightens the speech, places transitions"], ["Captions", "corrects words, picks the ones that stand out"], ["Motion", "motion scenes and big words"],
+  ["Director", "watches the video and plans every shot, always on"], ["Cuts", "tightens the speech, places transitions"], ["Captions", "corrects words, picks the ones that stand out"], ["Motion", "motion scenes and big words"], ["3D", "the 3D camera, 3D letters, phone, product card and charts"],
   ["B-roll", "icons, clips and photos over the speech"], ["Sound", "sound effects"], ["Reviewer", "checks the whole edit at the end"],
 ];
 /** A switch for each agent. Every list of them on the page says the same. */
