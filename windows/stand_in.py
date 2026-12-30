@@ -53,14 +53,14 @@ elif "The edit is there already" in prompt:
 elif "ONLY captions, cuts and transitions" in prompt and "You are the director" in prompt:
     answer = {"about": "Only captions", "look": {"style": prompt.split('look.style is \\"', 1)[1].split("\\", 1)[0], "music": "calm"}, "camera": [], "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
 elif "You are the director" in prompt:
-    answer = {"about": "A team test", "look": {"style": "clean", "feel": "premium", "highlight": "#7a4dff", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
+    answer = {"about": "A team test", "look": {"style": "clean", "feel": "premium", "highlight": "#7a4dff", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "hook": {"start": 5, "end": 6.6}, "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
     all_there()
     time.sleep(1)  # the others must not wait for it
 elif "ONLY captions, cuts and transitions" in prompt and "You are one of a team of agents" in prompt:
     answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {"key": [0, 3]}), "scenes": [{"tpl": "title", "text": "Not wanted", "start": 1, "end": 3}]}
 elif "You are one of a team of agents" in prompt:
-    answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {}),
-              **({"key": [0, 3], "caption": {"name": "Test label", "maxWords": 3, "arrange": "keyline", "text": {"font": "serif", "size": 0.08, "color": "#ffffff"}, "key": {"size": 0.16, "color": "#ffcc00"}, "enter": "rise"}} if "You look after the captions" in prompt else {}),
+    answer = {"note": "Done", **({"cuts": plan["cuts"], "slow": [{"start": 6.6, "end": 8.4, "rate": 0.5}]} if "You make the cuts" in prompt else {}),
+              **({"key": [0, 3], "speakers": [{"words": [6, 7], "who": 2}], "caption": {"name": "Test label", "maxWords": 3, "arrange": "keyline", "text": {"font": "serif", "size": 0.08, "color": "#ffffff"}, "key": {"size": 0.16, "color": "#ffcc00"}, "enter": "rise"}} if "You look after the captions" in prompt else {}),
               **({"beats": [{"words": [0, 2], "design": "full", "big": [0, 1]}, {"words": [3, 5], "design": "stack", "big": [4, 4]}], "scenes": [{"tpl": "design", "name": "Test scene", "start": 5.7, "end": 8.2, "items": [
                   {"type": "box", "w": 0.4, "h": 0.2, "enter": "blur", "to": [{"at": 0.8, "w": 0.7}]}, {"type": "picture", "icon": "📦", "size": 0.1, "at": 0.6, "enter": "pop"},
                   {"type": "path", "d": "<script>"}, {"type": "cursor", "at": 0.2, "clicks": [1.2]}]}]} if "You direct the shots" in prompt else {}),

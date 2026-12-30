@@ -160,6 +160,11 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         zoom = {"close": 1.22, "in": 1.1, "out": 1.1}.get(shot["move"], 1.0) if shot else 1.0
         return view.faces(o["start"], o["end"], zoom, shot["at"] if shot else (0.5, 0.5))
 
+    # ---------- the second opening: a whole phrase from later on, nothing of it cut ----------
+    if h := plan.get("hook"):
+        if not (h["start"] >= min(6.0, 0.25 * length) and 1.2 <= h["end"] - h["start"] <= 7) or any(min(c["end"], h["end"]) - max(c["start"], h["start"]) > 0.25 for c in plan["cuts"]):
+            del plan["hook"]
+
     # ---------- slow motion: it ends where the picture changes, or the jump back to real time would show ----------
     if plan.get("slow"):
         edges, kept = [*(t for t in seen.get("shots") or []), *(c["start"] for c in plan["cuts"]), length], []

@@ -3,8 +3,12 @@
 import { uid, cutRange, remapItems, retimeText, splitAtSource } from "./core.js?v=32";
 
 /** The words as heard, with Claude's corrections and the words it wants to stand out. */
-export function planWords(words, { fixes = [], key = [] }) {
-  const marked = words.map((w, i) => (key.includes(i) ? { ...w, key: true } : w));
+export function planWords(words, { fixes = [], key = [], speakers = [], second = [] }) {
+  const inside = (list, i) => list.find((o) => i >= o.words[0] && i <= o.words[1]);
+  const marked = words.map((w, i) => {
+    const who = inside(speakers, i)?.who, tl = inside(second, i)?.text;
+    return { ...w, ...(key.includes(i) && { key: true }), ...(who > 1 && { who }), ...(tl && { tl }) };
+  });
   for (const { words: [from, to], text } of [...fixes].sort((a, b) => b.words[0] - a.words[0])) { // from the back, so positions stay right
     const old = marked.slice(from, to + 1);
     const next = text.trim() ? retimeText(old, text).map(({ key: _, ...w }) => w) : [];

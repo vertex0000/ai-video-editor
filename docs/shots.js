@@ -435,7 +435,7 @@ function headline(g, words) {
  */
 export function drawShot(ctx, g, t, { frame, person, words, before = null, plain = false }) {
   const { width: W, height: H } = ctx.canvas, u = Math.min(W, H), tall = H > W, age = t - g.start, len = g.end - g.start, base = KITS[g.kit] || KITS.studio;
-  const kit = g.accent ? { ...base, accent: g.accent } : base, text = g.calm ? headline(g, words) : textOf(g, words), m = tall ? 0.075 * W : 0.06 * W, design = plain && LIVE.has(g.design) ? "full" : g.design, o = { u, ...(g.calm ? { slow: 1.9 } : {}) };
+  const kit = { ...base, ...(g.accent && { accent: g.accent }), ...(g.font && { big: { ...base.big, font: g.font } }) }, text = g.calm ? headline(g, words) : textOf(g, words), m = tall ? 0.075 * W : 0.06 * W, design = plain && LIVE.has(g.design) ? "full" : g.design, o = { u, ...(g.calm ? { slow: 1.9 } : {}) };
   const pushOf = (one, a) => 1 + (one.calm ? (one.design === "product" ? 0.07 : 0.045) : 0.035) * clamp(a / Math.max(1.5, one.end - one.start)), push = pushOf(g, age);
   const grown = (b, p, d) => [b[0] - (b[2] * (p - 1)) / 2, b[1] - b[3] * (p - 1) * (d === "product" ? 0.56 : 0.35), b[2] * p, b[3] * p];
   ctx.save();

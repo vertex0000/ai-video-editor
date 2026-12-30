@@ -205,7 +205,7 @@ export function timelineWords(clips, wordsByMedia) {
       if (mid < c.s || mid >= c.e) return;
       const start = Math.max(w.start, c.s) - c.s + offset;
       const end = Math.min(w.end, c.e) - c.s + offset;
-      out.push({ word: w.word, start, end: Math.max(end, start + 0.05), mediaId: c.mediaId, index, ...(w.key && { key: true }), ...(w.at && { at: w.at }) });
+      out.push({ word: w.word, start, end: Math.max(end, start + 0.05), mediaId: c.mediaId, index, ...(w.key && { key: true }), ...(w.at && { at: w.at }), ...(w.who && { who: w.who }), ...(w.tl && { tl: w.tl }) });
     });
     offset += c.e - c.s;
   }
@@ -221,7 +221,7 @@ export function retimeText(words, text) {
   let t = start;
   return toks.map((word) => {
     const d = ((word.length + 1) / total) * span;
-    const w = { word, start: t, end: t + d };
+    const w = { word, start: t, end: t + d, ...(words[0].who && { who: words[0].who }), ...(words[0].tl && { tl: words[0].tl }) };
     t += d;
     return w;
   });
@@ -302,7 +302,7 @@ export function chunkWords(words, maxWords, maxGap = 0.6) {
   let cur = [];
   for (const w of words) {
     if (w.cap) continue; // a caption changed by hand keeps its own words, see below
-    if (cur.length && (cur.length >= maxWords || w.start - cur[cur.length - 1].end > maxGap)) {
+    if (cur.length && (cur.length >= maxWords || w.start - cur[cur.length - 1].end > maxGap || (w.who || 1) !== (cur[0].who || 1))) {
       chunks.push(cur);
       cur = [];
     }

@@ -1,5 +1,6 @@
 // The menu bar, the settings (Edit > Preferences) and the list of keys, on a computer screen.
 import { toggleMenu } from "./panels.js?v=32";
+import { brandPage } from "./brand.js?v=32";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls = "", text = "") => Object.assign(document.createElement(tag), { className: cls, textContent: text });
@@ -75,7 +76,7 @@ function agents() {
   }));
   return box;
 }
-function preferences(can) {
+function preferences(can, first = 0) {
   const look = el("select");
   for (const [v, name] of [["dark", "Darker"], ["grey", "Lighter"]]) look.append(new Option(name, v, false, prefs.brightness === v));
   look.onchange = () => setPref("brightness", look.value);
@@ -84,6 +85,7 @@ function preferences(can) {
     ["Appearance", line("Brightness", look), line("Pictures and sound wave in the Video row", tick(prefs.thumbnails, (v) => { setPref("thumbnails", v); can.redraw(); }))],
     ["Video", line("Shape", mirror("aspect")), line("Zoom on every other caption", mirror("zoomAmount"))],
     ["Captions", line("Font", mirror("font")), line("Text colour", mirror("textColor")), line("Key word colour", mirror("highlight")), line("Size", mirror("capSize")), line("Glow", mirror("glow")), line("All capitals", mirror("caps")), line("Words per caption", mirror("maxWords"))],
+    ["Brand", ...brandPage(line, tick, can.useBrand)],
     ["Cuts and Transitions", line("Cut pauses longer than (0.2 to 1.5 s)", mirror("minSilence")), line("Breathing room around speech", mirror("padding")), line("Length of transitions", mirror("trLen")), line("Flash and circle colour", mirror("trColor")), line("Sound with every transition", mirror("trSound"))],
     ["Speech", line("Language spoken", mirror("language")), line("Quality", mirror("model"))],
     ...(can.hasChats() ? [["Claude", line("Work as a team of agents", mirror("autoTeam")), line("Show me a preview before a big edit is kept", mirror("autoReview")), line("Start as soon as I add a video", mirror("autoStart")), line("Add free clips that match what is said", mirror("autoClips"))],
@@ -93,7 +95,7 @@ function preferences(can) {
   const open = (i) => { page.replaceChildren(el("h3", "", pages[i][0]), ...pages[i].slice(1)); [...list.children].forEach((b, k) => b.classList.toggle("on", k === i)); };
   pages.forEach(([name], i) => { const b = el("button", "", name); b.onclick = () => open(i); list.append(b); });
   body.append(list, page);
-  open(0);
+  open(Math.max(0, pages.findIndex(([name]) => name === first)));
   dialog("Preferences", body);
 }
 const KEYS = [
@@ -154,6 +156,7 @@ export function startMenus(can) {
         { label: "Select All", key: "Ctrl+A", off: video(), run: can.selectAll },
         { label: "Deselect All", key: "Ctrl+Shift+A", off: video(), run: can.selectNone },
         null,
+        { label: "Brand Kit…", run: () => preferences(can, "Brand") },
         { label: "Preferences…", run: () => preferences(can) },
       ];
     },

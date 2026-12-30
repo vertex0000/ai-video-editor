@@ -21,7 +21,7 @@ LIGHT = "sonnet"  # Claude Code's name for the current smaller model
 PICTURES, ONE_PICTURE = "all", "one"  # what an agent looks at
 AGENTS = {  # name: (its parts of the plan, the model or "" for the user's own, the pictures it needs, its job)
     "Cuts": (["cuts", "transitions", "slow"], LIGHT, "", "You make the cuts: tighten the speech and place the transitions."),
-    "Captions": (["fixes", "key", "caption"], LIGHT, ONE_PICTURE, "You look after the captions: put right what was misheard, and choose the words that carry the meaning. Only when the user asks for captions in a certain look, make that style. Read every word once more before you answer: no filler word is a key."),
+    "Captions": (["fixes", "key", "speakers", "second", "caption"], LIGHT, ONE_PICTURE, "You look after the captions: put right what was misheard, and choose the words that carry the meaning. Only when the user asks for captions in a certain look, make that style. Read every word once more before you answer: no filler word is a key."),
     "Motion": (["beats", "scenes", "big_words"], "", PICTURES, "You direct the shots, and they decide whether this edit looks professional: with \"beats\" you give every thought of the speech one whole composition. Leave \"color\", \"bg\" and \"theme\" out unless the user asks for colours: the scenes get the colours of the edit."),
     "3D": (["cam3d", "scenes"], LIGHT, PICTURES, "You are the 3D artist: the camera that moves through the picture in depth, and one to three real 3D scenes at the moments that matter most. The colours come from the edit, so give none."),
     "B-roll": (["scenes", "icons", "broll"], "", PICTURES, "You choose the pictures: the few icons that are really needed, video clips over the speech if you can have them, and title3d scenes that show one of the user's photos. Only make a scene for a photo. Nothing for a thing that the picture already shows."),
@@ -37,6 +37,7 @@ Answer with this JSON:
   "about": %s,
   "look": %s,
   "camera": %s,
+  "hook": %s,
   "shots": [{"start": 0, "end": 3.2, "seen": "what is in the picture, in a few words", "never_cover": "what the viewer has to see here: the face, the product, a text in the picture", "keep": true when the picture itself matters so much that no full-screen scene, clip or icon may take its place (the product, food, hands at work, a place). A person who only talks is not a reason}]
 }
 
@@ -48,7 +49,7 @@ SMALL = """When the user asks only for one or two small things, such as just cap
 
 # what of the look belongs to an agent when the user asks for a change; the rest is the director's
 LOOK_OF = {"Captions": ("style", "highlight", "textColor", "font", "capX", "capY", "capSize", "maxWords", "behind"), "Cuts": ("trLen", "trColor"), "Sound": ("music", "trSound", "clean")}
-CAN = {"Cuts": "cuts, transitions and slow motion, their length and colour", "Captions": "the words of the captions and what was misheard, key words, their style, colour, font, size and place", "Motion": "the shots (beats): their design, their big words, where the person stands; scenes, titles, big words", "3D": "the 3D camera on the real picture, and real 3D scenes: letters, phone or laptop, product card, bars, objects", "B-roll": "icons and pictures of things, video clips over the speech", "Sound": "sound effects, music, noise"}
+CAN = {"Cuts": "cuts, transitions and slow motion, their length and colour", "Captions": "the words of the captions and what was misheard, a second language under them, a colour for each speaker, key words, their style, colour, font, size and place", "Motion": "the shots (beats): their design, their big words, where the person stands; scenes, titles, big words", "3D": "the 3D camera on the real picture, and real 3D scenes: letters, phone or laptop, product card, bars, objects", "B-roll": "icons and pictures of things, video clips over the speech", "Sound": "sound effects, music, noise"}
 
 
 def _notes(plan: dict) -> None:
@@ -121,10 +122,10 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
                 _notes(plan)
 
         def direct() -> dict:
-            head = DIRECTOR % tuple(shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0] for k in ("about", "look", "camera"))
+            head = DIRECTOR % tuple(shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0] for k in ("about", "look", "camera", "hook"))
             try:
                 return ask_json(claude, "\n\n".join([
-                    head, SMALL % ", ".join(f"{a} ({CAN[a]})" for a in busy) if small else "", details(["look", "camera"], photos, stock),
+                    head, SMALL % ", ".join(f"{a} ({CAN[a]})" for a in busy) if small else "", details(["look", "camera", "hook"], photos, stock),
                     pictures, seen["brief"], reference.brief(liked, folder, seen["length"]) if liked else "", more_looks(ready) if ready else "", MATERIAL, skill, said, "Answer with the JSON only.",
                 ]), folder, test_director, agent=agents["Director"])
             finally:
@@ -132,7 +133,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
 
         def run(who: str) -> dict:
             keys, model, looks_at, task = AGENTS[who]
-            keys = [k for k in keys if k in can and not (seen["words"] and k == "big_words") and not (k == "caption" and not said) and (seen["words"] or k != "beats")]
+            keys = [k for k in keys if k in can and not (seen["words"] and k == "big_words") and not (k in ("caption", "second") and not said) and (seen["words"] or k != "beats")]
             wanted = shape(keys).replace("{\n", '{\n  "note": "one short sentence for the user: what you did and why, in the language the user uses with you, else the video\'s",\n', 1)
             more = []
             if who == "B-roll":
@@ -195,7 +196,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             finish("Director", (f"gave this to {' and '.join(lead['only'])}" if lead["only"] else "changed the look and the camera") if few else f"{len(lead['shots'])} shots looked at, look and camera decided")
             made = {who: job.result() for who, job in jobs.items() if not few or who in lead["only"]}
 
-        base = {"about": lead["about"], "look": lead["look"], "camera": lead.get("camera") or []}
+        base = {"about": lead["about"], "look": lead["look"], "camera": lead.get("camera") or [], **({"hook": lead["hook"]} if isinstance(lead.get("hook"), dict) else {})}
         if picked := skills.picked(seen, lead):
             base["skill"] = picked["id"]
         plan = {**base, **_merge(list(made.values()))}

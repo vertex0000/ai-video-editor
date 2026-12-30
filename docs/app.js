@@ -2,7 +2,7 @@ import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt, skipIds,
 } from "./core.js?v=32";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, loadThing, personReady, fineReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=32";
+import { FONTS, loadFonts, drawCaption, drawSecond, drawBigWord, drawCard, loadPerson, loadThing, personReady, fineReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=32";
 import { TRANSITIONS, drawTransition } from "./transitions.js?v=32";
 import { ICONS } from "./icons.js?v=32";
 import { CAMERAS, KITS, SHOTS, canDepth, depthOf, drawShot, kitFonts, cutFine, cutsOut, hasCut } from "./shots.js?v=32";
@@ -18,7 +18,7 @@ import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=32";
 import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=32";
 import { chatId, goTo, hasFile, isOldChat, keepExport, keepWith, listChats, newFile, newFiles, openChat, openFile, saveSoon, showProject } from "./chats.js?v=32";
 import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=32";
-import { cleanSound, isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, reviewEdit, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=32";
+import { cleanSound, isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, reviewEdit, judgeEdit, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=32";
 import { hinglishWords } from "./hinglish.js?v=32";
 import { liveScreen } from "./live.js?v=32";
 import { JOBS } from "./templates.js?v=32";
@@ -51,6 +51,7 @@ import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe,
 import { startPanels, openPanel, placePanels, menu, compSlot } from "./panels.js?v=32";
 import { startLook, showFolder, zoomComp, panComp } from "./aelook.js?v=32";
 import { startMenus, prefs } from "./menu.js?v=32";
+import { brandForClaude, brandLook, drawLogo } from "./brand.js?v=32";
 import { FPS, timecode, layerHead, groupHead, propHead, startNavigator } from "./layers.js?v=32";
 
 import { BASE, dropKeys, hasKeys, keyNear, keysOf, moved, putKey, setNow, shiftKeys, slideKeys, stopKeys, valueAt } from "./keys.js?v=32";
@@ -403,14 +404,35 @@ function paint(player, t, clip) {
   if (shot) paintShot(shot, t, !!roll, clip, second);
   else if (scene) pose(ctx, scene, t, W, H, (to, o) => drawScene(to, P.graphics.some((g) => g.tpl === "shot") ? { ...o, cut: true } : o, t, W, H, pictures.get(o.image)));
   shown.filter((g) => g.behind).forEach(draw);
-  if (capBehind) drawCaption(ctx, cap, sized(look, cap), W, H, t, "back");
+  if (capBehind) drawCaption(ctx, cap, spoken(sized(look, cap), cap), W, H, t, "back");
   if (person) ctx.drawImage(person, 0, 0);
   shown.filter((g) => !g.behind).forEach(draw);
   // white words would vanish on a light scene
   const on = scene && isLight(scene.bg) && look.layout !== "pill" ? { ...look, color: "#15161c", highlight: isLight(look.highlight) ? (isLight(scene.color) ? "#15161c" : scene.color) : look.highlight, glow: 0 } : look;
-  if (cap) drawCaption(ctx, cap, sized(on, cap), W, H, t, capBehind ? "front" : "all");
+  if (cap) drawCaption(ctx, cap, spoken(sized(on, cap), cap), W, H, t, capBehind ? "front" : "all");
+  secondLine(cap, on, t);
+  drawLogo(ctx, P.logo, t, total, W, H);
   boxes = null;
   showPicked();
+}
+
+const SPEAKERS = { 2: "#8fd3ff", 3: "#ffb3c7", 4: "#b9f0a5" }; // the first one has the colour of the style
+/** Everybody who speaks has a colour of their own. */
+const DARK = { 2: "#1466c2", 3: "#c2255c", 4: "#2b8a3e" }; // for styles that write on white
+const spoken = (style, cap) => { const who = cap.chunk.words[0].who; return who > 1 ? { ...style, color: P.speakers?.[who] || (style.layout === "pill" || !isLight(style.color) ? DARK : SPEAKERS)[who] || style.color } : style; };
+const lowest = new Map(); // how far down a caption goes, so that the second line stands under it
+function secondLine(cap, style, t) {
+  const now = P.showCaptions && P.showSecond !== false && captionAt(captions, t), text = now && now.chunk.words[now.active].tl;
+  if (!text) return;
+  const W = view.width, H = view.height, gap = Math.min(W, H) * 0.05;
+  if (!cap) return drawSecond(ctx, text, W, H, H * (H > W ? 0.86 : 0.92), 0.66); // a shot or a scene has the words
+  const key = JSON.stringify([cap.chunk.start, cap.chunk.words.length, style.y, style.scale, style.font, P.style, W, H]);
+  if (!lowest.has(key)) {
+    if (lowest.size > 300) lowest.clear();
+    lowest.set(key, boundsOf((c, w, h) => drawCaption(c, cap, sized(style, cap), w, h, cap.chunk.end, "all")) || [0, style.y, 1, style.y]);
+  }
+  const [, top, , low] = lowest.get(key), under = low * H + gap;
+  drawSecond(ctx, text, W, H, under > H * 0.95 ? top * H - gap : under, 0.42);
 }
 
 const shotFrame = document.createElement("canvas"), shotCtx = shotFrame.getContext("2d");
@@ -1328,6 +1350,7 @@ function snap(edges, ...times) {
 const isCap = (c) => selected?.type === "caption" && (selected.id || c.id ? selected.id === c.id : Math.abs(selected.start - c.start) < 0.001);
 const pickCap = (c) => ({ type: "caption", start: c.start, ...(c.id && { id: c.id }) });
 const capWords = (c) => c.words.map((w, i) => ({
+  ...(w.who && { who: w.who }), ...(w.tl && { tl: w.tl }),
   word: w.word, start: c.start + w.start * (c.end - c.start), end: c.start + w.end * (c.end - c.start), cap: c.id, capEnd: c.end,
   ...(w.key && { key: true }), ...(!i && c.at && { at: c.at }), ...(!i && c.size && { size: c.size }),
 }));
@@ -1335,7 +1358,7 @@ const capWords = (c) => c.words.map((w, i) => ({
 function fitWords(list, start, end) {
   const len = end - start, fits = list.every((w, i) => (!i || w.start >= start) && w.start < end - 0.05);
   const a = fits ? start : list[0].start, span = fits ? len : Math.max(0.05, list.at(-1).end - a), part = (t) => Math.max(0, Math.min(1, (t - a) / span));
-  return list.map((w, i) => ({ word: w.word, start: i ? part(w.start) : 0, end: Math.max(part(w.end), part(w.start)), ...(w.key && { key: true }) }));
+  return list.map((w, i) => ({ word: w.word, start: i ? part(w.start) : 0, end: Math.max(part(w.end), part(w.start)), ...(w.key && { key: true }), ...(w.who && { who: w.who }), ...(w.tl && { tl: w.tl }) }));
 }
 /** The caption as a thing of its own. A video that is on the timeline twice shares its words, so its other captions with these words come along. */
 function detach(cap) {
@@ -1868,6 +1891,7 @@ function captionEffect() {
     field("Font", choice(listOf(FONTS), P.font, put("font"))),
     slider("Size", P.capSize, put("capSize"), 0.5, 1.6), slider("Glow", P.glow, put("glow"), 0, 1),
     tick("All capitals", P.caps, put("caps")),
+    ...(words.some((w) => w.tl) ? [tick("Show the second language", P.showSecond !== false, put("showSecond"))] : []),
     slider("Left to right", P.capX, put("capX"), 0.02, 0.98), slider("Up and down", behind ? P.behindY : P.capY, put(behind ? "behindY" : "capY"), 0.02, 0.98));
 }
 let zoomWas = 1.08; // what the switch brings back
@@ -1963,7 +1987,7 @@ function renderProps() {
   let s = getSelected();
   const whole = !s && P.clips.length > 0 && !phone.matches;
   const many = picks().length;
-  const key = many > 1 ? `many${many}` : s ? JSON.stringify(selected.type === "caption" ? ["caption", s.start, s.words.map((w) => [w.word, !!w.at])] : [selected, 0]) : whole ? "whole" : null;
+  const key = many > 1 ? `many${many}` : s ? JSON.stringify(selected.type === "caption" ? ["caption", s.start, s.words.map((w) => [w.word, !!w.at, w.who, w.tl])] : [selected, 0]) : whole ? "whole" : null;
   if (key === propsKey && (key === null || $("props").contains(document.activeElement))) return; // don't pull the field away while typing
   propsKey = key;
   if (selected?.type === "graphic") s = moved(s, nowIn(s));
@@ -2025,6 +2049,9 @@ function renderProps() {
       field("Text", text),
       button("Save text", () => editCaption(getSelected(), text.value), "btn primary block"),
       el("p", "hint", "On the timeline, drag it to move it and drag its edges to make it shorter or longer. S splits it at the playhead, Ctrl+C and Ctrl+V copy it."),
+      field("Who speaks", choice({ 1: "First person", 2: "Second person", 3: "Third person", 4: "Fourth person" }, String(s.words[0].who || 1), (v) => markWords(getSelected(), { who: +v }))),
+      ...(s.words[0].who > 1 ? [field("Colour of this person", input("color", P.speakers?.[s.words[0].who] || SPEAKERS[s.words[0].who], (v) => change(() => { P.speakers = { ...P.speakers, [getSelected().words[0].who]: v }; }, "speaker")), true)] : []),
+      field("Second line, for another language", own2(s)),
       slider("Size of this caption", s.size || 1, (v) => change(() => { detach(getSelected()).size = v; }, "capsize"), 0.4, 2.5),
       el("p", "hint", "Drag it on the video to move it. All captions move together."),
       alone,
@@ -2036,6 +2063,11 @@ function renderProps() {
   box.scrollTop = at;
 }
 
+function own2(s) {
+  const i = input("text", s.words[0].tl || "", () => {});
+  i.onchange = () => markWords(getSelected(), { tl: i.value.trim() });
+  return i;
+}
 function rollProps(box, s) {
   const { put, redo } = putOn(s.id);
   box.replaceChildren(
@@ -2227,6 +2259,13 @@ function sceneProps(box, s, only) {
   );
 }
 
+/** Who says a caption, or its line in another language. */
+function markWords(cap, patch) {
+  change(() => {
+    if (cap.id) { const o = P.edited.find((c) => c.id === cap.id); o.words = o.words.map((w) => ({ ...w, ...patch })); return; }
+    for (const { mediaId, index } of cap.words) P.words[mediaId] = P.words[mediaId].map((w, i) => (i === index ? { ...w, ...patch } : w));
+  });
+}
 function editCaption(cap, text) {
   change(() => {
     if (cap.id) {
@@ -2732,6 +2771,22 @@ function give({ project, made: list }) {
  * look: show a preview first when the edit is big. fresh: it takes the place of the edits before it.
  * Gives false when the user didn't want it; then everything is as it was.
  */
+/** Another opening of the same video: the strongest line comes first, then everything from its beginning. */
+function secondOpening() {
+  const [[mediaId, { plan }]] = made, h = plan.hook, from = P.clips.find((c) => c.mediaId === mediaId && h.start < c.e && h.end > c.s), len = h.end - h.start, long = total;
+  const later = (o) => (o.sound && o.start < 0.1 && o.end - o.start > long * 0.6 ? { ...o, end: o.end + len } : { ...o, start: o.start + len, end: o.end + len }); // music runs through
+  P.graphics = P.graphics.map(later);
+  P.edited = P.edited.map(later);
+  P.clips = [{ ...from, id: uid(), s: h.start, e: h.end, tr: "", slow: null, push: null, hook: true, near: Math.max(1.06, from?.near || 1) }, ...P.clips.map((c, i) => (i ? c : { ...c, tr: "blur" }))];
+}
+function firstOpening() {
+  const [first, ...rest] = P.clips, len = first.e - first.s, long = total;
+  const earlier = (o) => (o.sound && o.start < 0.1 && o.end - o.start > long * 0.6 ? { ...o, end: o.end - len } : { ...o, start: Math.max(0, o.start - len), end: o.end - len });
+  P.graphics = P.graphics.map(earlier).filter((o) => o.end - o.start > 0.1);
+  P.edited = P.edited.map(earlier).filter((o) => o.end - o.start > 0.1);
+  P.clips = rest.map((c, i) => (i ? c : { ...c, tr: "" }));
+  total = clipsLength(P.clips);
+}
 async function applyEdits(edits, { look = false, fresh = false, aspect } = {}) {
   const was = take(), undo = [...undoStack], redo = [...redoStack], old = new Map(made), first = JSON.parse(was.project);
   const back = () => { give(was); undoStack = [...undo]; redoStack = [...redo]; };
@@ -2788,7 +2843,9 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   const before = JSON.stringify(P), depth = undoStack.length;
   const last = edits.length === 1 && usedMedia().length === 1 && made.get(edits[0].m.id)?.plan;
   const kept = (...keys) => last && keys.every((k) => same(last[k], edits[0].plan[k]));
-  const keepWords = kept("fixes", "key"), keepClips = kept("cuts", "transitions", "camera", "slow") || (last && off.has("cuts"));
+  const keepWords = kept("fixes", "key", "speakers", "second"), keepClips = kept("cuts", "transitions", "camera", "slow") || (last && off.has("cuts"));
+  const hooked = P.clips[0]?.hook;
+  if (hooked) firstOpening();
   const { grade: colours, music, set, accent, ...given } = edits[0].plan.look, own = captionOf(edits[0].plan), wasOwn = last && captionOf(last);
   const look = { ...given, maxWords: String(edits[0].plan.look.maxWords || "") };
   const built = edits.map(({ m, plan, words: heard, jumps, levels }) => ({ m, heard, levels, ...buildEdit(off.has("cuts") ? { ...plan, cuts: [], transitions: [] } : plan, heard, m.id, m.duration, keepClips && P.clips, jumps) }));
@@ -2822,6 +2879,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
     if (newStyle) Object.assign(P, styleDefaults(look.style), { madeStyle: own?.recipe || null });
     for (const [k, v] of Object.entries(look)) if (newStyle || !same(last.look[k], edits[0].plan.look[k])) P[k] = v;
     if ((!P.grade || P.grade.auto) && (!last || last.look.grade !== colours)) P.grade = GRADES[`colour-${colours}`] ? { ...gradeFrom(`colour-${colours}`), strength: 0.7, auto: true } : null;
+    if (!last) { const { font, logo } = brandLook(); if (font) P.font = font; P.logo = logo || ""; }
     P.showCaptions = P.showGraphics = P.showSounds = true;
   });
 
@@ -2872,7 +2930,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
         .map((g) => ({ ...g, end: Math.min(g.end, g.start + Math.max(1, rollLength(g.roll) - 0.05)) })),
       ...items.icons.filter(wanted).map(({ film: _f, ...o }) => makeCard({ color, ...o })),
       ...items.scenes.filter(wanted).map((o) => (o.tpl === "design" ? designed(o) : o)).filter(Boolean).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
-      ...items.beats.filter(wanted).map(({ film: _f, ...o }) => makeScene({ tpl: "shot", kit: KITS[set] ? set : "studio", accent: [accent, given.highlight].find(bright) || null, ...o })),
+      ...items.beats.filter(wanted).map(({ film: _f, ...o }) => makeScene({ tpl: "shot", kit: KITS[set] ? set : "studio", accent: [accent, given.highlight].find(bright) || null, ...(brandLook().font && { font: brandLook().font }), ...o })),
       ...items.sounds.filter(wanted).map(({ film: _f, ...o }) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
       ...(SOUNDS[`music-${music}`] && !off.has("sounds") && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ sound: `music-${music}`, start: 0, end: total, vol: 0.12, duck: true, auto: true, from: "music" })] : []),
     ].sort((a, b) => a.start - b.start);
@@ -2916,7 +2974,7 @@ async function fetchRolls(edits) {
 const teamOn = () => $("autoTeam").checked && chosenAi() === "claude";
 /** What Claude gets to know about a video for a new edit. */
 const forClaude = (m, more = {}) => ({
-  model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), ai: chosenAi(), team: teamOn(), agentsOff: prefs.agentsOff, photos, speech: $("autoSpeech").checked, liked: liked.id(), skill: skills.id(), chat: hasProject ? chatId : "", clips: $("autoClips").checked, shape: P.aspect, ready: readyLooks(),
+  model: $("model").value, language: $("language").value, wish: asked.filter(Boolean).join("\n"), ai: chosenAi(), team: teamOn(), agentsOff: prefs.agentsOff, photos, speech: $("autoSpeech").checked, liked: liked.id(), skill: skills.id(), chat: hasProject ? chatId : "", clips: $("autoClips").checked, shape: P.aspect, ready: readyLooks(), brand: brandForClaude(),
   words: P.words[m.id]?.map(({ word, start, end }) => ({ word, start, end })), ...more,
 });
 /** Run one request with the live screen. ask(status, events) gives the id of the edit, or several. */
@@ -3788,6 +3846,10 @@ function renderControls() {
   $("quick").hidden = none || canAskClaude;
   $("skillsBox").hidden = !canAskClaude;
   $("likedBox").hidden = !canAskClaude || shorts.isOpen();
+  const one = made.size === 1 && !shorts.isOpen() && !none && [...made.values()][0];
+  $("goodBtn").hidden = $("badBtn").hidden = !one || judged.has(one.id);
+  $("hookBtn").hidden = !one?.plan?.hook;
+  $("hookBtn").textContent = P.clips[0]?.hook ? "Back to the first opening" : "Try the second opening";
   $("againBtn").hidden = !made.size || shorts.isOpen(); // that would put the whole video in place of the Short
   for (const b of $("shorts").children) b.disabled = busy;
   $("wish").placeholder = `Tell ${aiName()} what ${made.size && !none ? "to change" : "you want"}`;
@@ -3914,6 +3976,20 @@ $("minSilence").oninput = $("padding").oninput = sliders;
 $("file").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
 $("captionBtn").onclick = $("quickCaptions").onclick = () => task(makeCaptions);
 $("cutBtn").onclick = $("quickCut").onclick = () => task(cutPauses);
+const judged = new Set(); // edits that were liked or not
+for (const good of [true, false]) $(good ? "goodBtn" : "badBtn").onclick = async () => {
+  const { id } = [...made.values()][0];
+  try { await judgeEdit(id, good); } catch (err) { return say(err.message, { bad: true }); }
+  judged.add(id);
+  renderControls();
+  addMessage(good ? "Good. I'll remember what this edit looks like and lean towards it, without making the same video twice." : "Noted, I'll stay away from this look in the next edits. Tell me what you didn't like and I'll change it here too.");
+};
+$("hookBtn").onclick = () => {
+  if (busy) return;
+  stop();
+  change(P.clips[0]?.hook ? firstOpening : secondOpening);
+  show(0);
+};
 $("againBtn").onclick = () => task(() => claudeEdit("", { fresh: true }));
 $("composer").onsubmit = (e) => { e.preventDefault(); send(); };
 $("wish").oninput = sizeWish;
@@ -4093,6 +4169,14 @@ $("frameBtn").onclick = saveFrame;
 startMenus({
   redraw: renderTimeline, jobItems, keyItems, layerItems, selectAll, saveFrame, openTab, addTitle: () => addTitle("rise"), selectNone: () => select(null), video, busy: () => busy,
   zoom: (by) => setScale(scale * by), fit: () => setScale(fitScale()), zoomComp, say,
+  useBrand: () => {
+    const { font, highlight, logo } = brandLook(true);
+    if (!video()) return;
+    change(() => {
+      Object.assign(P, { ...(highlight && { highlight }), ...(font && { font }), logo: logo || "" });
+      for (const g of P.graphics) if (g.tpl === "shot") Object.assign(g, { ...(highlight && { accent: highlight }), ...(font && { font }) });
+    });
+  },
   shape: (v) => { if (v === undefined) return P.aspect; change(() => { P.aspect = v; }); },
   hasProject: () => hasProject && media.size > 0, newProject: () => (isLocal ? goTo("") : location.reload()), chats: () => { openPanel("chat"); $("chatsBtn").click(); }, showProject, hasChats: () => hasProject,
 });

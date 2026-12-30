@@ -157,6 +157,22 @@ def use(page: Page, data: Path) -> None:
     deep = [g for g in shots if g.get("cam3d")]
     assert len(deep) == 1 and deep[0]["cam3d"] == "push", "the 3D camera did not reach its shot"
     print("3D camera:", deep[0]["design"], "depth found" if deep[0].get("depth") else "nothing stands out, or no AI for it here")
+    assert [c for c in now["clips"] if (c.get("slow") or {}).get("rate") == 0.5], "the slow motion is missing"
+    assert sum(w.get("who") == 2 for list_ in now["words"].values() for w in list_) == 2, "the second speaker is missing"
+    long, clips = lambda p: sum(c["e"] - c["s"] for c in p["clips"]), len(now["clips"])
+    page.click("#hookBtn")
+    page.wait_for_timeout(2500)
+    other = newest_chat(data)["project"]
+    assert other["clips"][0].get("hook") and long(other) > long(now) + 1.4 and len(other["clips"]) == clips + 1, "the second opening is missing"
+    page.click("#hookBtn")
+    page.wait_for_timeout(2500)
+    back = newest_chat(data)["project"]
+    assert abs(long(back) - long(now)) < 0.01 and len(back["graphics"]) == len(now["graphics"]), "the first opening did not come back"
+    page.click("#goodBtn")
+    page.wait_for_timeout(500)
+    assert not page.locator("#goodBtn").is_visible(), "the edit can still be judged"
+    liked = [json.loads(p.read_text(encoding="utf-8"))[-1] for p in data.parent.rglob("edits-made.json")]
+    print("remembered as liked:", [m.get("liked") for m in liked])
     assert now["zoom"] == 1, "the picture still zooms with every other caption"
     words = [w["word"] for list_ in chat["project"]["words"].values() for w in list_]
     print("heard:", " ".join(words).encode("ascii", "backslashreplace").decode())

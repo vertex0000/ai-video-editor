@@ -339,6 +339,11 @@
       <button type="button" class="btn" id="shortsCancel">Cancel</button>
       <p class="hint">Claude picks the best moments and edits them all in one request. It needs a video where somebody speaks. Write below first if you want something special.</p>
     </form>
+    <div class="after" id="after">
+      <button class="chip" id="goodBtn">I like this edit</button>
+      <button class="chip" id="badBtn">Not for me</button>
+      <button class="chip" id="hookBtn" data-task hidden>Try the second opening</button>
+    </div>
     <form class="composer" id="composer">
       <label class="drop" id="empty" for="file"><svg><use href="#i-plus"/></svg><span><b>Add a video</b><small>Tap to choose one, or drop it anywhere on this page</small></span></label>
       <div class="ask" id="ask" hidden>

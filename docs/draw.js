@@ -79,6 +79,30 @@ function wrap(words, measure, space, maxW) {
  * Paint one caption. part is "all", or for a stack behind the person: "back" for the big word and what
  * comes before it (at look.behindY), then "front" for the words after it, over the body.
  */
+/** The same in another language: a quiet line. y: its middle. plate: how dark the ground under it is, 0 to 1. */
+export function drawSecond(ctx, text, W, H, y, plate) {
+  const size = Math.min(W, H) * 0.041;
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  setFont(ctx, "inter", size, true);
+  const all = text.split(/\s+/), space = ctx.measureText(" ").width, lines = wrap(all, (i) => ctx.measureText(all[i]).width, space, W * 0.8).map((l) => ({ w: l.w, s: l.idx.map((i) => all[i]).join(" ") })), h = size * 1.32;
+  lines.forEach((l, i) => {
+    const at = y + (i - (lines.length - 1) / 2) * h;
+    if (plate) {
+      ctx.fillStyle = `rgba(8,9,14,${plate})`;
+      ctx.beginPath();
+      ctx.roundRect(W / 2 - l.w / 2 - size * 0.6, at - h / 2, l.w + size * 1.2, h, size * 0.3);
+      ctx.fill();
+    }
+    ctx.shadowColor = "rgba(0,0,0,.75)";
+    ctx.shadowBlur = size * 0.3;
+    ctx.fillStyle = "#f4f4f6";
+    ctx.fillText(l.s, W / 2, at);
+    ctx.shadowColor = "transparent";
+  });
+  ctx.restore();
+}
 export function drawCaption(ctx, cap, look, W, H, t, part = "all") {
   ctx.save();
   ctx.textAlign = "left";

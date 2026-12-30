@@ -235,9 +235,12 @@ SHAPE = {  # what a plan consists of
     "about": '"2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video\'s."',
     "look": '{"style": one of STYLES, "feel": "premium" or "free" (see below), "set": one of SETS, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, headline, strike, steel only), "zoom": 1-1.2 only when the user asks for a zoom with every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition, "clean": true takes noise out of the sound, "grade": one of GRADES or "" for the colours of the whole video, "music": one of MUSIC or "" for soft music under the voice}',
     "camera": '[{"words": [0, 12], "move": one of MOVES, "dim": true darkens the background behind the person}]',
+    "hook": '{"words": [40, 48]} or null',
     "caption": CAPTION,
     "beats": '[{"words": [0, 6], "design": one of the designs, "side": "left" | "right" where the person stands, "show": [x, y] middle of the thing that has to be seen, 0 to 1 from the left and the top, or null, "big": [3, 5] first and last position of the words that are set huge, or null}]',
     "fixes": '[{"words": [3, 5], "was": "the words as they stand at these positions", "text": "what was really said"}]',
+    "speakers": '[{"words": [12, 25], "who": 2}]',
+    "second": '[{"words": [0, 7], "text": "the same in the other language"}]',
     "key": "[positions of the words that carry the meaning, at most one per caption]",
     "cuts": '[{"start": 4.1, "end": 5.0, "why": "pause"}]',
     "slow": '[{"start": 12.0, "end": 14.5, "rate": 0.5}]',
@@ -352,6 +355,9 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     ({"key"}, 'A key word carries the meaning when it stands alone: a thing, a name, a number, a strong verb or feeling. Never a filler or connecting word (just, even, now, my, the, and, really, very; bas, bhi, toh, hai, aur). A caption with nothing but such words gets no key word. Not in every caption: leave some quiet, so that the big ones count.'),
     ({"cuts"}, 'Every sentence has to make sense after the cut: never take out a "not", a name or the end of a thought. Cut in the pause between two sentences.'),
     ({"cuts"}, "Cut long pauses, false starts and repeats. Leave about 0.1 s around words, and never cut into a word you keep. Leave pauses that carry feeling or show something."),
+    ({"hook"}, '"hook": a second opening for the same video, which the user can try with one click: 1.5 to 5 seconds from a later place in the speech that make a stranger stay, because they promise, surprise or claim something and are a whole phrase by themselves. It is played first, then the video begins as usual. Not from the first sentences. null when nothing is strong enough.'),
+    ({"speakers"}, '"speakers": only when more than one person is heard (an interview, a podcast, questions and answers): the words of every person but the first, who = 2, 3 or 4. Their captions get a colour of their own. Told from what is said; [] when you are not sure, and in every video with one voice.'),
+    ({"second"}, '"second": only when the user asks for captions in two languages: every phrase of 3 to 9 words once more in the other language, one after the other without a gap, short and natural, not word by word. It stands small under the caption. Otherwise [].'),
     ({"slow"}, '"slow": slow motion of the picture only, the voice goes on as it is. For the one or two moments worth looking at longer: the product in use, a hand on it, pouring, a landing. 1.2 to 4 seconds, ending where the footage changes to another picture. Never where somebody is seen speaking, because the lips would not fit. Mostly [] in a talk.'),
     ({"transitions"}, "Transitions belong where the subject, place or shot changes, not on every cut. Use one or two kinds."),
     ({"caption"}, 'Make a caption style of its own for this video: letters, colours, arrangement, marks and movement that fit its subject, its mood and the pace of the speech, and that a viewer would remember. Not the usual white capitals with a yellow word. It must be easy to read on this picture at a glance: strong contrast, or an outline, shadow or box; one or two fonts; calm for calm speech, bold for fast speech. The key word stands out by size, font or colour. Leave "caption" out when the user asks for one of the STYLES or for captions as they were.'),
@@ -561,6 +567,12 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
         wrong.append("key must be a list of word positions")
         key = []
     key = [k for k in key if position(k, "key")]
+
+    speakers = [{"words": o["words"], "who": o["who"]} for where, o in items("speakers") if o.get("who") in (2, 3, 4) and "words" in o and span(o, where)]
+    second = [{"words": o["words"], "text": " ".join(o["text"].split())[:140]} for where, o in items("second") if isinstance(o.get("text"), str) and o["text"].strip() and "words" in o and span(o, where)]
+    hook = None
+    if isinstance(o := plan.get("hook"), dict) and (s := span(o, "hook")):
+        hook = {"start": round(max(0.0, s[0] - 0.06), 3), "end": round(min(length, s[1] + 0.18), 3)}
 
     cuts = []
     for where, o in items("cuts"):
@@ -838,5 +850,5 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
 
     if wrong:
         raise PlanError("The plan needs these corrections:\n- " + "\n- ".join(dict.fromkeys(wrong)))
-    return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions, "camera": camera, "beats": beats, **({"cam3d": cam3d} if cam3d else {}), **({"slow": slow} if slow else {}),
+    return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions, "camera": camera, "beats": beats, **({"cam3d": cam3d} if cam3d else {}), **({"slow": slow} if slow else {}), **{k: v for k, v in (("speakers", speakers), ("second", second), ("hook", hook)) if v},
             "scenes": scenes, "big_words": big, "broll": broll, "icons": cards, "sounds": sounds, **({"caption": caption} if caption else {}), **({"kit": kit} if kit else {})}

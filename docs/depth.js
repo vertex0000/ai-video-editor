@@ -109,7 +109,7 @@ function solid(c, k, deep, bevel) {
     for (const o of holes) if (inside(o[0], l) && !outer.some((m) => m !== l && Math.abs(area(m)) < Math.abs(area(l)) && inside(o[0], m))) s.holes.push(new T3.Path(o.map(at)));
     return s;
   });
-  const g = new T3.ExtrudeGeometry(shapes, { depth: deep, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.7, bevelOffset: -bevel * 0.7, bevelSegments: 3, curveSegments: 1, steps: 1 });
+  const g = new T3.ExtrudeGeometry(shapes, { depth: deep, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.5, bevelOffset: 0, bevelSegments: 3, curveSegments: 1, steps: 1 });
   const p = g.attributes.position, uv = g.attributes.uv; // the picture itself lies on the front
   for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / (c.width * k) + 0.5, p.getY(i) / (c.height * k) + 0.5);
   g.translate(0, 0, -deep / 2);
@@ -140,6 +140,8 @@ const picture = (c) => { const t = new T3.CanvasTexture(c); t.colorSpace = T3.SR
 const body = (geometry, material) => { const m = new T3.Mesh(geometry, material); m.castShadow = m.receiveShadow = true; return m; };
 const paper = (w, h) => { const c = document.createElement("canvas"); c.width = Math.ceil(w); c.height = Math.ceil(h); return c; };
 
+/** From line to line, in letter sizes. Hindi has signs above and below its letters. */
+const rowOf = (text) => (/[\u0900-\u097f]/.test(text) ? 1.36 : 1.05);
 /** Words as large as they fit: which of them share a line. */
 function rows(text, room, setWidth) {
   const given = text.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -149,7 +151,7 @@ function rows(text, room, setWidth) {
   for (let mask = 0; mask < 1 << Math.min(6, w.length - 1); mask++) {
     const lines = [[0]];
     for (let i = 1; i < w.length; i++) if (mask >> (i - 1) & 1) lines.push([i]); else lines.at(-1).push(i);
-    const size = Math.min(room.w / Math.max(...lines.map((l) => l.reduce((s, i) => s + wide[i], gap * (l.length - 1)))), room.h / (lines.length * 1.05));
+    const size = Math.min(room.w / Math.max(...lines.map((l) => l.reduce((s, i) => s + wide[i], gap * (l.length - 1)))), room.h / (lines.length * rowOf(text)));
     if (!best || size > best.size * 1.03) best = { size, lines };
   }
   return best.lines.map((l) => l.map((i) => w[i]).join(" "));
@@ -158,7 +160,7 @@ function letters(g, room, look) {
   const f = FONTS[g.font] || FONTS.archivo, PX = 220, font = `${f.weight} ${PX}px ${f.css}, "Noto Sans Devanagari", Poppins, sans-serif`, probe = paper(8, 8).getContext("2d");
   probe.font = font;
   const wide = (s) => probe.measureText(s).width / PX, group = new T3.Group(), lines = rows(g.upper ? g.text.toUpperCase() : g.text, room, wide), gap = 0.26;
-  const size = Math.min(room.most || 0.42, room.w / Math.max(...lines.map((l) => { const w = l.split(/\s+/); return w.reduce((s, x) => s + wide(x), gap * (w.length - 1)); })), room.h / (lines.length * 1.05)), k = size / PX;
+  const size = Math.min(room.most || 0.42, room.w / Math.max(...lines.map((l) => { const w = l.split(/\s+/); return w.reduce((s, x) => s + wide(x), gap * (w.length - 1)); })), room.h / (lines.length * rowOf(g.text))), k = size / PX;
   const main = stuff(look.material, look.color), plain = stuff(look.material === "glass" ? "gloss" : look.material, look.ink), front = (m) => (look.material === "metal" ? [sheen(m), m] : m), tops = [front(plain), front(main)];
   const words = [];
   lines.forEach((l, row) => {
@@ -170,7 +172,7 @@ function letters(g, room, look) {
       const m = body(solid(c, k, size * 0.2, size * 0.018), lines.length > 1 && row < lines.length - 1 ? tops[0] : tops[1]), hold = new T3.Group();
       m.position.y = size * 0.02; // the letters' middle in the middle of the row
       hold.add(m);
-      hold.position.set(x + w / 2, ((lines.length - 1) / 2 - row) * size * 1.05, 0);
+      hold.position.set(x + w / 2, ((lines.length - 1) / 2 - row) * size * rowOf(g.text), 0);
       words.push(hold);
       group.add(hold);
       x += w + gap * size;
@@ -183,7 +185,7 @@ function letters(g, room, look) {
     o.position.z = -(1 - p) * 0.6;
     o.rotation.x = (1 - p) * 1.1;
   });
-  group.userData.low = -(lines.length * size * 1.05) / 2 + size * 0.1;
+  group.userData.low = -(lines.length * size * rowOf(g.text)) / 2 + size * 0.1;
   return group;
 }
 function rounded(w, h, r) {
