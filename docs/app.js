@@ -388,7 +388,7 @@ async function cutAhead() {
   }
   $("exportBar").value = 0;
 }
-const shotWords = (g) => words.filter((w) => w.start >= g.start - 0.05 && w.start < g.end - 0.05);
+const shotWords = (g) => words.filter((w) => w.start >= g.start - (g.lead || 0) - 0.05 && w.start < g.end - (g.tail || 0) - 0.05);
 
 // ---------- moving things on the preview ----------
 const probe = document.createElement("canvas"), probeCtx = probe.getContext("2d", { willReadFrequently: true });
@@ -595,10 +595,16 @@ async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false 
       hush(); // a jump takes a moment; what still sounds goes on after it
       if (me.video) { me.video.pause(); onJump(); }
       me.video = v;
-      const begin = i === from.i ? t : offset, roll = P.showGraphics && rollAt(P.graphics, begin);
-      await Promise.all([seek(v, i === from.i ? from.src : c.s), roll && seekRoll(roll, begin)]);
+      // a recording lets the next piece run up unheard, or the moment in which it starts would be a pause in the finished video
+      const lead = hold && prev ? Math.min(0.3, c.s) : 0, begin = i === from.i ? t : offset, roll = P.showGraphics && rollAt(P.graphics, begin);
+      await Promise.all([seek(v, i === from.i ? from.src : c.s - lead), roll && seekRoll(roll, begin)]);
       if (!live()) break;
-      paint(v, offset + v.currentTime - c.s, c);
+      if (lead) {
+        await v.play();
+        while (live() && !v.ended && v.currentTime < c.s - 0.01) await new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 40); });
+        if (!live()) break;
+      }
+      paint(v, Math.max(offset, offset + v.currentTime - c.s), c);
       onRoll();
       if (prev) cutSound(c);
       if (sound) rise(sound, volume, v.currentTime);

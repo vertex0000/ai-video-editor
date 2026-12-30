@@ -432,27 +432,45 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
         said = words[b["words"][1]]["end"]
         b["end"] = after["start"] if after and after["start"] - said < 2.5 else min(length, said + (0.9 if length - said > 1.6 else 1.6))
 
+    turns = [t for t in seen.get("shots") or [] if not any(c["start"] < t < c["end"] for c in plan["cuts"])]
+    for b, after in zip(chain, chain[1:]):  # the shot changes with the footage, so that the old picture doesn't flash up in the new shot
+        begins, spoken = words[after["words"][0]]["start"], words[b["words"][1]]["start"]
+        near = [t for t in turns if -0.45 < t - after["start"] < 0.3 and t > spoken + 0.15 and t - b["start"] > 0.38 and after["end"] - t > 0.38]
+        if near:
+            joined = abs(b["end"] - after["start"]) < 0.01
+            after["start"] = min(near, key=lambda t: abs(t - after["start"]))
+            b["end"] = after["start"] if joined else min(b["end"], after["start"])
+            if after["start"] > begins:  # its first word is heard over the old picture, but written in the new one
+                after["lead"] = b["tail"] = round(after["start"] - begins + 0.02, 3)
+
     view, keep = View(seen, plan["look"].get("focus", 0.5)), [s for s in shots or [] if s.get("keep") is True and isinstance(s.get("start"), (int, float)) and isinstance(s.get("end"), (int, float))]
     all_faces = view.faces(0, length)
     middle = lambda boxes: [round(sorted(q[i] for q in boxes)[len(boxes) // 2], 3) for i in range(4)]  # noqa: E731
     last_design, seen_real = "", 0
     for n, b in enumerate(chain):
         boxes = [q for r in view.near(b["start"], b["end"]) for q in view.faces(r["t"], r["t"])[:1]]
-        b["face"] = middle(boxes) if boxes else middle(all_faces) if all_faces else None
+        b["face"] = middle(boxes) if boxes else middle(all_faces) if all_faces and not b.get("show") else None
         design, alone = b["design"], bool(boxes)
+        if b.get("show") and design in (*CUT_OUT, "number"):  # nothing but the person would be left
+            design = "split" if b["big"] else "full"
         if design in CUT_OUT and view.rooms and not alone:
             design = "split" if b["big"] else "full"
         if design == "close" and not alone:
             design = "full"
-        if design not in REAL and sum(max(0.0, min(b["end"], k["end"]) - max(b["start"], k["start"])) for k in keep) > 0.5 * (b["end"] - b["start"]):
+        if design not in REAL and not (b.get("show") and design in ("paper", "duo")) and sum(max(0.0, min(b["end"], k["end"]) - max(b["start"], k["start"])) for k in keep) > 0.5 * (b["end"] - b["start"]):
             design = "full"
         if design in ("behind", "far", "number", "poster") and not b["big"]:
             design = "stack" if alone else "full"
         if design == "end" and n < len(chain) - 1:
             design = "number" if b["big"] else "full"
-        if design == last_design or (design in SPICE and last_design in SPICE):
-            design = ("close" if last_design == "full" else "full") if alone else "frame" if last_design == "full" else "full"
+        new_picture = any(b["start"] - 0.3 < t < b["start"] + 0.3 for t in turns)
+        if design == last_design and not (design == "full" and b.get("show") and new_picture) or (design in SPICE and last_design in SPICE):
+            design = ("close" if last_design == "full" else "full") if alone and not b.get("show") else "frame" if last_design == "full" else "full"
         b["design"] = last_design = design
+        b.pop("top", None)
+        hides = lambda y0, y1: sum(max(0.0, min(q[3], y1) - max(q[1], y0)) for q in boxes) + (1.0 if b.get("show") and y0 - 0.05 < b["show"][1] < y1 + 0.05 else 0.0) * 0.1 * max(1, len(boxes))  # noqa: E731,B023
+        if design == "full" and view.upright and hides(0.1, 0.32) < hides(0.6, 0.86):
+            b["top"] = True  # the words go above
         b.pop("from", None)
         b["start"], b["end"] = round(b["start"], 3), round(b["end"], 3)
         if b["big"]:

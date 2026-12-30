@@ -117,6 +117,18 @@ function laid(frame, edge, w, h) {
   cutCtx.globalCompositeOperation = "source-in";
   cutCtx.drawImage(frame, 0, 0);
   cutCtx.globalCompositeOperation = "source-over";
+  cut.top = 0; // where the head begins, from 0 to 1
+  for (let y = 0; y < h; y += 2) {
+    let n = 0;
+    for (let x = 0; x < w; x += 2) n += edge[y * w + x] > 128;
+    if (n > w * 0.02) { cut.top = y / h; break; }
+  }
+  cut.low = 1; // and where the person ends: behind a table or a blanket that is before the edge of the picture
+  for (let y = h - 1; y > h / 2; y -= 2) {
+    let n = 0;
+    for (let x = 0; x < w; x += 2) n += edge[y * w + x] > 128;
+    if (n > w * 0.03) { cut.low = y / h; break; }
+  }
   return cut;
 }
 
@@ -241,6 +253,18 @@ function crown(g, s) {
   const [, y0, , y1] = g.face || [0, 0.22, 0, 0.42];
   return s.top - (y1 - y0) * s.k * 0.3;
 }
+const heads = new Map(); // one height for a whole shot, so that the words stand still
+/** The same, but seen in the cut-out: hair and a bent head reach higher than the face tells. */
+function headTop(g, s, who, W, H) {
+  const guess = crown(g, s), key = `${g.start}:${g.end}:${g.design}:${s.top}:${W}`;
+  if (!who?.top) return heads.get(key) ?? guess;
+  if (!heads.has(key)) {
+    if (heads.size > 300) heads.clear();
+    const [, y, , h] = rect(g, s, W, H);
+    heads.set(key, Math.max(guess - 0.14, Math.min(guess, (y + who.top * h) / H)));
+  }
+  return heads.get(key);
+}
 /** From size and place to a rectangle for the frame. The picture always reaches the bottom edge, and all edges in the real room. */
 function rect(g, s, W, H) {
   const [fx0, fy0, fx1] = g.face || [0.38, 0.22, 0.62], w = W * s.k, h = H * s.k;
@@ -272,6 +296,12 @@ function figure(ctx, person, box, { filter = "", fade = 0, outline = null } = {}
     layerCtx.fillStyle = f;
     layerCtx.fillRect(0, H * (1 - fade), W, H * fade);
   }
+  if (person.low < 0.93) { // no torn edge in the air: the person fades into the dark
+    const [, y, , h] = box, end = y + person.low * h, f = layerCtx.createLinearGradient(0, end - h * 0.2, 0, end - h * 0.03);
+    f.addColorStop(0, "transparent"); f.addColorStop(1, "#000");
+    layerCtx.fillStyle = f;
+    layerCtx.fillRect(0, end - h * 0.2, W, H);
+  }
   layerCtx.globalCompositeOperation = "source-over";
   ctx.save();
   if (outline) {
@@ -285,7 +315,12 @@ function figure(ctx, person, box, { filter = "", fade = 0, outline = null } = {}
 }
 /** A part of the frame around the face that has these proportions. */
 function around2(frame, g, ratio, much) {
-  const { width: W, height: H } = frame, [x0, y0, x1, y1] = g.face || [0.38, 0.22, 0.62, 0.42], h = Math.min(H, (y1 - y0) * H * much, W / ratio), w = h * ratio;
+  const { width: W, height: H } = frame, [x0, y0, x1, y1] = g.face || [0.38, 0.22, 0.62, 0.42];
+  if (g.show) { // as much as there is, with the face and the thing in it
+    const h = Math.min(H, W / ratio), w = h * ratio, see = (a, b) => (g.face ? (a + b) / 2 : b), mx = see((x0 + x1) / 2, g.show[0]), my = see((y0 + y1) / 2, g.show[1]);
+    return [Math.min(W - w, Math.max(0, mx * W - w / 2)), Math.min(H - h, Math.max(0, my * H - h / 2)), w, h];
+  }
+  const h = Math.min(H, (y1 - y0) * H * much, W / ratio), w = h * ratio;
   return [Math.min(W - w, Math.max(0, ((x0 + x1) / 2) * W - w / 2)), Math.min(H - h, Math.max(0, ((y0 + y1) / 2) * H - h * 0.4)), w, h];
 }
 function card(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
@@ -342,7 +377,7 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
       ctx.globalAlpha = 1;
     }
     if (design === "behind" || design === "far") {
-      const over = crown(g, s) * H + H * 0.055, y = H * 0.09; // only the feet of the letters go behind the head
+      const over = headTop({ ...g, design }, s, who, W, H) * H + H * (design === "far" && text.big.length > 1 ? 0.03 : 0.045), y = H * 0.09; // only the feet of the letters go behind the head
       if (tall) block(ctx, { pre: [], big: text.big.length ? text.big : text.pre, post: [] }, kit, [m * 0.6, y, W - m * 1.2, over - y], t - g.start, { ...o, align: "center", from: "bottom", part: "big", top: u * 0.42, most: design === "far" ? 3 : 2 });
       else block(ctx, { pre: [], big: text.big.length ? text.big : text.pre, post: [] }, kit, [m, H * 0.06, W - m * 2, over + H * 0.02], age, { ...o, align: "center", from: "bottom", part: "big", top: u * 0.5, most: 1 });
     }
@@ -357,8 +392,8 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
     else if (design === "end") {
       block(ctx, text, kit, [m, H * 0.22, W - m * 2, H * 0.46], age, { ...o, align: "center", from: "middle", top: u * 0.22 });
     } else { // full and close: the picture carries it, the words stay low
-      shade(ctx, W, H, 0.5, 1, 0.78);
-      block(ctx, text, kit, tall ? [m, H * 0.6, W - m * 2, H * 0.24] : [W * 0.14, H * 0.6, W * 0.72, H * 0.32], age, { ...o, align: "center", from: "bottom", top: u * (design === "close" ? 0.19 : 0.15), most: 2, smallSize: 0.062 });
+      if (g.top) { shade(ctx, W, H, 0.46, 0, 0.74); block(ctx, text, kit, [m, H * 0.1, W - m * 2, H * 0.24], age, { ...o, align: "center", from: "top", top: u * 0.17, most: 2, smallSize: 0.062 }); } else shade(ctx, W, H, 0.5, 1, 0.78);
+      if (!g.top) block(ctx, text, kit, tall ? [m, H * 0.6, W - m * 2, H * 0.24] : [W * 0.14, H * 0.6, W * 0.72, H * 0.32], age, { ...o, align: "center", from: "bottom", top: u * (design === "close" ? 0.19 : 0.15), most: 2, smallSize: 0.062 });
     }
   } else {
     const settle = 1 + 0.05 * (1 - land(age / 0.5)), a = kit.accent, dark = isLight(a) ? "#101114" : "#ffffff";
@@ -392,7 +427,7 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
       ctx.restore();
       const ink = paper ? "#15161a" : kit.ink, strong = paper ? (isLight(a) ? ink : a) : null;
       if (tall) {
-        block(ctx, { pre: text.pre, big: text.big, post: [] }, kit, [m, H * 0.09, W - m * 2, H * (paper ? 0.29 : 0.28)], age, { ...o, align: "center", from: "bottom", ink, color: strong, top: u * 0.24, most: 2 });
+        block(ctx, { pre: text.pre, big: text.big, post: [] }, kit, [m, H * 0.09, W - m * 2, H * (paper ? 0.225 : 0.28)], age, { ...o, align: "center", from: "bottom", ink, color: strong, top: u * 0.24, most: 2 });
         if (text.post.length) block(ctx, { pre: text.post, big: [], post: [] }, kit, [m, H * (paper ? 0.785 : 0.915), W - m * 2, H * 0.08], age, { ...o, align: "center", ink, smallSize: paper ? 0.054 : 0.045 });
       } else block(ctx, text, kit, [g.side === "left" ? x + w + m : m, H * 0.14, W - w - m * 3.6, H * 0.72], age, { ...o, from: "middle", ink, color: strong, top: u * 0.2 });
     } else if (design === "split") {

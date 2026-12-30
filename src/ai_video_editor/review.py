@@ -33,6 +33,7 @@ Judge like the head of a studio who decides whether this goes out under the stud
 {
   "story": "read only the huge words from picture to picture: do they tell what the video is about, and does each make sense alone?",
   "picture": "does the person stand well: whole head, nothing cut badly, no torn edge of the cut-out, no words over the face?",
+  "thing": "where a product or a thing is shown, can it be seen whole, with no words and no crop over it? Give that beat its \"show\" or a design with more of the real picture.",
   "type": "is a line broken in a silly place, too long, too small, or a phrase torn between two beats?",
   "rhythm": "do sizes and grounds change from one to the next, is there a quiet one between loud ones, is the first one strong enough to stop a thumb?",
   "meaning": "does every design say what the sentence says, or is it decoration?"
@@ -49,7 +50,7 @@ def make_look(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict]:
             names = [f"shots-{i}.jpg" for i in range(1, len(sheets) + 1)]
             for name, data in zip(names, sheets):
                 Path(folder, name).write_bytes(data)
-            beats = [{k: b[k] for k in ("words", "design", "side", "big")} for b in edit["plan"]["beats"]]
+            beats = [{k: b[k] for k in ("words", "design", "side", "show", "big") if k in b} for b in edit["plan"]["beats"]]
             answer = ask_json(need_claude(), "\n\n".join([
                 LOOK_AGAIN % ", ".join(names), shape(["beats"]), details(["beats"]), seen["brief"], f"The beats as they are now:\n{json.dumps(beats)}", MATERIAL,
                 f"The user says: {edit['wish'].strip()}" if (edit.get("wish") or "").strip() else "",

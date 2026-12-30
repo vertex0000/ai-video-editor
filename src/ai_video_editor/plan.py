@@ -193,8 +193,8 @@ SHAPE = {  # what a plan consists of
     "look": '{"style": one of STYLES, "feel": "premium" or "free" (see below), "set": one of SETS, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, headline, strike, steel only), "zoom": 1-1.2 only when the user asks for a zoom with every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition, "clean": true takes noise out of the sound, "grade": one of GRADES or "" for the colours of the whole video, "music": one of MUSIC or "" for soft music under the voice}',
     "camera": '[{"words": [0, 12], "move": one of MOVES, "dim": true darkens the background behind the person}]',
     "caption": CAPTION,
-    "beats": '[{"words": [0, 6], "design": one of the designs, "side": "left" | "right" where the person stands, "big": [3, 5] first and last position of the words that are set huge, or null}]',
-    "fixes": '[{"words": [3, 5], "text": "what was really said"}]',
+    "beats": '[{"words": [0, 6], "design": one of the designs, "side": "left" | "right" where the person stands, "show": [x, y] middle of the thing that has to be seen, 0 to 1 from the left and the top, or null, "big": [3, 5] first and last position of the words that are set huge, or null}]',
+    "fixes": '[{"words": [3, 5], "was": "the words as they stand at these positions", "text": "what was really said"}]',
     "key": "[positions of the words that carry the meaning, at most one per caption]",
     "cuts": '[{"start": 4.1, "end": 5.0, "why": "pause"}]',
     "transitions": '[{"at": 12.4, "type": one of TRANSITIONS}]',
@@ -228,19 +228,23 @@ DESIGNS = {  # the whole shots of shots.js
 }
 BEATS = """HOW BEATS WORK
 {
-  "role": "senior editor of talking-head reels, the kind that look like days of work in After Effects",
+  "role": "senior editor of reels and adverts, the kind that look like days of work in After Effects",
+  "first_look_what_kind_of_video_it_is": {
+    "talk": "somebody speaks to the camera: the person is the picture, and the rhythm below holds as it stands",
+    "show": "a product, a place, food or work is shown, often with a voice over it: the footage is the proof. Give every beat whose picture shows the thing its \"show\": then the computer keeps the thing in sight, frames wide enough for it, and sets the words where it is not. Use full, split and frame for most of these beats, paper or duo now and then; a cut-out (stack, behind, far, poster) takes everything but the person away, so use it only where the person alone says it, such as the discomfort before the product comes, at most 1 beat in 5. The hook may be any design. Several full beats may follow each other when the picture changes between them"
+  },
   "what_a_beat_is": "one whole composition: background, person, type and movement belong together. The computer builds it from its design, so you never place anything. The words on screen are the spoken words themselves; the 1 to 3 words in big are set huge, the rest small.",
   "designs": %s,
   "how_to_work": [
     "Read the whole speech. Find its story: hook, problem, turn, solution, last line.",
-    "Cut the speech into thoughts of 2 to 8 words, about 1 to 3 seconds each. A beat begins where a new thought begins and never tears a phrase apart ('a computer vision model' stays together). Beats follow each other and cover every word.",
+    "Cut the speech into thoughts of 2 to 8 words, about 1 to 3 seconds each. A beat begins where a new thought begins, if possible together with a new picture in the footage, and never tears a phrase apart ('a computer vision model' stays together). Beats follow each other and cover every word.",
     "For each thought ask what a viewer has to feel or understand, and take the design that says it. The meaning decides, never decoration.",
     "Choose as big only words that make sense alone when the sound is off: 'CUCUMBER FARM', 'MANY HOURS'. Never a filler, never the end of one phrase with the start of the next.",
     "Read only the big words in order: they must tell the story of the video. If they don't, choose again."
   ],
   "rhythm": [
-    "The first beat is the hook: behind, stack, far or poster, never full.",
-    "About half of all beats show the real picture (full, close, frame, split), the other half the person cut out or type alone.",
+    "The first beat is the hook: behind, stack, far or poster; full only in a video that shows something.",
+    "In a talk about half of all beats show the real picture (full, close, frame, split), the other half the person cut out or type alone.",
     "Never the same design twice in a row. Go from close to far and from dark to light, so that the size changes.",
     "poster, paper, duo and split are strong spices: each at most twice in 30 seconds, and never two of them in a row.",
     "One quiet beat without big after two or three loud ones. The last sentence is end."
@@ -354,6 +358,11 @@ Only "about" and "look" with a "style" are required, but a good edit uses what t
 
 class PlanError(ValueError):
     """Everything wrong with a plan, written so that Claude can put it right."""
+
+
+def _bare(text: str) -> list[str]:
+    """The words without marks and capitals."""
+    return [w for w in (re.sub(r"[^\w']", "", x).lower() for x in text.split()) if w]
 
 
 def _digits(text: str) -> list[str]:
@@ -470,6 +479,12 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
             wrong.append(f"{where}: needs words: [first, last]")
             continue
         a, b = o["words"]
+        if isinstance(o.get("was"), str) and (was := _bare(o["was"])):  # a slip in counting would put it on the wrong word
+            n, held = len(was), [_bare(w["word"]) for w in words]
+            flat = lambda i: [x for w in held[i:i + n] for x in w]  # noqa: E731,B023
+            if [x for w in held[a:b + 1] for x in w] != was and (spots := [i for i in range(max(0, a - 6), min(len(words) - n, a + 6) + 1) if flat(i) == was]):
+                a = min(spots, key=lambda i: abs(i - a))
+                b = a + n - 1
         if not isinstance(o.get("text"), str):
             wrong.append(f"{where}: needs text")
         elif taken & set(range(a, b + 1)):
@@ -524,7 +539,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
             if big and big[1] - big[0] > 3:
                 wrong.append(f"{where}: big has {big[1] - big[0] + 1} words, 3 at most")
                 continue
-            beats.append({"words": [a, b], "design": o["design"], "side": "left" if o.get("side") == "left" else "right", "big": big})
+            beats.append({"words": [a, b], "design": o["design"], "side": "left" if o.get("side") == "left" else "right", "big": big, **({"show": [round(min(1.0, max(0.0, v)), 3) for v in show]} if isinstance(show := o.get("show"), list) and len(show) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in show) else {})})
 
     transitions = []
     for where, o in items("transitions"):
