@@ -1,6 +1,6 @@
 // Whole shots: background, person, type and movement as one composition, the way an editor builds them.
 // A shot gets the finished video frame and decides where everything goes. Its text is what is being said, so it needs no captions.
-import { FONTS, alpha, findPerson, isLight } from "./draw.js?v=32";
+import { FONTS, alpha, findFine, findPerson, fineReady, isLight } from "./draw.js?v=32";
 
 /** The looks: one for the whole video. small and big: the two kinds of type. */
 export const KITS = {
@@ -61,8 +61,14 @@ function around(a, w, h, r) {
   return out;
 }
 /** The person cut out of a frame. The edge follows the picture (a guided filter), so hair and shoulders stay sharp. */
-export function cutFine(frame) {
-  const k = 512 / Math.max(frame.width, frame.height), w = Math.round(frame.width * k), h = Math.round(frame.height * k), found = findPerson(frame);
+const edges = new Map(), MOST = 1500; // the cut-outs that were worked out: key -> alpha
+/** Is the cut-out of this moment there already? */
+export const hasCut = (key) => edges.has(key);
+/** key: the moment, to remember the cut-out. quick: while playing; then a rough one is enough until the fine one is known. */
+export function cutFine(frame, key = "", quick = false) {
+  const k = 512 / Math.max(frame.width, frame.height), w = Math.round(frame.width * k), h = Math.round(frame.height * k), known = key && edges.get(key);
+  if (known) return laid(frame, known, w, h);
+  const found = quick ? findPerson(frame) : findFine(frame);
   fit(rough, found.w, found.h);
   const raw = roughCtx.createImageData(found.w, found.h);
   for (let i = 0; i < found.data.length; i++) { raw.data[i * 4] = found.data[i] * 255; raw.data[i * 4 + 3] = 255; }
@@ -91,10 +97,19 @@ export function cutFine(frame) {
     const fx = Math.min(hw - 1.001, Math.max(0, x / 2 - 0.25)), fy = Math.min(hh - 1.001, Math.max(0, y / 2 - 0.25)), x0 = fx | 0, y0 = fy | 0, u = fx - x0, v = fy - y0, i = y0 * hw + x0;
     return (m[i] * (1 - u) + m[i + 1] * u) * (1 - v) + (m[i + hw] * (1 - u) + m[i + hw + 1] * u) * v;
   };
+  const out = new Uint8ClampedArray(w * h);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { const v = clamp((at(ma, x, y) * I[i] + at(mb, x, y) - 0.42) / 0.42); out[i] = v * v * (3 - 2 * v) * 255; }
+  if (key && !quick && fineReady()) {
+    if (edges.size >= MOST) edges.delete(edges.keys().next().value);
+    edges.set(key, out);
+  }
+  return laid(frame, out, w, h);
+}
+function laid(frame, edge, w, h) {
   fit(fine, w, h);
-  const out = fineCtx.createImageData(w, h);
-  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { const v = clamp((at(ma, x, y) * I[i] + at(mb, x, y) - 0.42) / 0.42); out.data[i * 4 + 3] = v * v * (3 - 2 * v) * 255; }
-  fineCtx.putImageData(out, 0, 0);
+  const img = fineCtx.createImageData(w, h);
+  for (let i = 0; i < edge.length; i++) img.data[i * 4 + 3] = edge[i];
+  fineCtx.putImageData(img, 0, 0);
   fit(cut, frame.width, frame.height);
   cutCtx.globalCompositeOperation = "copy";
   cutCtx.imageSmoothingQuality = "high";
@@ -148,12 +163,12 @@ function line(ctx, words, ids, kind, size, x, y, align, color, t, soft) {
   const gap = ctx.measureText(" ").width, wide = ids.map((i) => ctx.measureText(cased(words[i].text, kind)).width), all = wide.reduce((a, b) => a + b, 0) + gap * (ids.length - 1);
   let at = align === "left" ? x : align === "right" ? x - all : x - all / 2;
   ids.forEach((i, n) => {
-    const p = (t - words[i].at + 0.08) / (soft ? 0.5 : 0.34);
+    const p = (t - words[i].at + 0.08) / (soft ? 0.42 : 0.3);
     if (p > 0) {
       const q = land(p);
       ctx.save();
       ctx.globalAlpha *= clamp(p * 2.2);
-      ctx.fillStyle = color;
+      ctx.fillStyle = typeof color === "function" ? color(i) : color;
       ctx.translate(0, (1 - q) * size * (soft ? 0.12 : 0.3));
       if (soft && p < 1) ctx.filter = `blur(${((1 - q) * size * 0.06).toFixed(1)}px)`;
       ctx.fillText(cased(words[i].text, kind), at, y);
@@ -179,7 +194,7 @@ function block(ctx, text, kit, box, t, { align = "left", from = "top", top = Inf
   if (b) {
     y += s * 0.12;
     const cap = b.size * (kit.big.line || 1) * 0.86;
-    for (const ids of b.lines) { y += cap; if (part !== "small") line(ctx, big, ids, kit.big, b.size, x, y - cap * 0.06, align, bigColor, t, true); }
+    for (const ids of b.lines) { y += cap; if (part !== "small") line(ctx, big, ids, kit.big, b.size, x, y - cap * 0.06, align, (i) => (!color && kit.big.white && i === big.length - 1 ? kit.accent : bigColor), t, true); }
     y += s * 0.23;
   }
   for (const ids of c) { y += step; if (part !== "big") line(ctx, post, ids, kit.small, none ? s * 1.35 : s, x, y - step * 0.2, align, ink, t); }
@@ -214,8 +229,8 @@ function stand(g, W, H) {
   switch (g.design) {
     case "close": return { k: near(tall ? 0.25 : 0.46), x: tall ? 0.5 : 0.5 + side * 0.12, top: tall ? 0.2 : 0.16, dim: 0, real: true };
     case "stack": return { k: tall ? Math.min(1.15, near(0.19)) : near(0.34), x: tall ? 0.5 + side * 0.07 : 0.5 + side * 0.2, top: tall ? 0.42 : 0.2, dim: 0.72 };
-    case "behind": return { k: tall ? 1.04 : 1, x: 0.5, top: tall ? 0.36 : 0.28, dim: 0.66 };
-    case "far": return { k: tall ? 0.78 : 0.8, x: 0.5, top: tall ? 0.5 : 0.36, dim: 0.86 };
+    case "behind": return { k: tall ? 1.04 : near(0.28), x: 0.5, top: tall ? 0.36 : 0.42, dim: 0.66 };
+    case "far": return { k: tall ? 0.78 : near(0.17), x: 0.5, top: tall ? 0.5 : 0.52, dim: 0.86 };
     case "number": return { k: 1.1, x: 0.5, top: tall ? 0.5 : 0.3, dim: 0.8, hide: true };
     case "end": return { k: 1.05, x: 0.5, top: 0.3, dim: 0.66, hide: true };
     default: return { k: 1, x: fx, top: fy0, dim: 0, real: true };
@@ -277,13 +292,15 @@ function card(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r
 
 /** Split what is said into the big words and the small ones before and after. words: [{ text, at }], at from the start of the shot. */
 export function textOf(g, words) {
-  const said = words.map(({ word, start }) => ({ text: word, at: start - g.start })), [a, b] = g.big || [1, 0];
+  const len = g.end - g.start, said = words.map(({ word, start }) => ({ text: word, at: start - g.start })), [a, b] = g.big || [1, 0];
   const isBig = (o) => o.at >= a - 0.03 && o.at < b - 0.03, tidy = (o) => ({ ...o, text: o.text.replace(/[,;:]+$/, "").replace(/\.$/, "") });
   const i = said.findIndex(isBig);
   if (i < 0) return { pre: said.map(tidy), big: [], post: [] };
   let j = i;
   while (j < said.length && isBig(said[j])) j++;
-  return { pre: said.slice(0, i).map(tidy), big: said.slice(i, j).map(tidy), post: said.slice(j).map(tidy) };
+  // the huge words come as one phrase, and early enough to be read before the shot is over
+  const first = Math.min(said[i].at, Math.max(0.05, len - 0.85));
+  return { pre: said.slice(0, i).map((o, n) => ({ ...tidy(o), at: Math.min(o.at, first - 0.06 * (i - n)) })), big: said.slice(i, j).map((o, n) => ({ ...tidy(o), at: Math.min(o.at, first + 0.1 * n) })), post: said.slice(j).map(tidy) };
 }
 
 /**
@@ -327,14 +344,14 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
     if (design === "behind" || design === "far") {
       const over = crown(g, s) * H + H * 0.055, y = H * 0.09; // only the feet of the letters go behind the head
       if (tall) block(ctx, { pre: [], big: text.big.length ? text.big : text.pre, post: [] }, kit, [m * 0.6, y, W - m * 1.2, over - y], t - g.start, { ...o, align: "center", from: "bottom", part: "big", top: u * 0.42, most: design === "far" ? 3 : 2 });
-      else block(ctx, { pre: [], big: text.big.length ? text.big : text.pre, post: [] }, kit, [m, H * 0.08, W - m * 2, H * 0.5], age, { ...o, align: "center", from: "middle", part: "big", top: u * 0.5, most: 1 });
+      else block(ctx, { pre: [], big: text.big.length ? text.big : text.pre, post: [] }, kit, [m, H * 0.06, W - m * 2, over + H * 0.02], age, { ...o, align: "center", from: "bottom", part: "big", top: u * 0.5, most: 1 });
     }
     if (who) figure(ctx, who, box, { filter: `contrast(1.06) saturate(1.06) brightness(1.02)`, fade: design === "far" ? 0.18 : 0 });
     if (design === "stack") {
       if (tall) block(ctx, text, kit, [m, H * 0.085, W - m * 2, H * 0.3], age, { ...o, align: g.side === "left" ? "right" : "left", from: "bottom", top: u * 0.24 });
       else block(ctx, text, kit, [g.side === "left" ? W * 0.52 : m, H * 0.14, W * 0.42, H * 0.72], age, { ...o, from: "middle", top: u * 0.2 });
     } else if (design === "behind" || design === "far") {
-      const rest = text.big.length ? [...text.pre, ...text.post] : [];
+      const rest = leftOver(text, age);
       if (rest.length) { shade(ctx, W, H, 0.6, 1, 0.8, kit.base); block(ctx, { pre: rest, big: [], post: [] }, kit, [m, H * 0.7, W - m * 2, H * (tall ? 0.16 : 0.2)], age, { ...o, align: "center", from: "bottom", smallSize: 0.05 }); }
     } else if (design === "number") block(ctx, text, kit, [m, H * 0.2, W - m * 2, H * 0.52], age, { ...o, align: "center", from: "middle", top: u * 0.5, most: 2, smallSize: 0.07 });
     else if (design === "end") {
@@ -355,11 +372,11 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
       for (let i = 0; i < n; i++) { const q = (i / n) * Math.PI * 2 + age * 0.06; ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(q) * far, cy + Math.sin(q) * far); ctx.lineTo(cx + Math.cos(q + Math.PI / n) * far, cy + Math.sin(q + Math.PI / n) * far); }
       ctx.fill();
       const say = text.big.length ? text.big : text.pre;
-      const s = { k: 1.12 * push, x: 0.5, top: tall ? 0.38 : 0.26 }, room = tall ? crown(g, s) * H + H * 0.045 - H * 0.07 : H * 0.5;
+      const s = { k: (tall ? 1.12 : Math.max(1, Math.min(2, 0.26 / ((g.face?.[3] ?? 0.42) - (g.face?.[1] ?? 0.22))))) * push, x: 0.5, top: tall ? 0.38 : 0.42 }, room = crown(g, s) * H + H * (tall ? 0.045 : 0.1) - H * 0.07;
       block(ctx, { pre: [], big: say, post: [] }, { ...kit, big: { ...kit.big, white: false } }, [m * 0.6, H * 0.07, W - m * 1.2, room], age, { ...o, align: "center", from: "bottom", color: dark, top: u * 0.5, most: tall ? 2 : 1 });
       const who = person();
       if (who) figure(ctx, who, rect(g, s, W, H), { filter: "grayscale(1) contrast(1.35) brightness(1.08)", outline: true });
-      const rest = text.big.length ? [...text.pre, ...text.post] : [];
+      const rest = leftOver(text, age);
       if (rest.length) strip(ctx, rest, kit, W, H, age, H * 0.86, "#101114", "#ffffff", u);
     } else if (design === "paper" || design === "frame") {
       const paper = design === "paper", bg = "#f4f1ea";
@@ -379,11 +396,11 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
         if (text.post.length) block(ctx, { pre: text.post, big: [], post: [] }, kit, [m, H * (paper ? 0.785 : 0.915), W - m * 2, H * 0.08], age, { ...o, align: "center", ink, smallSize: paper ? 0.054 : 0.045 });
       } else block(ctx, text, kit, [g.side === "left" ? x + w + m : m, H * 0.14, W - w - m * 3.6, H * 0.72], age, { ...o, from: "middle", ink, color: strong, top: u * 0.2 });
     } else if (design === "split") {
-      const cutAt = tall ? H * 0.54 : W * 0.52, part = land(age / 0.55);
+      const part = land(age / 0.55), cutAt = lerp(tall ? H : W, tall ? H * 0.54 : W * 0.52, part), rest = tall ? H * 0.54 : W * 0.52;
       if (tall) { ctx.drawImage(frame, ...around2(frame, g, W / cutAt, plain ? 9 : 4.6 / push), 0, 0, W, cutAt + 2); } else ctx.drawImage(frame, ...around2(frame, g, cutAt / H, plain ? 9 : 4 / push), g.side === "left" ? 0 : W - cutAt, 0, cutAt + 2, H);
       ctx.fillStyle = a;
-      if (tall) ctx.fillRect(-9, lerp(H, cutAt, part), W + 18, H); else ctx.fillRect(g.side === "left" ? lerp(W, cutAt, part) : lerp(cutAt - W, 0, part) - 9, -9, W - cutAt + 9, H + 18);
-      block(ctx, text, kit, tall ? [m, cutAt + H * 0.045, W - m * 2, H * 0.34] : [g.side === "left" ? cutAt + m : m, H * 0.12, W - cutAt - m * 2, H * 0.76], age, { ...o, from: tall ? "top" : "middle", ink: dark, color: dark, top: u * 0.24 });
+      if (tall) ctx.fillRect(-9, cutAt, W + 18, H); else ctx.fillRect(g.side === "left" ? cutAt : -9, -9, W - cutAt + 9, H + 18);
+      block(ctx, text, kit, tall ? [m, rest + H * 0.045, W - m * 2, H * 0.34] : [g.side === "left" ? rest + m : m, H * 0.12, W - rest - m * 2, H * 0.76], age, { ...o, from: tall ? "top" : "middle", ink: dark, color: dark, top: u * 0.24 });
     } else { // duo
       ctx.filter = "grayscale(1) contrast(1.25)";
       ctx.drawImage(frame, ...rect(g, { ...stand({ ...g, design: "close" }, W, H), k: 1.15 * push }, W, H));
@@ -397,6 +414,8 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
   }
   ctx.restore();
 }
+/** The small words where the huge ones stand apart: what is said before them, then what comes after. Together they would make no sense. */
+const leftOver = ({ pre, big, post }, age) => (!big.length ? [] : post.length && age >= post[0].at - 0.05 ? post : pre.length > 1 || pre[0]?.text.length > 5 ? pre : []);
 /** A strip with the small words, as a label on a poster. */
 function strip(ctx, words, kit, W, H, t, y, bg, ink, u) {
   const size = u * 0.05, lines = wrapped(ctx, words, kit.small, size, W * 0.78);

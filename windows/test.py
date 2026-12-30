@@ -131,17 +131,21 @@ def use(page: Page, data: Path) -> None:
     assert "MEASURED IN THE PICTURE" in asked and "MUSIC IN THE VIDEO" in asked, "Claude was not told what was measured"
     assert "two came at once" in page.locator("#talk").inner_text(), "the check on this computer did not put anything right"
     now = chat["project"]
-    assert all(c.get("push") for c in now["clips"]), "the camera does not move"
+    shots = [g for g in now["graphics"] if g.get("tpl") == "shot"]
+    print("shots:", *(f"{g['design']} {g['start']:.1f}-{g['end']:.1f}" for g in shots))
+    assert len(shots) > 3 and shots[0]["big"] and all(abs(a["end"] - b["start"]) < 0.05 for a, b in zip(shots, shots[1:])), "the shots don't follow each other"
+    assert all(a["design"] != b["design"] for a, b in zip(shots, shots[1:])), "the same shot comes twice in a row"
     assert (now.get("grade") or {}).get("look") == "colour-cinema", "the video has no colours"
     assert [g for g in now["graphics"] if g.get("sound") == "music-calm" and g.get("duck")], "there is no music under the voice"
     texts = {p: p.read_text(encoding="utf-8") for p in (FAKE / "prompts").glob("*.txt")}
+    assert [t for t in texts.values() if "You directed the shots" in t and "shots-1.jpg" in t], "the motion agent did not see its own shots"
     team = [p for p, text in texts.items() if "You are the director" in text or "You are one of a team of agents" in text]
     ends = [p.with_suffix(".done").stat().st_mtime for p in team]
     begun = [int(p.stem) / 1e9 for p in team]
     assert len(team) == 6 and max(begun) < min(ends), f"the agents did not all work at the same time: {len(team)} began within {max(begun) - min(begun):.1f} s, the first was done after {min(ends) - min(begun):.1f} s"
     icons = {g["icon"]: g for g in now["graphics"] if g.get("icon")}
     print("icons:", *icons)
-    assert {"emoji:lion", "logo:instagram", "drawn"} == set(icons) and len(icons["drawn"]["draw"]) == 1, "the icons are not as they should be"
+    assert icons and set(icons) <= {"emoji:lion", "logo:instagram", "drawn"} and len(icons.get("drawn", {"draw": [1]})["draw"]) == 1, "the icons are not as they should be"
     assert all(g.get("soft") for g in icons.values()) and now["trSound"] == "", "the premium feel did not reach the edit"
     assert now["style"].startswith("made-") and now["madeStyle"]["name"] == "Test label", "the captions did not get their own style"
     assert [g for g in now["graphics"] if g.get("made") and g["made"]["label"] == "puff"], "the new sound is missing"

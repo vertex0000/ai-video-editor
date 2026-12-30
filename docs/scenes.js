@@ -1342,7 +1342,7 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
  */
 export function drawScene(ctx, g, t, W, H, image, bare = false) {
   const age = (t - g.start) * (g.speed || 1), th = colours(g), u = Math.min(W, H), soft = g.soft || TEMPLATES[g.tpl]?.group === "Premium";
-  const rise = soft ? 1 : out(age / 0.38), left = soft ? clamp(age / 0.35) * clamp((g.end - t) / 0.35) : clamp((g.end - t) / 0.2);
+  const rise = soft || g.cut ? 1 : out(age / 0.38), left = g.cut ? 1 : soft ? clamp(age / 0.35) * clamp((g.end - t) / 0.35) : clamp((g.end - t) / 0.2);
   ctx.save();
   ctx.globalAlpha = left;
   if (rise < 1) {

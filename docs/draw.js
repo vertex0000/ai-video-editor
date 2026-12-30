@@ -710,21 +710,41 @@ const mask = document.createElement("canvas"), maskCtx = mask.getContext("2d");
 const person = document.createElement("canvas"), personCtx = person.getContext("2d");
 
 export const personReady = () => !!segmenter;
+let better = null, betterLoading = null, tried = false; // a slower one with much cleaner edges, for whole shots
+const BETTER_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite"; // Google, Apache-2.0
 
-export function loadPerson() {
-  loading ||= (async () => {
-    const { FilesetResolver, ImageSegmenter } = await import(`${VISION}/vision_bundle.mjs`);
-    const files = await FilesetResolver.forVisionTasks(`${VISION}/wasm`);
-    const make = (delegate) => ImageSegmenter.createFromOptions(files, {
-      baseOptions: { modelAssetPath: PERSON_MODEL, delegate },
-      runningMode: "IMAGE", outputConfidenceMasks: true, outputCategoryMask: false,
-    });
-    segmenter = await make("GPU").catch(() => make("CPU"));
-  })().catch((err) => {
+/** Is it decided which one whole shots get? */
+export const fineReady = () => tried;
+/** fine: also the one for whole shots. Without it they get the quick one. */
+export function loadPerson(fine = false) {
+  if (fine) return loadPerson().then(() => (betterLoading ||= makeSegmenter(BETTER_MODEL).then((s) => { better = s; }, (err) => { console.warn(err); betterLoading = null; }).then(() => { tried = true; })));
+  loading ||= makeSegmenter(PERSON_MODEL).then((s) => { segmenter = s; }).catch((err) => {
     loading = null; // allow another try
     throw err;
   });
   return loading;
+}
+async function makeSegmenter(model) {
+  const { FilesetResolver, ImageSegmenter } = await import(`${VISION}/vision_bundle.mjs`);
+  const files = await FilesetResolver.forVisionTasks(`${VISION}/wasm`);
+  const make = (delegate) => ImageSegmenter.createFromOptions(files, {
+    baseOptions: { modelAssetPath: model, delegate },
+    runningMode: "IMAGE", outputConfidenceMasks: true, outputCategoryMask: false,
+  });
+  return make("GPU").catch(() => make("CPU"));
+}
+/** Like findPerson, with the finer AI if it is there. */
+export function findFine(frame) {
+  if (!better) return findPerson(frame);
+  const k = 512 / Math.max(frame.width, frame.height), w = Math.round(frame.width * k), h = Math.round(frame.height * k);
+  if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }
+  smallCtx.drawImage(frame, 0, 0, w, h);
+  let out = null;
+  better.segment(small, (r) => {
+    const m = r.confidenceMasks[0]; // the background; everything else is the person
+    out = { data: m.getAsFloat32Array().map((v) => 1 - v), w: m.width, h: m.height };
+  });
+  return out;
 }
 
 /** Find the person in a frame. Returns { data, w, h } with 0..1 per pixel. */

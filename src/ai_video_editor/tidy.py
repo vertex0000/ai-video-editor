@@ -131,6 +131,12 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         icons = [c for c in plan["icons"] if any(b["start"] - 0.05 <= c["start"] < b["end"] - 0.7 for b in real)]
         told(len(plan["icons"]) - len(icons), "an icon left out, the shot says it already", "{} icons left out, the shots say it already")
         plan["icons"] = [{**c, "end": min(c["end"], next(b["end"] for b in real if b["start"] - 0.05 <= c["start"] < b["end"] - 0.7))} for c in icons]
+        edges = [e for b in beats for e in (b["start"], b["end"])]
+        for i, s in enumerate(full):  # a scene comes and goes with a cut, never in the middle of a shot
+            start, end = (min(edges, key=lambda e: abs(e - s[k])) for k in ("start", "end"))
+            if end - start >= 1.2:
+                moved = lambda o, by=s["start"] - start: {**o, **{k: round(max(0, o[k] + by), 3) for k in ("at", "until") if k in o}, **({"clicks": [round(max(0, t + by), 3) for t in o["clicks"]]} if o.get("clicks") else {})}  # noqa: E731
+                full[i] = {**s, "start": start, "end": end, **({"items": [{**moved(o), **({"to": [moved(p) for p in o["to"]]} if o.get("to") else {})} for o in s["items"]]} if s["tpl"] == "design" else {}), **({"camera": [moved(c) for c in s["camera"]]} if s["tpl"] == "design" and s.get("camera") else {})}
         plan["scenes"], plan["big_words"], look["zoom"] = full, [], 1
         plan["transitions"] = [t for t in plan["transitions"] if not any(b["start"] - 0.2 < t["at"] < b["end"] + 0.2 for b in beats)]
         if beats[-1]["end"] > length * 0.6:
@@ -409,11 +415,15 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
     chain: list[dict] = []
     for b in parts:  # a flash of a moment goes with the one before
         first, last = words[b["words"][0]], words[b["words"][1]]
-        if chain and last["end"] - first["start"] < 0.55 and b["words"][1] - chain[-1]["words"][0] < 10:
+        if chain and last["end"] - first["start"] < 0.38 and b["words"][1] - chain[-1]["words"][0] < 10:
             chain[-1]["words"][1] = b["words"][1]
             chain[-1]["big"] = chain[-1]["big"] or b["big"]
             continue
-        chain.append({**b, "words": list(b["words"]), "start": max(0.0, first["start"] - 0.06)})
+        begin = max(0.0, first["start"] - 0.06)
+        said = words[chain[-1]["words"][1]]["end"] if chain else 0.0
+        if turn := [c["end"] for c in plan["cuts"] if c["start"] > said - 0.1 and c["end"] <= first["start"] + 0.05]:
+            begin = turn[-1]  # with the cut before it, so that the last shot doesn't flash up again
+        chain.append({**b, "words": list(b["words"]), "start": begin})
     if not chain:
         return {**plan, "beats": []}
     if chain[0]["start"] < 1.5:

@@ -8,7 +8,7 @@ export async function seek(v, t) {
   if (Math.abs(v.currentTime - t) < 0.001 && v.readyState >= 2 && !v.seeking) return;
   const done = once(v, "seeked");
   v.currentTime = t;
-  await done;
+  await Promise.race([done, new Promise((r) => setTimeout(r, 6000))]); // a video that was swapped meanwhile never says that it is there
 }
 
 let audioCtx = null;

@@ -2,10 +2,10 @@ import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt, skipIds,
 } from "./core.js?v=32";
-import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=32";
+import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, fineReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=32";
 import { TRANSITIONS, drawTransition } from "./transitions.js?v=32";
 import { ICONS } from "./icons.js?v=32";
-import { KITS, SHOTS, drawShot, kitFonts, cutFine, cutsOut } from "./shots.js?v=32";
+import { KITS, SHOTS, drawShot, kitFonts, cutFine, cutsOut, hasCut } from "./shots.js?v=32";
 import { THEMES, TEMPLATES, BACKS, colours, drawScene } from "./scenes.js?v=32";
 import { place as scenery } from "./place.js?v=32";
 import { preparePhoto, previewOf } from "./photo.js?v=32";
@@ -158,7 +158,7 @@ function refresh() {
   }
   loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", "hand", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.filter((g) => g.move).map((g) => g.font), ...P.graphics.flatMap((g) => [...recipeFonts(TEMPLATES[g.tpl]?.recipe), ...recipeFonts(g.recipe), ...(g.tpl === "shot" ? kitFonts(g) : []), ...(TEMPLATES[g.tpl]?.fonts || [])])]).then(repaint);
   loadArt(P.graphics).then(repaint);
-  if (needsPerson() && !personReady()) startPerson();
+  if (needsPerson() && (!personReady() || (withCuts() && !fineReady()))) startPerson();
   sizeView();
   renderControls();
   renderTimeline();
@@ -167,13 +167,14 @@ function refresh() {
 }
 
 // ---------- noise taken out of the sound (see noise.py) ----------
+let posing = false; // while the agents' pictures are taken, nothing may swap the video
 let canClean = false, cleaning = null; // cleaning: a promise while something is on its way
 /** Give every video the sound that P.clean asks for. The first time, the desktop tool has to make it. */
 function matchSound() {
   $("cleanBtn").hidden = !canClean || !media.size;
   $("cleanBtn").setAttribute("aria-pressed", !!P.clean);
   if (!cleaning) $("cleanBtn").textContent = P.clean ? "Bring the noise back" : "Take the noise out";
-  if (!canClean || cleaning) return;
+  if (!canClean || cleaning || posing) return;
   const wrong = [...media.values()].filter((m) => !m.cannotClean && !!m.isClean !== !!P.clean);
   if (!wrong.length) return;
   cleaning = (async () => {
@@ -213,9 +214,10 @@ function gradeOf(clip) {
   if (!darker.has(g.nodes)) darker.set(g.nodes, [...g.nodes, { ...justDark.nodes[0], ...(g.out && { from: g.out }) }]);
   return { ...g, nodes: darker.get(g.nodes), ...(g.out && { out: "dim" }) };
 }
+const withCuts = () => P.graphics.some((g) => g.tpl === "shot" && cutsOut(g) && !g.off);
 const needsPerson = () => stackBehind() || P.clips.some((c) => usesPerson(gradeOf(c))) || P.graphics.some((g) => (g.behind || (g.tpl === "shot" && cutsOut(g))) && !g.off);
 function startPerson() {
-  return loadPerson().then(repaint, (err) => {
+  return loadPerson(withCuts()).then(repaint, (err) => {
     console.error(err);
     say("Couldn't load the AI that finds you in the video, so big words show in front. Check your internet and reload.", { bad: true });
   });
@@ -345,8 +347,8 @@ function paint(video, t, clip) {
   if (roll) pose(ctx, roll, t, W, H, (to, o) => drawRoll(to, o, W, H, t));
   const draw = (g) => pose(ctx, g, t, W, H, (to, o) => drawerOf(o)(to, o, t, W, H));
   const person = (capBehind || scene?.behind || (!roll && shown.some((g) => g.behind))) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
-  if (shot) paintShot(shot, t, !!roll);
-  else if (scene) pose(ctx, scene, t, W, H, (to, o) => drawScene(to, o, t, W, H, pictures.get(o.image)));
+  if (shot) paintShot(shot, t, !!roll, clip, video.currentTime);
+  else if (scene) pose(ctx, scene, t, W, H, (to, o) => drawScene(to, P.graphics.some((g) => g.tpl === "shot") ? { ...o, cut: true } : o, t, W, H, pictures.get(o.image)));
   shown.filter((g) => g.behind).forEach(draw);
   if (capBehind) drawCaption(ctx, cap, sized(look, cap), W, H, t, "back");
   if (person) ctx.drawImage(person, 0, 0);
@@ -360,11 +362,31 @@ function paint(video, t, clip) {
 
 const shotFrame = document.createElement("canvas"), shotCtx = shotFrame.getContext("2d");
 /** A whole shot: what is on the canvas becomes a part of it. */
-function paintShot(g, t, plain) {
+function paintShot(g, t, plain, clip, src) {
   if (shotFrame.width !== view.width || shotFrame.height !== view.height) { shotFrame.width = view.width; shotFrame.height = view.height; }
   shotCtx.drawImage(view, 0, 0);
   const before = P.graphics.find((o) => o.tpl === "shot" && !o.off && Math.abs(o.end - g.start) < 0.05) || null, one = !personReady() && cutsOut(g) ? { ...g, design: "full" } : g; // until the AI is there
-  drawShot(ctx, one, t, { frame: shotFrame, person: () => (personReady() ? cutFine(shotFrame) : null), words: shotWords(g), before, plain });
+  drawShot(ctx, one, t, { frame: shotFrame, person: () => (personReady() ? cutFine(shotFrame, cutKey(clip, src), !!run && !exporting) : null), words: shotWords(g), before, plain });
+}
+/** The cut-out of a moment is kept, so that playing and exporting are smooth. */
+function cutKey(clip, src) {
+  const n = Math.round(src * 25), key = (i) => `${clip?.mediaId}:${i}:${view.width}x${view.height}:${P.focus}`;
+  return (run ? [n, n - 1, n + 1, n - 2].map(key).find(hasCut) : "") || key(n);
+}
+/** Cut the person out of every picture that needs it, before the video is recorded in real time. */
+async function cutAhead() {
+  const list = P.graphics.filter((g) => g.tpl === "shot" && cutsOut(g) && !g.off && !rollAt(P.graphics, (g.start + g.end) / 2)), all = list.reduce((s, g) => s + g.end - g.start, 0);
+  let done = 0;
+  for (const g of list) {
+    for (let t = g.start; t < g.end; t += 1 / 25) {
+      if (!$("exportDialog").open) return;
+      const at = locate(P.clips, t);
+      if (at && !hasCut(cutKey(at.clip, at.src))) await show(t);
+      $("exportBar").value = (done + t - g.start) / all;
+    }
+    done += g.end - g.start;
+  }
+  $("exportBar").value = 0;
 }
 const shotWords = (g) => words.filter((w) => w.start >= g.start - 0.05 && w.start < g.end - 0.05);
 
@@ -491,7 +513,7 @@ async function show(t) {
   movePlayhead();
   if (showing) { showAgain = true; return; }
   showing = true;
-  do {
+  try { do {
     showAgain = false;
     const at = locate(P.clips, T);
     if (!at || run) break;
@@ -500,8 +522,7 @@ async function show(t) {
     const roll = P.showGraphics && rollAt(P.graphics, T);
     await Promise.all([seek(m.video, Math.min(at.src, m.duration - 0.03)), roll && seekRoll(roll, T)]);
     if (!run) paint(m.video, T, at.clip);
-  } while (showAgain);
-  showing = false;
+  } while (showAgain); } finally { showing = false; }
   if (!run && hasKeys(selected && getSelected()) && !$("props").contains(document.activeElement)) { propsKey = null; renderProps(); } // its numbers are others here
 }
 const repaint = () => { if (!run) show(T); };
@@ -2299,7 +2320,7 @@ async function autoHeight() {
 }
 async function needPerson() {
   say("Loading the AI that finds you in the video", { value: null });
-  await loadPerson().catch((err) => {
+  await loadPerson(withCuts()).catch((err) => {
     console.error(err);
     throw new Error("Couldn't load the AI that finds you in the video. Check your internet and try again.");
   });
@@ -2832,18 +2853,21 @@ async function lookedAt(m, id, aspect, status, events, own) {
   if (!edit.review || (own && !edit.plan.beats?.length)) return id;
   let sheets;
   const was = take(), undo = [...undoStack], redo = [...redoStack];
+  while (cleaning) await cleaning;
+  posing = true;
   try {
     status(own ? "Motion: taking pictures of its shots" : "Reviewer: taking pictures of the finished edit");
     made.clear();
     P.graphics = [];
     P.gone = [];
     await putEdits([{ m, id, ...edit }], { aspect });
-    if (needsPerson()) await loadPerson().catch(() => {});
+    if (needsPerson()) await loadPerson(withCuts()).catch(() => {});
     await rested();
     sheets = await sheetsOf(own ? shotsOf(P, edit.plan.beats) : momentsOf(P, captions, edit.jumps || []), view, async (t) => { await show(Math.min(t, total - 0.05)); await rested(); }, (t) => locate(P.clips, t)?.src ?? 0);
   } catch (err) { // the edit is good without it
     console.error(err);
   } finally {
+    posing = false;
     give(was);
     undoStack = undo;
     redoStack = redo;
@@ -3389,8 +3413,14 @@ async function film(title) {
     exporting = $("exportDialog").open;
     $("exportTitle").textContent = title;
     await sound;
-    if (needsPerson()) await loadPerson();
+    if (needsPerson()) await loadPerson(withCuts());
     await loadArt(P.graphics);
+    if (exporting && withCuts()) {
+      $("exportTitle").textContent = "Cutting you out of the picture";
+      await cutAhead();
+      $("exportTitle").textContent = title;
+    }
+    exporting = $("exportDialog").open;
     if (exporting) blob = await record();
   } catch (err) {
     console.error(err);

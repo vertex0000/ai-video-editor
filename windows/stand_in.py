@@ -49,7 +49,7 @@ elif "This is a chat about the edit" in prompt and "and you talk with the user" 
         {"reply": "Captions bold hain aur title aa gaya.", "agents": {"Captions": "Make the captions bold", "Motion": "Add a title at 3 s"}}
 elif "The edit is there already" in prompt:
     answer = {"note": "Captions ab bold hain.", "look": {"style": "bold"}, "caption": {}} if "You look after the captions" in prompt else \
-        {"note": "Title laga diya.", "scenes": [{"tpl": "reveal", "text": "Namaste dosto", "start": 2.6, "end": 4}, *([{"same": 0}] if "Test scene" in prompt else [])]} if "You make the motion graphics" in prompt else {"note": "Ho gaya."}
+        {"note": "Title laga diya.", "scenes": [{"tpl": "reveal", "text": "Namaste dosto", "start": 2.6, "end": 4}, *([{"same": 0}] if "Test scene" in prompt else [])]} if "You direct the shots" in prompt else {"note": "Ho gaya."}
 elif "You are the director" in prompt:
     answer = {"about": "A team test", "look": {"style": "clean", "feel": "premium", "highlight": "#7a4dff", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
     all_there()
@@ -57,12 +57,14 @@ elif "You are the director" in prompt:
 elif "You are one of a team of agents" in prompt:
     answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {}),
               **({"key": [0, 3], "caption": {"name": "Test label", "maxWords": 3, "arrange": "keyline", "text": {"font": "serif", "size": 0.08, "color": "#ffffff"}, "key": {"size": 0.16, "color": "#ffcc00"}, "enter": "rise"}} if "You look after the captions" in prompt else {}),
-              **({"scenes": [{"tpl": "design", "name": "Test scene", "start": 5.7, "end": 8.2, "items": [
+              **({"beats": [{"words": [0, 2], "design": "full", "big": [0, 1]}, {"words": [3, 5], "design": "stack", "big": [4, 4]}], "scenes": [{"tpl": "design", "name": "Test scene", "start": 5.7, "end": 8.2, "items": [
                   {"type": "box", "w": 0.4, "h": 0.2, "enter": "blur", "to": [{"at": 0.8, "w": 0.7}]}, {"type": "picture", "icon": "📦", "size": 0.1, "at": 0.6, "enter": "pop"},
-                  {"type": "path", "d": "<script>"}, {"type": "cursor", "at": 0.2, "clicks": [1.2]}]}]} if "You make the motion graphics" in prompt else {}),
+                  {"type": "path", "d": "<script>"}, {"type": "cursor", "at": 0.2, "clicks": [1.2]}]}]} if "You direct the shots" in prompt else {}),
               **({"icons": [{"icon": "🦁", "text": "Lion", "start": 1.2, "end": 2.4}, {"icon": "instagram", "start": 3, "end": 4}, {"text": "Sign", "start": 4.4, "end": 5, "draw": [{"d": "M10 90 L50 10 L90 90 Z", "fill": "#ff8800"}, {"d": "<script>", "fill": "#ff0000"}]}]} if "You choose the pictures" in prompt else {}),
               **({"new_sounds": [{"name": "puff", "layers": [{"type": "noise", "from": 300, "to": 900, "len": 0.3}]}], "kit": {"icons": "puff"}, "sounds": [{"at": 2, "sound": "pop"}, {"at": 2.1, "sound": "ding"}]} if "You make the sound" in prompt else {})}
     all_there()
+elif "You directed the shots" in prompt:
+    answer = {"note": "The shots hold together"}
 elif "You are the senior editor who checks" in prompt:
     answer = {"note": "It was fine"}
 elif "ek photo" in wish:
