@@ -5,6 +5,7 @@ import {
 import { FONTS, loadFonts, drawCaption, drawBigWord, drawCard, loadPerson, personReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=32";
 import { TRANSITIONS, drawTransition } from "./transitions.js?v=32";
 import { ICONS } from "./icons.js?v=32";
+import { KITS, SHOTS, drawShot, kitFonts, cutFine, cutsOut } from "./shots.js?v=32";
 import { THEMES, TEMPLATES, BACKS, colours, drawScene } from "./scenes.js?v=32";
 import { place as scenery } from "./place.js?v=32";
 import { preparePhoto, previewOf } from "./photo.js?v=32";
@@ -23,7 +24,7 @@ import { JOBS } from "./templates.js?v=32";
 import { closeSites, credit, drawPhotos, openSites, searchPhotos, sitePhoto, sitesLine } from "./photosites.js?v=32";
 import { addRoll, addStock, hasRoll, isPhoto, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=32";
 import { follow, rise } from "./level.js?v=32";
-import { momentsOf, sheetsOf } from "./stills.js?v=32";
+import { momentsOf, shotsOf, sheetsOf } from "./stills.js?v=32";
 import { review } from "./review.js?v=32";
 import { shortsPanel } from "./shorts.js?v=32";
 import { skillsBox } from "./skills.js?v=32";
@@ -155,7 +156,7 @@ function refresh() {
     if (!left.includes(selected)) selected = left[0] || null;
     group = left;
   }
-  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", "hand", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.filter((g) => g.move).map((g) => g.font), ...P.graphics.flatMap((g) => [...recipeFonts(TEMPLATES[g.tpl]?.recipe), ...recipeFonts(g.recipe), ...(TEMPLATES[g.tpl]?.fonts || [])])]).then(repaint);
+  loadFonts(words.map((w) => w.word).join("") + P.graphics.map((g) => [g.text, g.sub, g.lines, ...(g.texts || [])].join("")).join("") || "Aa", [P.font, "inter", "hand", ...recipeFonts(STYLES[P.style].recipe), ...P.graphics.filter((g) => g.move).map((g) => g.font), ...P.graphics.flatMap((g) => [...recipeFonts(TEMPLATES[g.tpl]?.recipe), ...recipeFonts(g.recipe), ...(g.tpl === "shot" ? kitFonts(g) : []), ...(TEMPLATES[g.tpl]?.fonts || [])])]).then(repaint);
   loadArt(P.graphics).then(repaint);
   if (needsPerson() && !personReady()) startPerson();
   sizeView();
@@ -212,7 +213,7 @@ function gradeOf(clip) {
   if (!darker.has(g.nodes)) darker.set(g.nodes, [...g.nodes, { ...justDark.nodes[0], ...(g.out && { from: g.out }) }]);
   return { ...g, nodes: darker.get(g.nodes), ...(g.out && { out: "dim" }) };
 }
-const needsPerson = () => stackBehind() || P.clips.some((c) => usesPerson(gradeOf(c))) || P.graphics.some((g) => g.behind && !g.off);
+const needsPerson = () => stackBehind() || P.clips.some((c) => usesPerson(gradeOf(c))) || P.graphics.some((g) => (g.behind || (g.tpl === "shot" && cutsOut(g))) && !g.off);
 function startPerson() {
   return loadPerson().then(repaint, (err) => {
     console.error(err);
@@ -279,10 +280,10 @@ function onScreen(t) {
   // where big words overlap, the one that started last shows
   const front = (a, o) => (!P.ordered && a && a.start > o.start ? a : o); // once layers were put in order by hand, the upper one shows
   const word = on.filter(isWord).reduce(front, null);
-  const scene = on.filter((o) => o.tpl).reduce(front, null);
+  const scene = on.filter((o) => o.tpl && o.tpl !== "shot").reduce(front, null) || on.filter((o) => o.tpl === "shot").reduce(front, null); // a scene stands in for the shot under it
   const over = on.filter((o) => (o.icon && !o.tpl) || o.move);
   const shown = !word ? over : P.ordered ? on.filter((o) => o === word || over.includes(o)) : [word, ...over];
-  const roll = scene && !scene.recipe?.over ? null : rollAt(on, t); // a clip over the whole picture
+  const roll = scene && scene.tpl !== "shot" && !scene.recipe?.over ? null : rollAt(on, t); // a clip over the whole picture
   const own = cap?.chunk.words.find((w) => w.at)?.at; // [x, y, behind the person]
   const capBehind = cap && stackBehind() && !word && !scene && !roll && (!own || own[2]); // a big word or a scene already fills that place
   const room = view.height > view.width * 1.2; // only an upright video has space for a scene and captions
@@ -333,18 +334,19 @@ function moveOf(g) {
 const lookNow = (shown) => (canGoBehind() && shown.some((g) => isWord(g)) ? { ...look, quiet: true, y: P.behind ? P.frontY : look.y } : look);
 const sized = (style, cap) => (cap.chunk.size ? { ...style, scale: style.scale * cap.chunk.size } : style);
 function paint(video, t, clip) {
-  const W = view.width, H = view.height, zoom = closeness(clip, t, video.currentTime);
+  const { cap, capBehind, scene, roll, shown } = onScreen(t), look = lookNow(shown), shot = scene?.tpl === "shot" ? scene : null; // a shot has its own camera
+  const W = view.width, H = view.height, zoom = shot ? 1 : closeness(clip, t, video.currentTime);
   drawFrame(ctx, video, zoom, clip?.mid);
   colourIn(ctx, clip, video.currentTime, zoom, colour.view());
   if (!exporting) colour.see(view, !!run);
-  const tr = transitionAt(t);
+  const tr = shot ? null : transitionAt(t);
   if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor, mine.get(tr.type) || shared.get(tr.type) || gone.get(tr.type));
 
-  const { cap, capBehind, scene, roll, shown } = onScreen(t), look = lookNow(shown);
   if (roll) pose(ctx, roll, t, W, H, (to, o) => drawRoll(to, o, W, H, t));
   const draw = (g) => pose(ctx, g, t, W, H, (to, o) => drawerOf(o)(to, o, t, W, H));
   const person = (capBehind || scene?.behind || (!roll && shown.some((g) => g.behind))) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
-  if (scene) pose(ctx, scene, t, W, H, (to, o) => drawScene(to, o, t, W, H, pictures.get(o.image)));
+  if (shot) paintShot(shot, t, !!roll);
+  else if (scene) pose(ctx, scene, t, W, H, (to, o) => drawScene(to, o, t, W, H, pictures.get(o.image)));
   shown.filter((g) => g.behind).forEach(draw);
   if (capBehind) drawCaption(ctx, cap, sized(look, cap), W, H, t, "back");
   if (person) ctx.drawImage(person, 0, 0);
@@ -355,6 +357,16 @@ function paint(video, t, clip) {
   boxes = null;
   showPicked();
 }
+
+const shotFrame = document.createElement("canvas"), shotCtx = shotFrame.getContext("2d");
+/** A whole shot: what is on the canvas becomes a part of it. */
+function paintShot(g, t, plain) {
+  if (shotFrame.width !== view.width || shotFrame.height !== view.height) { shotFrame.width = view.width; shotFrame.height = view.height; }
+  shotCtx.drawImage(view, 0, 0);
+  const before = P.graphics.find((o) => o.tpl === "shot" && !o.off && Math.abs(o.end - g.start) < 0.05) || null, one = !personReady() && cutsOut(g) ? { ...g, design: "full" } : g; // until the AI is there
+  drawShot(ctx, one, t, { frame: shotFrame, person: () => (personReady() ? cutFine(shotFrame) : null), words: shotWords(g), before, plain });
+}
+const shotWords = (g) => words.filter((w) => w.start >= g.start - 0.05 && w.start < g.end - 0.05);
 
 // ---------- moving things on the preview ----------
 const probe = document.createElement("canvas"), probeCtx = probe.getContext("2d", { willReadFrequently: true });
@@ -393,7 +405,7 @@ function movable() {
   shown.filter((g) => !g.behind).reverse().forEach(graphic);
   if (capBehind) caption("back");
   shown.filter((g) => g.behind).reverse().forEach(graphic);
-  if (scene) add({ g: scene }, place(scene));
+  if (scene && scene.tpl !== "shot") add({ g: scene }, place(scene));
   return (boxes = list.filter((o) => (o.g ? !o.g.lock : !P.capLock)));
 }
 /** The picture's place on the page; the canvas element is larger than what it shows. */
@@ -686,7 +698,7 @@ const isOn = (type, id) => selected?.type === type && selected.id === id;
 // each sound, then the video, with a row for each of its clips. On a phone it stays four rows.
 const layered = () => !phone.matches;
 const unfolded = new Set(["clips"]); // "clips", "captions", and the ids of graphics that show their numbers
-const nameOf = (g) => (g.sound ? soundName(g.sound) : g.text?.replace(/\s+/g, " ") || (g.icon ? artLabel(g.icon) : g.roll ? rollFile(g.roll)?.name || "Clip" : g.recipe?.name || TEMPLATES[g.tpl]?.label) || "Graphic");
+const nameOf = (g) => (g.sound ? soundName(g.sound) : g.text?.replace(/\s+/g, " ") || (g.icon ? artLabel(g.icon) : g.roll ? rollFile(g.roll)?.name || "Clip" : g.recipe?.name || (g.tpl === "shot" ? `${SHOTS[g.design]?.label}: ${shotWords(g).map((w) => w.word).join(" ")}` : TEMPLATES[g.tpl]?.label)) || "Graphic");
 const iconOf = (g) => (g.sound ? "note" : g.roll ? "film" : g.tpl ? "motion" : g.icon ? "word" : "text");
 const kindOf = (g) => (g.sound ? "snd" : g.tpl ? "scene" : g.roll ? "vid" : "gfx");
 
@@ -1442,7 +1454,7 @@ function twice(id) {
 }
 function enter(g) {
   if (!g || !layered()) return;
-  if (g.tpl) openComp(g.id); else if (g.text !== undefined) toText();
+  if (g.tpl && g.tpl !== "shot") openComp(g.id); else if (g.text !== undefined) toText();
 }
 function toText() {
   openPanel("props");
@@ -2022,8 +2034,27 @@ function artField(s, put) {
   };
   return box;
 }
+/** A whole shot: its design, its huge words, and the look that all shots share. */
+function shotProps(box, s) {
+  const { put, redo } = putOn(s.id), said = shotWords(s), at = (w) => w.start - s.start, chosen = said.filter((w) => s.big && at(w) >= s.big[0] - 0.03 && at(w) < s.big[1] - 0.03);
+  const pick = (i, j) => put({ big: i < 0 ? null : [at(said[i]), at(said[Math.max(i, j)]) + 0.05], auto: false }, "big");
+  const names = { "-1": "None", ...Object.fromEntries(said.map((w, i) => [i, w.word])) }, first = said.indexOf(chosen[0]), last = said.indexOf(chosen.at(-1));
+  const all = (more) => change(() => P.graphics.forEach((g) => { if (g.tpl === "shot") Object.assign(g, more); }));
+  box.replaceChildren(
+    el("h2", "", "Shot"),
+    effect({ id: "main", name: "This shot", on: !s.off, toggle: (on) => redo({ off: !on }), reset: () => redo({ design: "full", big: null }), remove: removeSelected, removes: "Delete shot" },
+      field("Design", choice(Object.fromEntries(Object.entries(SHOTS).map(([k, o]) => [k, o.label])), s.design, (v) => put({ design: v, auto: false }, "design"))),
+      field("Person stands", choice({ left: "Left", right: "Right" }, s.side, (v) => put({ side: v, auto: false }, "side"))),
+      field("Huge words from", choice(names, String(first), (v) => pick(+v, Math.max(+v, last)))),
+      ...(chosen.length ? [field("to", choice(Object.fromEntries(said.slice(first, first + 4).map((w, i) => [first + i, w.word])), String(last), (v) => pick(first, +v)))] : [])),
+    effect({ id: "colours", name: "Look of all shots", reset: () => all({ kit: "studio", accent: null }) },
+      field("Look", choice(Object.fromEntries(Object.entries(KITS).map(([k, o]) => [k, o.label])), s.kit, (v) => all({ kit: v, accent: null }))),
+      colourRow("Colour", ["#ffd21f", "#ff4b2b", "#4f8dff", "#ffc9a3", "#3ddc97", "#c9a7ff"], s.accent || KITS[s.kit].accent, (v) => all({ accent: v }))),
+  );
+}
 /** only: one of its fields, for a layer inside it. */
 function sceneProps(box, s, only) {
+  if (s.tpl === "shot") return shotProps(box, s);
   const { label, fields } = TEMPLATES[s.tpl];
   const { put, redo } = putOn(s.id);
   const names = Object.fromEntries(Object.keys(ICONS).map((k) => [k, k[0].toUpperCase() + k.slice(1).replaceAll("-", " ")]));
@@ -2558,7 +2589,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const made = new Map(); // media id -> { id, plan }: the last edit Claude made for each video
 const photoIds = new Map(); // "photo-1" -> its id in pictures; stays when the photo is taken out of the list
 
-const PARTS = { cuts: "Cuts and transitions", scenes: "Motion scenes", big_words: "Big words", broll: "Clips over the video", icons: "Icons", sounds: "Sounds" };
+const PARTS = { cuts: "Cuts and transitions", beats: "Shots", scenes: "Motion scenes", big_words: "Big words", broll: "Clips over the video", icons: "Icons", sounds: "Sounds" };
 /** Is so much new that it's worth a look first? */
 function isBig(edits, old) {
   return edits.some(({ m, plan }) => {
@@ -2634,6 +2665,8 @@ async function applyEdits(edits, { look = false, fresh = false, aspect } = {}) {
   tell();
   return true;
 }
+/** Can this colour be read on black? */
+const bright = (c) => /^#[0-9a-f]{6}$/i.test(c || "") && [0.21, 0.72, 0.07].reduce((s, k, i) => s + k * (parseInt(c.slice(1 + i * 2, 3 + i * 2), 16) / 255) ** 2.2, 0) > 0.16;
 const filmed = new Map(); // pictures out of the video -> their id in pictures
 /**
  * Put edits on the timeline, one after the other. edits: [{ m, id, plan, words }]. One undo takes it all back. off: parts to leave out.
@@ -2646,19 +2679,19 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   const last = edits.length === 1 && usedMedia().length === 1 && made.get(edits[0].m.id)?.plan;
   const kept = (...keys) => last && keys.every((k) => same(last[k], edits[0].plan[k]));
   const keepWords = kept("fixes", "key"), keepClips = kept("cuts", "transitions", "camera") || (last && off.has("cuts"));
-  const { grade: colours, music, ...given } = edits[0].plan.look, own = captionOf(edits[0].plan), wasOwn = last && captionOf(last);
+  const { grade: colours, music, set, accent, ...given } = edits[0].plan.look, own = captionOf(edits[0].plan), wasOwn = last && captionOf(last);
   const look = { ...given, maxWords: String(edits[0].plan.look.maxWords || "") };
   const built = edits.map(({ m, plan, words: heard, jumps, levels }) => ({ m, heard, levels, ...buildEdit(off.has("cuts") ? { ...plan, cuts: [], transitions: [] } : plan, heard, m.id, m.duration, keepClips && P.clips, jumps) }));
   look.style = own?.id || look.style;
   const newStyle = !last || (wasOwn?.id || last.look.style) !== look.style;
   for (const { plan } of edits) for (const s of plan.sounds || []) if (s.made) addMadeSound(s.sound, s.made);
   let offset = 0;
-  const items = { scenes: [], big: [], broll: [], icons: [], sounds: [] }, leftOut = [];
+  const items = { beats: [], scenes: [], big: [], broll: [], icons: [], sounds: [] }, leftOut = [];
   for (const e of built) {
     for (const k of Object.keys(items)) items[k].push(...e[k].map((o) => ({ ...o, film: e.m.id, start: o.start + offset, end: o.end + offset, auto: true })));
     offset += clipsLength(e.clips);
   }
-  for (const [k, list] of Object.entries({ scenes: "scenes", big: "big_words", broll: "broll", icons: "icons", sounds: "sounds" })) if (off.has(list)) {
+  for (const [k, list] of Object.entries({ beats: "beats", scenes: "scenes", big: "big_words", broll: "broll", icons: "icons", sounds: "sounds" })) if (off.has(list)) {
     leftOut.push(...items[k].map((o) => o.from)); // so that it stays away when Claude changes the edit
     items[k] = [];
   }
@@ -2729,6 +2762,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
         .map((g) => ({ ...g, end: Math.min(g.end, g.start + Math.max(1, rollLength(g.roll) - 0.05)) })),
       ...items.icons.filter(wanted).map(({ film: _f, ...o }) => makeCard({ color, ...o })),
       ...items.scenes.filter(wanted).map((o) => (o.tpl === "design" ? designed(o) : o)).filter(Boolean).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
+      ...items.beats.filter(wanted).map(({ film: _f, ...o }) => makeScene({ tpl: "shot", kit: KITS[set] ? set : "studio", accent: [accent, given.highlight].find(bright) || null, ...o })),
       ...items.sounds.filter(wanted).map(({ film: _f, ...o }) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
       ...(SOUNDS[`music-${music}`] && !off.has("sounds") && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ sound: `music-${music}`, start: 0, end: total, vol: 0.12, duck: true, auto: true, from: "music" })] : []),
     ].sort((a, b) => a.start - b.start);
@@ -2743,6 +2777,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   const found = [], count = (n, one) => { if (n) found.push(`${n} ${n === 1 ? one : `${one}s`}`); };
   count(captions.length, "caption");
   count(P.clips.filter((c) => c.tr).length, "transition");
+  count(items.beats.length, "shot");
   count(items.scenes.length, "motion scene");
   count(items.big.length, "big word");
   count(P.graphics.filter((g) => g.roll).length, "clip");
@@ -2786,20 +2821,26 @@ const sayStop = (text, value = null) => say(text, { value, canStop: true });
 
 /** Is the agent that checks the finished edit switched on? */
 const reviewerOn = () => !prefs.agentsOff.includes("Reviewer");
-/** Put a new edit of the team on the timeline for a moment, take pictures of it, and let the reviewer put it right. Gives the id to go on with. */
+/** Before a new edit of the team is done, the motion agent looks at its shots and the reviewer at the whole. Gives the id to go on with. */
 async function reviewed(m, id, aspect, status, events) {
+  if (!prefs.agentsOff.includes("Motion")) id = await lookedAt(m, id, aspect, status, events, true);
+  return reviewerOn() ? lookedAt(m, id, aspect, status, events, false) : id;
+}
+/** Put the edit on the timeline for a moment, take pictures of it, and let an agent put it right. own: the motion agent. */
+async function lookedAt(m, id, aspect, status, events, own) {
   const edit = await getEdit(id);
-  if (!edit.review || !reviewerOn()) return id;
+  if (!edit.review || (own && !edit.plan.beats?.length)) return id;
   let sheets;
   const was = take(), undo = [...undoStack], redo = [...redoStack];
   try {
-    status("Reviewer: taking pictures of the finished edit");
+    status(own ? "Motion: taking pictures of its shots" : "Reviewer: taking pictures of the finished edit");
     made.clear();
     P.graphics = [];
     P.gone = [];
     await putEdits([{ m, id, ...edit }], { aspect });
+    if (needsPerson()) await loadPerson().catch(() => {});
     await rested();
-    sheets = await sheetsOf(momentsOf(P, captions, edit.jumps || []), view, async (t) => { await show(Math.min(t, total - 0.05)); await rested(); }, (t) => locate(P.clips, t)?.src ?? 0);
+    sheets = await sheetsOf(own ? shotsOf(P, edit.plan.beats) : momentsOf(P, captions, edit.jumps || []), view, async (t) => { await show(Math.min(t, total - 0.05)); await rested(); }, (t) => locate(P.clips, t)?.src ?? 0);
   } catch (err) { // the edit is good without it
     console.error(err);
   } finally {
@@ -2807,7 +2848,7 @@ async function reviewed(m, id, aspect, status, events) {
     undoStack = undo;
     redoStack = redo;
   }
-  return sheets?.length ? reviewEdit(id, sheets, status, events) : id;
+  return sheets?.length ? reviewEdit(id, sheets, status, events, own) : id;
 }
 /** The picture that was asked for last is on the canvas. */
 const rested = async () => { while (showing) await new Promise((r) => setTimeout(r, 10)); };
@@ -3899,7 +3940,7 @@ function layerItems() {
   if (comp) return [{ label: "Hide Layer", on: !!getSelected()?.item?.off, off: !getSelected()?.item, run: () => change(() => { const it = ownerOf(`in:${selected.id}`, true); it.o.off = !it.o.off; it.g.auto = false; }) }, { label: "Delete", key: "Del", off: !getSelected()?.item, run: removeSelected }, null, { label: "Close Motion Graphic", run: () => openComp(null) }];
   const list = picks().filter((r) => r.type === "graphic").map(resolve), seen = list.filter((g) => !g.sound), hidden = list.length > 0 && list.every((g) => g.off);
   return [
-    ...(list.length === 1 && list[0].tpl ? [{ label: "Open Motion Graphic", key: "Double-click", run: () => openComp(list[0].id) }] : []),
+    ...(list.length === 1 && list[0].tpl && list[0].tpl !== "shot" ? [{ label: "Open Motion Graphic", key: "Double-click", run: () => openComp(list[0].id) }] : []),
     { label: "Cut", key: "Ctrl+X", off: off(some()), run: () => { if (copySelected()) removeSelected(); } },
     { label: "Copy", key: "Ctrl+C", off: off(some()), run: copySelected },
     { label: "Paste", key: "Ctrl+V", off: !copied || off(video()), run: () => paste() },

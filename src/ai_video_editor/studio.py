@@ -25,10 +25,10 @@ from .projects import Projects
 from .skills import Skills
 from .live import Live, Stopped
 from .plan import WEB, check
-from .review import make_review
+from .review import make_look, make_review
 from .shorts import make_shorts
 from .speech_model import home, is_here
-from .tidy import as_raw, settle, tidy
+from .tidy import as_raw, place_beats, settle, tidy
 from .team import ORDER, make_team_change, make_team_plan
 from .transcribe import HINDI_MODEL, transcribe
 from .watch import watch
@@ -97,13 +97,14 @@ class Studio:
     def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None, team: list | None = None, on_status=lambda text, value=None: None, shots: list | None = None, whole: bool = True, asked: bool = False) -> str:
         """raw: the plan as Claude wrote it. shots: the director's. asked: the user asked for just this in the chat, so nothing is moved. Raises PlanError if something in it is wrong."""
         plan = check(raw, seen["words"], seen["length"], list(seen.get("photos", {})))
+        plan = place_beats(plan, seen, shots)
         if not asked:
             plan, put_right = tidy(plan, seen, shots, whole)
             raw = as_raw(plan, raw)
             if put_right:
                 team = [*(team or []), {"who": "Checked on this computer", "note": "; ".join(put_right)}]
         plan["cuts"] = polish.clean_cuts(plan["cuts"], seen["words"], seen["length"])
-        plan = settle(plan)
+        plan = place_beats(settle(plan), seen, shots)
         if trouble := stock.fill(plan, seen.get("upright", False), self.found, on_status):
             team = [*(team or []), {"who": "Free clips", "note": trouble}]
         key = uuid.uuid4().hex
@@ -180,16 +181,16 @@ class Studio:
 
         return self._job(work, live)
 
-    def review(self, edit: dict, sheets: list[bytes]) -> str:
-        """The reviewer looks at the finished edit. The result is an edit too, the same one if nothing had to change."""
+    def review(self, edit: dict, sheets: list[bytes], own: bool = False) -> str:
+        """own: the motion agent looks at its shots, before the reviewer. The reviewer looks at the finished edit. The result is an edit too, the same one if nothing had to change."""
         live, seen = Live(), edit["seen"]
         live.words, live.length, live.began = seen["words"], seen["length"], edit.get("began", live.began)
 
         def work(say):
-            say("Reviewer: looking at the finished edit")
-            raw, note = make_review(edit, sheets, live)
-            key = self.add_edit(edit["path"], seen, raw, edit["name"], [*edit["team"], note], say, edit.get("shots"))
-            self.edits[key] |= {k: edit[k] for k in ("looks", "wish") if k in edit}
+            say("Motion: looking at its own shots" if own else "Reviewer: looking at the finished edit")
+            raw, note = (make_look if own else make_review)(edit, sheets, live)
+            key = self.add_edit(edit["path"], seen, raw, edit["name"], [*(a for a in edit["team"] if a["who"] not in (note["who"], "Checked on this computer")), note], say, edit.get("shots"))
+            self.edits[key] |= {k: edit[k] for k in ("looks", "wish", *(("shots", "began") if own else ())) if k in edit}
             live.final(self.edits[key]["plan"])
             return key
 
@@ -392,10 +393,11 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json({"job": self.studio.change(edit, str(ask["wish"]), ask.get("ready", {}), ask.get("talk", []), ask.get("ai", "claude"), self.studio.skills.for_request(str(ask.get("skill") or "")), ask.get("team") is True, frozenset(map(str, ask.get("off") or [])))})
         if len(parts) == 4 and parts[3] == "review" and (edit := self.studio.edits.get(parts[2])) and left < 12_000_000:
             try:
-                sheets = [base64.b64decode(s) for s in json.loads(self.rfile.read(left))["sheets"]][:3]
+                sent = json.loads(self.rfile.read(left))
+                sheets = [base64.b64decode(s) for s in sent["sheets"]][:4]
             except (ValueError, KeyError, TypeError):
                 return self._json({"error": "These pictures could not be read."}, 400)
-            return self._json({"job": self.studio.review(edit, sheets)})
+            return self._json({"job": self.studio.review(edit, sheets, sent.get("own") is True)})
         if len(parts) >= 3 and parts[1] == "chats" and self.studio.chats.known(parts[2]):
             if len(parts) == 3 and 0 < left < 50_000_000:
                 self.studio.save_chat(parts[2], json.loads(self.rfile.read(left)))

@@ -7,7 +7,7 @@ import colorsys
 import re
 from functools import lru_cache
 
-from .plan import WEB
+from .plan import DESIGNS, WEB
 from .room import View
 
 SHORT = set("a an the my now so and but or is are was were to of in on at it we he she me you our its not no yes ok too as by if do did has had can all any one get got let up out off hai ho ka ki ke ko se ye wo jo ek bhi na ji ab hi aur par tab jab".split())
@@ -120,6 +120,22 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         if own := plan.get("caption"):
             plan["caption"] = {**own, "tilt": 0, "enter": own["enter"] if own.get("enter") in ("fade", "rise") else "fade", "enterTime": max(0.3, own["enterTime"]) if isinstance(own.get("enterTime"), (int, float)) else 0.35}
 
+    # ---------- whole shots: they carry the picture, the type and the movement by themselves ----------
+    beats = plan.get("beats") or []
+    if beats:
+        if look.get("highlight"):
+            look.setdefault("accent", look["highlight"])  # the captions' own colour may change below, to be read on the footage
+        full = [s for s in plan["scenes"] if not s.get("over")]
+        told(len(plan["scenes"]) - len(full), "a scene over the video made way for the shots", "{} scenes over the video made way for the shots")
+        real = [b for b in beats if b["design"] in ("full", "close")]
+        icons = [c for c in plan["icons"] if any(b["start"] - 0.05 <= c["start"] < b["end"] - 0.7 for b in real)]
+        told(len(plan["icons"]) - len(icons), "an icon left out, the shot says it already", "{} icons left out, the shots say it already")
+        plan["icons"] = [{**c, "end": min(c["end"], next(b["end"] for b in real if b["start"] - 0.05 <= c["start"] < b["end"] - 0.7))} for c in icons]
+        plan["scenes"], plan["big_words"], look["zoom"] = full, [], 1
+        plan["transitions"] = [t for t in plan["transitions"] if not any(b["start"] - 0.2 < t["at"] < b["end"] + 0.2 for b in beats)]
+        if beats[-1]["end"] > length * 0.6:
+            plan["camera"] = []
+
     # ---------- camera: it moves towards the face ----------
     camera, wild = [], plan.get("camera", [])
     if wild:
@@ -175,7 +191,7 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         if color and light is not None and (better := readable(color, light)) != color:
             look["highlight"] = better
             notes.append("caption colour made easier to read" if not from_style else "captions got a colour that can be read here")
-    captions = [0.08, look[place] - high, 0.92, look[place] + high]
+    captions = [0.08, 0.6, 0.92, 0.86] if beats else [0.08, look[place] - high, 0.92, look[place] + high]
 
     # ---------- motion: the video stays in sight ----------
     scenes, big, moved = [], list(plan["big_words"]), 0
@@ -311,7 +327,7 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
     inside = hits(plan["scenes"])  # what happens inside a designed scene is heard, exactly then
     plan["sounds"] = [s for s in plan["sounds"] if not any(s["sound"] == name and abs(s["start"] - t) < 0.02 for t, name, _ in inside)]  # from last time
     sounds: list[dict] = []
-    shown = [o["start"] for k in ("scenes", "big_words", "icons", "broll") for o in plan[k]]
+    shown = [o["start"] for k in ("scenes", "big_words", "icons", "broll", "beats") for o in plan.get(k, [])]
     for s in sorted(plan["sounds"], key=lambda o: o["start"]):
         near = min(shown, key=lambda t: abs(t - s["start"]), default=None)
         if near is not None and abs(near - s["start"]) < 0.4 and s["sound"] != "riser":
@@ -328,6 +344,12 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         if t - last >= 1.2 and all(abs(t - s["start"]) >= 0.7 for s in sounds):  # what appears gets its sound, exactly then
             sounds.append({**one, "vol": 0.4, "start": t, "end": min(length, t + 0.3)})
             last = t
+    for b in beats:  # a new ground is heard as it comes in, a huge word as it lands
+        hard = b["design"] in ("poster", "paper", "split", "duo", "frame")
+        loud = b["design"] in ("behind", "far", "number", "stack", "end", "poster") and b.get("bigAt")
+        for on, t, k, other in ((hard, b["start"], "scenes", "swoosh"), (loud, b["bigAt"][0] if loud else 0, "big_words", "thud")):
+            if on and 0.05 < t < length - 0.1 and all(abs(t - s["start"]) >= 0.8 for s in sounds):
+                sounds.append({**(kit.get(k) or {"sound": other}), "vol": 0.4, "start": round(t, 3), "end": min(length, t + 0.3)})
     for t, name, vol in inside:
         if t < length - 0.1 and all(abs(t - s["start"]) >= 0.4 for s in sounds):
             sounds.append({"sound": name, "vol": vol, "start": round(t, 3), "end": min(length, t + 0.3)})
@@ -348,6 +370,86 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         if ending and any(c["end"] > ending["start"] for c in plan["cuts"]):  # it needs its time on screen
             plan["cuts"] = [{**c, "end": min(c["end"], ending["start"])} for c in plan["cuts"] if c["start"] < ending["start"] - 0.05]
     return plan, notes
+
+
+CUT_OUT, REAL, SPICE = ("stack", "behind", "far", "poster"), ("full", "close", "frame", "split"), ("poster", "paper", "duo")
+
+
+def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict:
+    """The shots as one chain without holes: when each begins and ends, and where the face is. What an editor would not do is put
+    right here: a hole, a thought that is much too long, the same design twice in a row, a cut-out where nobody is seen."""
+    words, length = seen["words"], seen["length"]
+    beats = sorted((dict(b) for b in plan.get("beats") or []), key=lambda b: b["words"][0])
+    if not beats:
+        return {**plan, "beats": []}
+    gone = lambda i: any(c["start"] < (words[i]["start"] + words[i]["end"]) / 2 < c["end"] for c in plan["cuts"])  # noqa: E731
+    own: list[dict] = []
+    at = 0
+    for b in beats:  # every word once
+        a, z = max(b["words"][0], at), b["words"][1]
+        if a > at:
+            own.append({"words": [at, a - 1], "design": "full", "side": "right", "big": None})
+        if z >= a:
+            own.append({**b, "words": [a, z], "big": b["big"] if b["big"] and b["big"][0] >= a else None})
+            at = z + 1
+    if at < len(words):
+        own.append({"words": [at, len(words) - 1], "design": "full", "side": "right", "big": None})
+    parts: list[dict] = []
+    for b in own:  # what the cuts took out doesn't count, and nothing gets too long to read
+        kept = [i for i in range(b["words"][0], b["words"][1] + 1) if not gone(i)]
+        while kept:
+            n = len(kept)
+            if n > 10:
+                stops = [k + 1 for k in range(3, 9) if words[kept[k]]["word"][-1:] in ".,!?;:।"]
+                n = stops[-1] if stops else min(8, n - 3)
+            now, kept = kept[:n], kept[n:]
+            big = b["big"] if b["big"] and now[0] <= b["big"][0] and b["big"][1] <= now[-1] and not gone(b["big"][0]) else None
+            design = b["design"] if big or not b["big"] and not (parts and parts[-1].get("from") == id(b)) else "full"
+            parts.append({**b, "words": [now[0], now[-1]], "big": big, "design": design, "from": id(b)})
+    chain: list[dict] = []
+    for b in parts:  # a flash of a moment goes with the one before
+        first, last = words[b["words"][0]], words[b["words"][1]]
+        if chain and last["end"] - first["start"] < 0.55 and b["words"][1] - chain[-1]["words"][0] < 10:
+            chain[-1]["words"][1] = b["words"][1]
+            chain[-1]["big"] = chain[-1]["big"] or b["big"]
+            continue
+        chain.append({**b, "words": list(b["words"]), "start": max(0.0, first["start"] - 0.06)})
+    if not chain:
+        return {**plan, "beats": []}
+    if chain[0]["start"] < 1.5:
+        chain[0]["start"] = 0.0
+    for b, after in zip(chain, [*chain[1:], None]):
+        said = words[b["words"][1]]["end"]
+        b["end"] = after["start"] if after and after["start"] - said < 2.5 else min(length, said + (0.9 if length - said > 1.6 else 1.6))
+
+    view, keep = View(seen, plan["look"].get("focus", 0.5)), [s for s in shots or [] if s.get("keep") is True and isinstance(s.get("start"), (int, float)) and isinstance(s.get("end"), (int, float))]
+    all_faces = view.faces(0, length)
+    middle = lambda boxes: [round(sorted(q[i] for q in boxes)[len(boxes) // 2], 3) for i in range(4)]  # noqa: E731
+    last_design, seen_real = "", 0
+    for n, b in enumerate(chain):
+        boxes = [q for r in view.near(b["start"], b["end"]) for q in view.faces(r["t"], r["t"])[:1]]
+        b["face"] = middle(boxes) if boxes else middle(all_faces) if all_faces else None
+        design, alone = b["design"], bool(boxes)
+        if design in CUT_OUT and view.rooms and not alone:
+            design = "split" if b["big"] else "full"
+        if design == "close" and not alone:
+            design = "full"
+        if design not in REAL and sum(max(0.0, min(b["end"], k["end"]) - max(b["start"], k["start"])) for k in keep) > 0.5 * (b["end"] - b["start"]):
+            design = "full"
+        if design in ("behind", "far", "number", "poster") and not b["big"]:
+            design = "stack" if alone else "full"
+        if design == "end" and n < len(chain) - 1:
+            design = "number" if b["big"] else "full"
+        if design == last_design or (design in SPICE and last_design in SPICE):
+            design = ("close" if last_design == "full" else "full") if alone else "frame" if last_design == "full" else "full"
+        b["design"] = last_design = design
+        b.pop("from", None)
+        b["start"], b["end"] = round(b["start"], 3), round(b["end"], 3)
+        if b["big"]:
+            b["bigAt"] = [words[b["big"][0]]["start"], words[b["big"][1]]["end"]]
+        else:
+            b.pop("bigAt", None)
+    return {**plan, "beats": chain}
 
 
 def extent(items: list[dict], upright: bool) -> tuple[float, float, float, float]:

@@ -10,7 +10,7 @@ from threading import Lock
 
 from .plan import picture
 
-NAMES = {"camera": "camera", "scenes": "scene", "big_words": "big word", "icons": "icon", "broll": "clip", "shorts": "Short", "sounds": "sound", "cuts": "cut", "transitions": "transition", "fixes": "correction", "key": "key word", "shots": "shot"}
+NAMES = {"camera": "camera", "scenes": "scene", "big_words": "big word", "icons": "icon", "broll": "clip", "shorts": "Short", "sounds": "sound", "cuts": "cut", "transitions": "transition", "fixes": "correction", "key": "key word", "shots": "shot", "beats": "shot"}
 
 
 class Stopped(Exception):
@@ -93,7 +93,7 @@ def place(part: str, o, words: list[dict], length: float) -> dict | None:
             start, end = float(o["start"]), float(o["end"])
         if not 0 <= start <= length:
             return None
-        text = o.get("title") or o.get("search") or o.get("clip") or o.get("text") or o.get("sound") or o.get("move") or o.get("type") or o.get("icon") or o.get("why") or o.get("lines") or o.get("seen") or o.get("name") or o.get("tpl") or NAMES[part]
+        text = o.get("title") or o.get("search") or o.get("clip") or o.get("text") or o.get("sound") or o.get("move") or o.get("type") or o.get("icon") or o.get("why") or o.get("lines") or o.get("seen") or o.get("name") or o.get("tpl") or o.get("design") or NAMES[part]
         if isinstance(text, list):
             text = ", ".join(map(str, text))
         return {"part": part, "label": re.sub("^(emoji|logo):", "", " ".join(str(text).split()))[:80], "start": round(start, 2), "end": round(min(length, max(start, end)), 2), "item": o}

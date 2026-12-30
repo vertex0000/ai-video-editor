@@ -1,0 +1,413 @@
+// Whole shots: background, person, type and movement as one composition, the way an editor builds them.
+// A shot gets the finished video frame and decides where everything goes. Its text is what is being said, so it needs no captions.
+import { FONTS, alpha, findPerson, isLight } from "./draw.js?v=32";
+
+/** The looks: one for the whole video. small and big: the two kinds of type. */
+export const KITS = {
+  studio: { label: "Studio", accent: "#ffd21f", ink: "#ffffff", base: "#08090c", small: { font: "inter", weight: 600, tight: -0.02 }, big: { font: "archivo", upper: true, tight: -0.03, line: 0.96 } },
+  editorial: { label: "Editorial", accent: "#ffc9a3", ink: "#fbf5ea", base: "#120d0a", small: { font: "inter", weight: 500, tight: -0.02 }, big: { font: "serif", tight: -0.03, line: 0.92, more: 1.18 } },
+  clean: { label: "Clean", accent: "#4f8dff", ink: "#ffffff", base: "#0a0c12", small: { font: "inter", weight: 500, tight: -0.03 }, big: { font: "inter", weight: 700, tight: -0.05, line: 0.98, white: true } },
+  impact: { label: "Impact", accent: "#ff4b2b", ink: "#ffffff", base: "#0b0707", small: { font: "oswald", weight: 500, upper: true, tight: 0.01 }, big: { font: "anton", upper: true, tight: -0.005, line: 1.02, more: 1.12 } },
+};
+/** What a shot can be. behind: the big words stand behind the person. */
+export const SHOTS = {
+  full: { label: "Full picture" },
+  close: { label: "Close" },
+  stack: { label: "Words beside" },
+  behind: { label: "Word behind" },
+  far: { label: "Small under a big word" },
+  poster: { label: "Poster" },
+  paper: { label: "Photo on paper" },
+  number: { label: "Number" },
+  split: { label: "Split" },
+  duo: { label: "Two colours" },
+  frame: { label: "In a frame" },
+  end: { label: "Last line" },
+};
+const LIVE = new Set(["full", "close", "stack", "behind", "far", "number", "end"]); // the same room: one glides into the next
+
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, k) => `#${rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * k).toString(16).padStart(2, "0")).join("")}`;
+/** Does this shot cut the person out? */
+export const cutsOut = (g) => ["stack", "behind", "far", "poster"].includes(g.design);
+export const kitFonts = (g) => [KITS[g.kit] || KITS.studio].flatMap((k) => [k.small.font, k.big.font]);
+const clamp = (v) => Math.min(1, Math.max(0, v)), lerp = (a, b, p) => a + (b - a) * p;
+const land = (p) => (p >= 1 ? 1 : 1 - 2 ** (-10 * clamp(p))); // quick start, long soft landing
+const canvas = () => { const c = document.createElement("canvas"); return [c, c.getContext("2d", { willReadFrequently: false })]; };
+const fit = (c, w, h) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } };
+
+// ---------- the person ----------
+const [guide, guideCtx] = [document.createElement("canvas")].flatMap((c) => [c, c.getContext("2d", { willReadFrequently: true })]);
+const [rough, roughCtx] = canvas(), [cut, cutCtx] = canvas(), [fine, fineCtx] = canvas();
+/** Mean over a square around every pixel, in two passes. */
+function around(a, w, h, r) {
+  const b = new Float32Array(a.length), out = new Float32Array(a.length);
+  for (let y = 0; y < h; y++) {
+    let s = 0;
+    for (let x = -r; x < w; x++) {
+      if (x + r < w) s += a[y * w + x + r];
+      if (x - r - 1 >= 0) s -= a[y * w + x - r - 1];
+      if (x >= 0) b[y * w + x] = s / (Math.min(w - 1, x + r) - Math.max(0, x - r) + 1);
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let s = 0;
+    for (let y = -r; y < h; y++) {
+      if (y + r < h) s += b[(y + r) * w + x];
+      if (y - r - 1 >= 0) s -= b[(y - r - 1) * w + x];
+      if (y >= 0) out[y * w + x] = s / (Math.min(h - 1, y + r) - Math.max(0, y - r) + 1);
+    }
+  }
+  return out;
+}
+/** The person cut out of a frame. The edge follows the picture (a guided filter), so hair and shoulders stay sharp. */
+export function cutFine(frame) {
+  const k = 512 / Math.max(frame.width, frame.height), w = Math.round(frame.width * k), h = Math.round(frame.height * k), found = findPerson(frame);
+  fit(rough, found.w, found.h);
+  const raw = roughCtx.createImageData(found.w, found.h);
+  for (let i = 0; i < found.data.length; i++) { raw.data[i * 4] = found.data[i] * 255; raw.data[i * 4 + 3] = 255; }
+  roughCtx.putImageData(raw, 0, 0);
+  fit(guide, w, h);
+  guideCtx.imageSmoothingQuality = "high";
+  guideCtx.drawImage(rough, 0, 0, w, h);
+  const p = new Float32Array(w * h), I = new Float32Array(w * h), m = guideCtx.getImageData(0, 0, w, h).data;
+  for (let i = 0; i < p.length; i++) p[i] = m[i * 4] / 255;
+  guideCtx.drawImage(frame, 0, 0, w, h);
+  const f = guideCtx.getImageData(0, 0, w, h).data;
+  // worked out at half the size and laid on the full one: four times as quick, and the edge is the same
+  const hw = w >> 1, hh = h >> 1, Is = new Float32Array(hw * hh), ps = new Float32Array(hw * hh);
+  for (let i = 0; i < I.length; i++) I[i] = (f[i * 4] * 0.3 + f[i * 4 + 1] * 0.59 + f[i * 4 + 2] * 0.11) / 255;
+  for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++) {
+    const i = y * 2 * w + x * 2, o = y * hw + x;
+    Is[o] = (I[i] + I[i + 1] + I[i + w] + I[i + w + 1]) / 4;
+    ps[o] = (p[i] + p[i + 1] + p[i + w] + p[i + w + 1]) / 4;
+  }
+  const r = 3, mul = (a, b) => a.map((v, i) => v * b[i]);
+  const mi = around(Is, hw, hh, r), mp = around(ps, hw, hh, r), cov = around(mul(Is, ps), hw, hh, r), va = around(mul(Is, Is), hw, hh, r);
+  const a = new Float32Array(ps.length), b = new Float32Array(ps.length);
+  for (let i = 0; i < a.length; i++) { a[i] = (cov[i] - mi[i] * mp[i]) / (va[i] - mi[i] * mi[i] + 0.0008); b[i] = mp[i] - a[i] * mi[i]; }
+  const ma = around(a, hw, hh, r), mb = around(b, hw, hh, r);
+  const at = (m, x, y) => { // between four neighbours
+    const fx = Math.min(hw - 1.001, Math.max(0, x / 2 - 0.25)), fy = Math.min(hh - 1.001, Math.max(0, y / 2 - 0.25)), x0 = fx | 0, y0 = fy | 0, u = fx - x0, v = fy - y0, i = y0 * hw + x0;
+    return (m[i] * (1 - u) + m[i + 1] * u) * (1 - v) + (m[i + hw] * (1 - u) + m[i + hw + 1] * u) * v;
+  };
+  fit(fine, w, h);
+  const out = fineCtx.createImageData(w, h);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { const v = clamp((at(ma, x, y) * I[i] + at(mb, x, y) - 0.42) / 0.42); out.data[i * 4 + 3] = v * v * (3 - 2 * v) * 255; }
+  fineCtx.putImageData(out, 0, 0);
+  fit(cut, frame.width, frame.height);
+  cutCtx.globalCompositeOperation = "copy";
+  cutCtx.imageSmoothingQuality = "high";
+  cutCtx.drawImage(fine, 0, 0, cut.width, cut.height);
+  cutCtx.globalCompositeOperation = "source-in";
+  cutCtx.drawImage(frame, 0, 0);
+  cutCtx.globalCompositeOperation = "source-over";
+  return cut;
+}
+
+// ---------- the type ----------
+const cased = (s, kind) => (kind.upper ? s.toUpperCase() : s);
+function setType(ctx, kind, size) {
+  const f = FONTS[kind.font];
+  ctx.font = `${f.italic ? "italic " : ""}${kind.weight || f.weight} ${size}px ${f.css}, "Noto Sans Devanagari", Poppins, sans-serif`;
+  ctx.letterSpacing = `${(kind.tight || 0) * size}px`;
+}
+/** Break words over at most `most` lines so that they become as large as they can in this box. */
+function largest(ctx, words, kind, w, h, top, most = 3) {
+  let best = null;
+  setType(ctx, kind, 100);
+  const wide = words.map((o) => ctx.measureText(cased(o.text, kind)).width), gap = ctx.measureText(" ").width, n = words.length;
+  for (let mask = 0; mask < 1 << Math.min(5, n - 1); mask++) {
+    const lines = [[0]];
+    for (let i = 1; i < n; i++) if (mask >> (i - 1) & 1) lines.push([i]); else lines.at(-1).push(i);
+    if (lines.length > most) continue;
+    const width = Math.max(...lines.map((l) => l.reduce((s, i) => s + wide[i], 0) + gap * (l.length - 1)));
+    const size = Math.min(top, (w / width) * 100, h / (lines.length * (kind.line || 1)));
+    if (!best || size > best.size * 1.04) best = { size, lines };
+  }
+  return best;
+}
+/** Small words, wrapped. */
+function wrapped(ctx, words, kind, size, w) {
+  setType(ctx, kind, size);
+  const gap = ctx.measureText(" ").width, lines = [[]];
+  let x = 0;
+  words.forEach((o, i) => {
+    const wide = ctx.measureText(cased(o.text, kind)).width;
+    if (x && x + wide > w) { lines.push([]); x = 0; }
+    lines.at(-1).push(i);
+    x += wide + gap;
+  });
+  return lines;
+}
+/** One line of words, each coming in as it is spoken. */
+function line(ctx, words, ids, kind, size, x, y, align, color, t, soft) {
+  setType(ctx, kind, size);
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  const gap = ctx.measureText(" ").width, wide = ids.map((i) => ctx.measureText(cased(words[i].text, kind)).width), all = wide.reduce((a, b) => a + b, 0) + gap * (ids.length - 1);
+  let at = align === "left" ? x : align === "right" ? x - all : x - all / 2;
+  ids.forEach((i, n) => {
+    const p = (t - words[i].at + 0.08) / (soft ? 0.5 : 0.34);
+    if (p > 0) {
+      const q = land(p);
+      ctx.save();
+      ctx.globalAlpha *= clamp(p * 2.2);
+      ctx.fillStyle = color;
+      ctx.translate(0, (1 - q) * size * (soft ? 0.12 : 0.3));
+      if (soft && p < 1) ctx.filter = `blur(${((1 - q) * size * 0.06).toFixed(1)}px)`;
+      ctx.fillText(cased(words[i].text, kind), at, y);
+      ctx.restore();
+    }
+    at += wide[n] + gap;
+  });
+}
+/**
+ * The spoken words as a block: small, big, small. box: [left, top, width, height] in pixels.
+ * from: "top" | "middle" | "bottom", where the block sits in its box. part: "big" or "small" to draw only those.
+ */
+function block(ctx, text, kit, box, t, { align = "left", from = "top", top = Infinity, u, color, ink = kit.ink, part = "all", most = 3, smallSize = 0.066 }) {
+  const [x0, y0, w, h] = box, s = smallSize * u, x = align === "left" ? x0 : align === "right" ? x0 + w : x0 + w / 2, more = kit.big.more || 1;
+  const { pre, big, post } = text, none = !big.length;
+  const a = pre.length ? wrapped(ctx, pre, kit.small, none ? s * 1.35 : s, w) : [], c = post.length ? wrapped(ctx, post, kit.small, none ? s * 1.35 : s, w) : [];
+  const step = (none ? s * 1.35 : s) * 1.16, room = h - (a.length + c.length) * step;
+  const b = none ? null : largest(ctx, big, kit.big, w, Math.max(room, h * 0.3), Math.min(top, u * 0.3) * more, most);
+  const tall = b ? b.lines.length * b.size * (kit.big.line || 1) * 0.86 : 0, all = (a.length + c.length) * step + tall + (b ? s * 0.35 : 0);
+  let y = y0 + (from === "top" ? 0 : from === "bottom" ? h - all : (h - all) / 2);
+  const bigColor = color || (kit.big.white ? ink : kit.accent);
+  for (const ids of a) { y += step; if (part !== "big") line(ctx, pre, ids, kit.small, none ? s * 1.35 : s, x, y - step * 0.2, align, ink, t); }
+  if (b) {
+    y += s * 0.12;
+    const cap = b.size * (kit.big.line || 1) * 0.86;
+    for (const ids of b.lines) { y += cap; if (part !== "small") line(ctx, big, ids, kit.big, b.size, x, y - cap * 0.06, align, bigColor, t, true); }
+    y += s * 0.23;
+  }
+  for (const ids of c) { y += step; if (part !== "big") line(ctx, post, ids, kit.small, none ? s * 1.35 : s, x, y - step * 0.2, align, ink, t); }
+  return y;
+}
+
+// ---------- backgrounds ----------
+const [mid, midCtx] = canvas();
+/** The frame out of focus. */
+function soft(ctx, frame, W, H) {
+  fit(mid, 108, Math.round((108 * H) / W));
+  midCtx.imageSmoothingQuality = "high";
+  midCtx.filter = "blur(6px) saturate(1.15)";
+  midCtx.drawImage(frame, -8, -8, mid.width + 16, mid.height + 16);
+  midCtx.filter = "none";
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(mid, 0, 0, W, H);
+}
+function shade(ctx, W, H, from, to, a, color = "#000000") {
+  const f = ctx.createLinearGradient(0, from * H, 0, to * H);
+  f.addColorStop(0, alpha(color, 0));
+  f.addColorStop(1, alpha(color, a));
+  ctx.fillStyle = f;
+  ctx.fillRect(0, Math.min(from, to) * H, W, Math.abs(to - from) * H);
+}
+
+// ---------- where the person stands ----------
+/** k: size, x: where the face is across, y: how far down it goes at least, dim: how dark the room is, 0 the real one. */
+function stand(g, W, H) {
+  const tall = H > W, [fx0, fy0, fx1, fy1] = g.face || [0.38, 0.22, 0.62, 0.42], fx = (fx0 + fx1) / 2, fh = fy1 - fy0, side = g.side === "left" ? -1 : 1;
+  const near = (part) => Math.min(2.2, Math.max(1, part / fh));
+  switch (g.design) {
+    case "close": return { k: near(tall ? 0.25 : 0.46), x: tall ? 0.5 : 0.5 + side * 0.12, top: tall ? 0.2 : 0.16, dim: 0, real: true };
+    case "stack": return { k: tall ? Math.min(1.15, near(0.19)) : near(0.34), x: tall ? 0.5 + side * 0.07 : 0.5 + side * 0.2, top: tall ? 0.42 : 0.2, dim: 0.72 };
+    case "behind": return { k: tall ? 1.04 : 1, x: 0.5, top: tall ? 0.36 : 0.28, dim: 0.66 };
+    case "far": return { k: tall ? 0.78 : 0.8, x: 0.5, top: tall ? 0.5 : 0.36, dim: 0.86 };
+    case "number": return { k: 1.1, x: 0.5, top: tall ? 0.5 : 0.3, dim: 0.8, hide: true };
+    case "end": return { k: 1.05, x: 0.5, top: 0.3, dim: 0.66, hide: true };
+    default: return { k: 1, x: fx, top: fy0, dim: 0, real: true };
+  }
+}
+/** How far down the top of the head is, from 0 to 1. */
+function crown(g, s) {
+  const [, y0, , y1] = g.face || [0, 0.22, 0, 0.42];
+  return s.top - (y1 - y0) * s.k * 0.3;
+}
+/** From size and place to a rectangle for the frame. The picture always reaches the bottom edge, and all edges in the real room. */
+function rect(g, s, W, H) {
+  const [fx0, fy0, fx1] = g.face || [0.38, 0.22, 0.62], w = W * s.k, h = H * s.k;
+  let x = W * s.x - ((fx0 + fx1) / 2) * w, y = H * s.top - fy0 * h;
+  if (s.real) { x = Math.min(0, Math.max(W - w, x)); y = Math.min(0, Math.max(H - h, y)); } else y = Math.max(H - h, y);
+  return [x, y, w, h];
+}
+
+const [layer, layerCtx] = canvas();
+/** Draw the person with this look on their picture. */
+function figure(ctx, person, box, { filter = "", fade = 0, outline = null } = {}) {
+  const { width: W, height: H } = ctx.canvas;
+  fit(layer, W, H);
+  layerCtx.clearRect(0, 0, W, H);
+  layerCtx.filter = filter || "none";
+  layerCtx.drawImage(person, ...box);
+  layerCtx.filter = "none";
+  const [x, , w] = box;
+  layerCtx.globalCompositeOperation = "destination-out"; // arms that the frame cuts off fade away instead of ending in a straight line
+  for (const [edge, dir] of [[x, 1], [x + w, -1]]) if (edge > 1 && edge < W - 1) {
+    const f = layerCtx.createLinearGradient(edge, 0, edge + dir * w * 0.12, 0);
+    f.addColorStop(0, "#000"); f.addColorStop(1, "transparent");
+    layerCtx.fillStyle = f;
+    layerCtx.fillRect(dir > 0 ? edge - 2 : edge - w * 0.12, 0, w * 0.12 + 2, H);
+  }
+  if (fade) {
+    const f = layerCtx.createLinearGradient(0, H * (1 - fade), 0, H);
+    f.addColorStop(0, "transparent"); f.addColorStop(1, "#000");
+    layerCtx.fillStyle = f;
+    layerCtx.fillRect(0, H * (1 - fade), W, H * fade);
+  }
+  layerCtx.globalCompositeOperation = "source-over";
+  ctx.save();
+  if (outline) {
+    const r = Math.min(W, H) * 0.009;
+    ctx.filter = `brightness(0) invert(1)`;
+    for (let i = 0; i < 12; i++) ctx.drawImage(layer, Math.cos(i * Math.PI / 6) * r, Math.sin(i * Math.PI / 6) * r);
+    ctx.filter = "none";
+  }
+  ctx.drawImage(layer, 0, 0);
+  ctx.restore();
+}
+/** A part of the frame around the face that has these proportions. */
+function around2(frame, g, ratio, much) {
+  const { width: W, height: H } = frame, [x0, y0, x1, y1] = g.face || [0.38, 0.22, 0.62, 0.42], h = Math.min(H, (y1 - y0) * H * much, W / ratio), w = h * ratio;
+  return [Math.min(W - w, Math.max(0, ((x0 + x1) / 2) * W - w / 2)), Math.min(H - h, Math.max(0, ((y0 + y1) / 2) * H - h * 0.4)), w, h];
+}
+function card(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+
+/** Split what is said into the big words and the small ones before and after. words: [{ text, at }], at from the start of the shot. */
+export function textOf(g, words) {
+  const said = words.map(({ word, start }) => ({ text: word, at: start - g.start })), [a, b] = g.big || [1, 0];
+  const isBig = (o) => o.at >= a - 0.03 && o.at < b - 0.03, tidy = (o) => ({ ...o, text: o.text.replace(/[,;:]+$/, "").replace(/\.$/, "") });
+  const i = said.findIndex(isBig);
+  if (i < 0) return { pre: said.map(tidy), big: [], post: [] };
+  let j = i;
+  while (j < said.length && isBig(said[j])) j++;
+  return { pre: said.slice(0, i).map(tidy), big: said.slice(i, j).map(tidy), post: said.slice(j).map(tidy) };
+}
+
+/**
+ * Draw shot g at time t over the whole picture.
+ * frame: canvas with the video as it is now. person(): the cut-out of it, or null. words: spoken in this shot. before: the shot that ended just now.
+ * plain: a clip or photo is shown in place of the speaker.
+ */
+export function drawShot(ctx, g, t, { frame, person, words, before = null, plain = false }) {
+  const { width: W, height: H } = ctx.canvas, u = Math.min(W, H), tall = H > W, age = t - g.start, len = g.end - g.start, base = KITS[g.kit] || KITS.studio;
+  const kit = g.accent ? { ...base, accent: g.accent } : base, text = textOf(g, words), m = tall ? 0.075 * W : 0.06 * W, design = plain && LIVE.has(g.design) ? "full" : g.design, o = { u };
+  const push = 1 + 0.035 * clamp(age / Math.max(1.5, len));
+  ctx.save();
+  ctx.textBaseline = "alphabetic";
+  if (LIVE.has(design)) {
+    let s = stand({ ...g, design }, W, H), box = rect(g, s, W, H), dim = s.dim;
+    const arrive = land(age / 0.6);
+    if (before && !plain && LIVE.has(before.design) && arrive < 1) {
+      const p = stand(before, W, H), from = rect(before, p, W, H);
+      box = box.map((v, i) => lerp(from[i], v, arrive));
+      dim = lerp(p.dim, dim, arrive);
+    }
+    box = [box[0] - (box[2] * (push - 1)) / 2, box[1] - box[3] * (push - 1) * 0.35, box[2] * push, box[3] * push];
+    const who = dim > 0.02 && !plain && !s.hide ? person() : null, needs = dim > 0.02;
+    ctx.fillStyle = kit.base;
+    ctx.fillRect(0, 0, W, H);
+    if (needs) {
+      soft(ctx, frame, W, H);
+      ctx.fillStyle = alpha(kit.base, clamp(dim * 1.12));
+      ctx.fillRect(0, 0, W, H);
+      const f = ctx.createRadialGradient(W * s.x, H * 0.45, 0, W * s.x, H * 0.45, Math.max(W, H) * 0.55); // light from behind
+      f.addColorStop(0, alpha("#cdd6e6", 0.16 * clamp(dim * 1.4)));
+      f.addColorStop(1, alpha("#cdd6e6", 0));
+      ctx.fillStyle = f;
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (!needs || dim < s.dim || before) { // the real room, or the way out of it
+      ctx.globalAlpha = needs ? clamp(1 - dim / 0.5) : 1;
+      if (ctx.globalAlpha > 0.01) ctx.drawImage(frame, ...box);
+      ctx.globalAlpha = 1;
+    }
+    if (design === "behind" || design === "far") {
+      const over = crown(g, s) * H + H * 0.055, y = H * 0.09; // only the feet of the letters go behind the head
+      if (tall) block(ctx, { pre: [], big: text.big.length ? text.big : text.pre, post: [] }, kit, [m * 0.6, y, W - m * 1.2, over - y], t - g.start, { ...o, align: "center", from: "bottom", part: "big", top: u * 0.42, most: design === "far" ? 3 : 2 });
+      else block(ctx, { pre: [], big: text.big.length ? text.big : text.pre, post: [] }, kit, [m, H * 0.08, W - m * 2, H * 0.5], age, { ...o, align: "center", from: "middle", part: "big", top: u * 0.5, most: 1 });
+    }
+    if (who) figure(ctx, who, box, { filter: `contrast(1.06) saturate(1.06) brightness(1.02)`, fade: design === "far" ? 0.18 : 0 });
+    if (design === "stack") {
+      if (tall) block(ctx, text, kit, [m, H * 0.085, W - m * 2, H * 0.3], age, { ...o, align: g.side === "left" ? "right" : "left", from: "bottom", top: u * 0.24 });
+      else block(ctx, text, kit, [g.side === "left" ? W * 0.52 : m, H * 0.14, W * 0.42, H * 0.72], age, { ...o, from: "middle", top: u * 0.2 });
+    } else if (design === "behind" || design === "far") {
+      const rest = text.big.length ? [...text.pre, ...text.post] : [];
+      if (rest.length) { shade(ctx, W, H, 0.6, 1, 0.8, kit.base); block(ctx, { pre: rest, big: [], post: [] }, kit, [m, H * 0.7, W - m * 2, H * (tall ? 0.16 : 0.2)], age, { ...o, align: "center", from: "bottom", smallSize: 0.05 }); }
+    } else if (design === "number") block(ctx, text, kit, [m, H * 0.2, W - m * 2, H * 0.52], age, { ...o, align: "center", from: "middle", top: u * 0.5, most: 2, smallSize: 0.07 });
+    else if (design === "end") {
+      block(ctx, text, kit, [m, H * 0.22, W - m * 2, H * 0.46], age, { ...o, align: "center", from: "middle", top: u * 0.22 });
+    } else { // full and close: the picture carries it, the words stay low
+      shade(ctx, W, H, 0.5, 1, 0.78);
+      block(ctx, text, kit, tall ? [m, H * 0.6, W - m * 2, H * 0.24] : [W * 0.14, H * 0.6, W * 0.72, H * 0.32], age, { ...o, align: "center", from: "bottom", top: u * (design === "close" ? 0.19 : 0.15), most: 2, smallSize: 0.062 });
+    }
+  } else {
+    const settle = 1 + 0.05 * (1 - land(age / 0.5)), a = kit.accent, dark = isLight(a) ? "#101114" : "#ffffff";
+    ctx.translate(W / 2, H / 2); ctx.scale(settle, settle); ctx.translate(-W / 2, -H / 2);
+    if (design === "poster") {
+      ctx.fillStyle = a;
+      ctx.fillRect(-9, -9, W + 18, H + 18);
+      ctx.fillStyle = alpha(mix(a, "#000000", 0.35), 0.35); // rays
+      const cx = W / 2, cy = H * 0.5, n = 14, far = W + H;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) { const q = (i / n) * Math.PI * 2 + age * 0.06; ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(q) * far, cy + Math.sin(q) * far); ctx.lineTo(cx + Math.cos(q + Math.PI / n) * far, cy + Math.sin(q + Math.PI / n) * far); }
+      ctx.fill();
+      const say = text.big.length ? text.big : text.pre;
+      const s = { k: 1.12 * push, x: 0.5, top: tall ? 0.38 : 0.26 }, room = tall ? crown(g, s) * H + H * 0.045 - H * 0.07 : H * 0.5;
+      block(ctx, { pre: [], big: say, post: [] }, { ...kit, big: { ...kit.big, white: false } }, [m * 0.6, H * 0.07, W - m * 1.2, room], age, { ...o, align: "center", from: "bottom", color: dark, top: u * 0.5, most: tall ? 2 : 1 });
+      const who = person();
+      if (who) figure(ctx, who, rect(g, s, W, H), { filter: "grayscale(1) contrast(1.35) brightness(1.08)", outline: true });
+      const rest = text.big.length ? [...text.pre, ...text.post] : [];
+      if (rest.length) strip(ctx, rest, kit, W, H, age, H * 0.86, "#101114", "#ffffff", u);
+    } else if (design === "paper" || design === "frame") {
+      const paper = design === "paper", bg = "#f4f1ea";
+      if (paper) { ctx.fillStyle = bg; ctx.fillRect(-9, -9, W + 18, H + 18); } else { soft(ctx, frame, W, H); ctx.fillStyle = alpha(kit.base, 0.72); ctx.fillRect(-9, -9, W + 18, H + 18); }
+      const w = tall ? W * (paper ? 0.66 : 0.85) : H * (paper ? 0.62 : 0.9), h = tall ? H * (paper ? 0.42 : 0.5) : H * (paper ? 0.74 : 0.6), x = tall ? (W - w) / 2 : g.side === "left" ? m * 1.4 : W - w - m * 1.4, y = tall ? H * (paper ? 0.33 : 0.4) : (H - h) / 2;
+      ctx.save();
+      ctx.translate(x + w / 2, y + h / 2); ctx.rotate(paper ? (-1.6 * Math.PI) / 180 : 0); ctx.scale(push, push); ctx.translate(-w / 2, -h / 2);
+      ctx.shadowColor = "rgba(0,0,0,0.32)"; ctx.shadowBlur = u * 0.07; ctx.shadowOffsetY = u * 0.025;
+      card(ctx, 0, 0, w, h, u * (paper ? 0.018 : 0.045)); ctx.fillStyle = "#222"; ctx.fill();
+      ctx.shadowColor = "transparent"; ctx.clip();
+      if (paper) ctx.filter = "grayscale(1) contrast(1.15)";
+      ctx.drawImage(frame, ...around2(frame, g, w / h, plain ? 9 : 3.6), 0, 0, w, h);
+      ctx.restore();
+      const ink = paper ? "#15161a" : kit.ink, strong = paper ? (isLight(a) ? ink : a) : null;
+      if (tall) {
+        block(ctx, { pre: text.pre, big: text.big, post: [] }, kit, [m, H * 0.09, W - m * 2, H * (paper ? 0.29 : 0.28)], age, { ...o, align: "center", from: "bottom", ink, color: strong, top: u * 0.24, most: 2 });
+        if (text.post.length) block(ctx, { pre: text.post, big: [], post: [] }, kit, [m, H * (paper ? 0.785 : 0.915), W - m * 2, H * 0.08], age, { ...o, align: "center", ink, smallSize: paper ? 0.054 : 0.045 });
+      } else block(ctx, text, kit, [g.side === "left" ? x + w + m : m, H * 0.14, W - w - m * 3.6, H * 0.72], age, { ...o, from: "middle", ink, color: strong, top: u * 0.2 });
+    } else if (design === "split") {
+      const cutAt = tall ? H * 0.54 : W * 0.52, part = land(age / 0.55);
+      if (tall) { ctx.drawImage(frame, ...around2(frame, g, W / cutAt, plain ? 9 : 4.6 / push), 0, 0, W, cutAt + 2); } else ctx.drawImage(frame, ...around2(frame, g, cutAt / H, plain ? 9 : 4 / push), g.side === "left" ? 0 : W - cutAt, 0, cutAt + 2, H);
+      ctx.fillStyle = a;
+      if (tall) ctx.fillRect(-9, lerp(H, cutAt, part), W + 18, H); else ctx.fillRect(g.side === "left" ? lerp(W, cutAt, part) : lerp(cutAt - W, 0, part) - 9, -9, W - cutAt + 9, H + 18);
+      block(ctx, text, kit, tall ? [m, cutAt + H * 0.045, W - m * 2, H * 0.34] : [g.side === "left" ? cutAt + m : m, H * 0.12, W - cutAt - m * 2, H * 0.76], age, { ...o, from: tall ? "top" : "middle", ink: dark, color: dark, top: u * 0.24 });
+    } else { // duo
+      ctx.filter = "grayscale(1) contrast(1.25)";
+      ctx.drawImage(frame, ...rect(g, { ...stand({ ...g, design: "close" }, W, H), k: 1.15 * push }, W, H));
+      ctx.filter = "none";
+      ctx.globalCompositeOperation = "multiply"; ctx.fillStyle = mix(a, "#ffffff", 0.1); ctx.fillRect(-9, -9, W + 18, H + 18);
+      ctx.globalCompositeOperation = "lighten"; ctx.fillStyle = mix(a, "#000000", 0.82); ctx.fillRect(-9, -9, W + 18, H + 18);
+      ctx.globalCompositeOperation = "source-over";
+      shade(ctx, W, H, 0.4, 1, 0.9, mix(a, "#000000", 0.85));
+      block(ctx, text, kit, [m, H * 0.5, W - m * 2, H * 0.38], age, { ...o, align: tall ? "left" : "center", from: "bottom", ink: "#ffffff", color: "#ffffff", top: u * 0.3 });
+    }
+  }
+  ctx.restore();
+}
+/** A strip with the small words, as a label on a poster. */
+function strip(ctx, words, kit, W, H, t, y, bg, ink, u) {
+  const size = u * 0.05, lines = wrapped(ctx, words, kit.small, size, W * 0.78);
+  setType(ctx, kit.small, size);
+  const wide = Math.max(...lines.map((l) => ctx.measureText(cased(l.map((i) => words[i].text).join(" "), kit.small)).width)), h = lines.length * size * 1.2 + size * 0.7, p = land((t - words[0].at + 0.1) / 0.4);
+  if (p <= 0) return;
+  const top = y - h;
+  ctx.save();
+  ctx.fillStyle = bg;
+  card(ctx, W / 2 - (wide / 2 + size * 0.6) * p, top, (wide + size * 1.2) * p, h, size * 0.25);
+  ctx.fill(); ctx.clip();
+  lines.forEach((ids, i) => line(ctx, words, ids, kit.small, size, W / 2, top + size * 1.3 + i * size * 1.2, "center", ink, t));
+  ctx.restore();
+}

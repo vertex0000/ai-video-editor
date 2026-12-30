@@ -103,9 +103,9 @@ export async function changeEdit(id, { wish, ai, ready, talk, skill, team, agent
 }
 
 /** Let the reviewer look at pictures of the finished edit (see stills.js). Gives the id of the edit as it should be. */
-export async function reviewEdit(id, sheets, onStatus, onEvents) {
-  onStatus("Reviewer: looking at the finished edit");
-  return finish(await post(`/api/edits/${id}/review`, JSON.stringify({ sheets })), onStatus, onEvents);
+export async function reviewEdit(id, sheets, onStatus, onEvents, own = false) {
+  onStatus(own ? "Motion: looking at its own shots" : "Reviewer: looking at the finished edit");
+  return finish(await post(`/api/edits/${id}/review`, JSON.stringify({ sheets, own })), onStatus, onEvents);
 }
 
 /** The answer of the chosen AI to a prompt about a new look (see recipe.js). */

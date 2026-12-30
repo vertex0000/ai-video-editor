@@ -21,6 +21,7 @@ export const BACKS = { glow: "Soft glow", grid: "Grid", dots: "Dots", rays: "Sun
  * captions: whether spoken captions stay on over the scene (in upright videos). thumb: shorter texts for the small picture in the panel.
  */
 export const TEMPLATES = {
+  shot: { label: "Shot", group: "Premium", hidden: true, fields: ["design", "side", "bigText"], captions: false, look: { bg: "#000000", color: "#ffd21f", back: "plain" }, start: { design: "full", side: "right", kit: "studio", big: null } }, // the whole picture, see shots.js
   design: { label: "Designed by Claude", group: "Premium", hidden: true, fields: ["texts"], captions: false, recipe: { items: [] }, look: { bg: "#000000", color: "#7aa8ff", back: "plain" }, start: { y: 0.5 } }, // every one is different, see designed() in recipe.js
   reveal: { label: "Soft reveal", group: "Premium", fields: ["text", "sub"], captions: false, look: { bg: "#000000", color: "#7aa8ff", back: "plain" }, start: { text: "Made simple.\nMade for you.", sub: "", y: 0.48 }, thumb: { y: 0.5 } },
   words: { label: "One by one", group: "Premium", fields: ["text"], captions: false, look: { bg: "#f5f5f7", color: "#5b3df5", back: "plain" }, start: { text: "Lighter.\nFaster.\nYours.", y: 0.48 }, thumb: { y: 0.5 } },

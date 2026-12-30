@@ -190,9 +190,10 @@ LETTERS = f"""LETTERS: {{"font": one of {LETTER_FONTS}; "size": 0.05-0.3 of the 
 
 SHAPE = {  # what a plan consists of
     "about": '"2 or 3 plain sentences: what the video is about, what is seen, and why you edit it this way. The user reads this; write in the language the user uses with you, else the video\'s."',
-    "look": '{"style": one of STYLES, "feel": "premium" or "free" (see below), "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, headline, strike, steel only), "zoom": 1-1.2 only when the user asks for a zoom with every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition, "clean": true takes noise out of the sound, "grade": one of GRADES or "" for the colours of the whole video, "music": one of MUSIC or "" for soft music under the voice}',
+    "look": '{"style": one of STYLES, "feel": "premium" or "free" (see below), "set": one of SETS, "highlight": "#rrggbb", "textColor": "#rrggbb", "font": one of FONTS, "capX" and "capY": 0.1-0.9 middle of the captions from the left and the top, "capSize": 0.6-1.5, "focus": 0-1 where the main person or thing is from the left (it stays in view when a wide video is shown upright), "maxWords": 1-6, "behind": true puts the big caption word behind the speaker (stack, tall, headline, strike, steel only), "zoom": 1-1.2 only when the user asks for a zoom with every other caption, "trLen": 0.15-1 transition seconds, "trColor": "#rrggbb", "trSound": one of SOUNDS or "" for silence, heard with every transition, "clean": true takes noise out of the sound, "grade": one of GRADES or "" for the colours of the whole video, "music": one of MUSIC or "" for soft music under the voice}',
     "camera": '[{"words": [0, 12], "move": one of MOVES, "dim": true darkens the background behind the person}]',
     "caption": CAPTION,
+    "beats": '[{"words": [0, 6], "design": one of the designs, "side": "left" | "right" where the person stands, "big": [3, 5] first and last position of the words that are set huge, or null}]',
     "fixes": '[{"words": [3, 5], "text": "what was really said"}]',
     "key": "[positions of the words that carry the meaning, at most one per caption]",
     "cuts": '[{"start": 4.1, "end": 5.0, "why": "pause"}]',
@@ -205,12 +206,57 @@ SHAPE = {  # what a plan consists of
     "sounds": '[{"word": 14, "sound": one of SOUNDS or of your new_sounds, "vol": 0.1-0.8}, {"at": 12.4, "sound": "boom"}]',
     "kit": '{"scenes": sound, "big_words": sound, "icons": sound, "broll": sound}',
 }
+SETS = {  # one complete look for a video, see KITS in shots.js
+    "studio": "heavy wide capitals, yellow on near black: energetic, business, tips",
+    "editorial": "large elegant serif, soft peach on warm black: stories, people, culture, food",
+    "clean": "tight modern sans in sentence case, white with one accent: technology, products, explaining",
+    "impact": "tall heavy capitals, red on black: sport, news, strong opinions",
+}
+DESIGNS = {  # the whole shots of shots.js
+    "full": "the real picture, the words low: for calm sentences, and where the picture itself matters",
+    "close": "the real picture, close on the face: something personal, a turn, a strong claim",
+    "stack": "the person cut out on a dark room, the words large beside or above: the working shot for a statement",
+    "behind": "1 or 2 huge words behind the head of the person: the subject of the video, a name, the hook",
+    "far": "the person small under a huge word: a big idea, a surprise, loneliness, scale",
+    "poster": "the person in black and white on rays in the accent colour: one attitude, one joke, one hard claim",
+    "paper": "the picture as a photo on white paper, the words on it: the past, a memory, an example, a proof",
+    "number": "only the big words on a dark ground: a number, a price, a time",
+    "split": "the picture above, a coloured field with the words below: a new chapter, naming a tool, a definition",
+    "duo": "the whole picture in the accent colour, the words large on it: tension, a warning, a turning point",
+    "frame": "the picture in a frame with the words above: showing how something works, a demonstration",
+    "end": "the last line alone on a calm ground: only for the last sentence",
+}
+BEATS = """HOW BEATS WORK
+{
+  "role": "senior editor of talking-head reels, the kind that look like days of work in After Effects",
+  "what_a_beat_is": "one whole composition: background, person, type and movement belong together. The computer builds it from its design, so you never place anything. The words on screen are the spoken words themselves; the 1 to 3 words in big are set huge, the rest small.",
+  "designs": %s,
+  "how_to_work": [
+    "Read the whole speech. Find its story: hook, problem, turn, solution, last line.",
+    "Cut the speech into thoughts of 2 to 8 words, about 1 to 3 seconds each. A beat begins where a new thought begins and never tears a phrase apart ('a computer vision model' stays together). Beats follow each other and cover every word.",
+    "For each thought ask what a viewer has to feel or understand, and take the design that says it. The meaning decides, never decoration.",
+    "Choose as big only words that make sense alone when the sound is off: 'CUCUMBER FARM', 'MANY HOURS'. Never a filler, never the end of one phrase with the start of the next.",
+    "Read only the big words in order: they must tell the story of the video. If they don't, choose again."
+  ],
+  "rhythm": [
+    "The first beat is the hook: behind, stack, far or poster, never full.",
+    "About half of all beats show the real picture (full, close, frame, split), the other half the person cut out or type alone.",
+    "Never the same design twice in a row. Go from close to far and from dark to light, so that the size changes.",
+    "poster, paper, duo and split are strong spices: each at most twice in 30 seconds, and never two of them in a row.",
+    "One quiet beat without big after two or three loud ones. The last sentence is end."
+  ],
+  "never": ["a number that is not spoken", "a beat of one filler word", "more than 9 words in a beat", "big with more than 3 words"],
+  "scenes_beside_beats": "Beats carry the edit. A full-screen scene takes the place of beats only where the speech explains a process, a comparison, a chart or a place that can't be understood from words: at most 1 in 20 seconds, often none.",
+  "leave_beats_empty_when": "the user asks for plain captions or a certain caption style only"
+}"""
 TEAM_ONLY = ("kit",)  # one plan by one Claude knows what is on screen and doesn't need it
 
 
 def _lists() -> list[tuple[set, str]]:
     return [
         ({"look"}, f"STYLES: {'; '.join(f'{k} ({v})' for k, v in STYLES.items())}"),
+        ({"look"}, f"SETS, the complete look of the shots: {'; '.join(f'{k} ({v})' for k, v in SETS.items())}. Take the one that fits the subject and the mood"),
+        ({"beats"}, BEATS % json.dumps(DESIGNS, ensure_ascii=False)),
         ({"look"}, f"FONTS: {', '.join(FONTS)} (leave out to keep the style's own)"),
         ({"look"}, f"GRADES: {', '.join(GRADES)}\nMUSIC: {'; '.join(f'{k} ({v})' for k, v in MUSIC.items())}"),
         ({"camera"}, f"MOVES: {'; '.join(f'{k} ({v})' for k, v in MOVES.items())}"),
@@ -230,7 +276,7 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     (set(), "The feel is premium, like the adverts of the best technology brands, unless the user asks for another one (fun, loud, fast, a meme, a game, a certain style, or an edit like another video) or the video is clearly a joke or a party. Premium means: one thought at a time, a few plain words in sentence case, much empty room, black, white and one calm accent colour, movement that is soft and exact and lands once. Premium is not empty: those films are full of carefully designed motion that shows how a thing works. Never use the name, logo or slogan of those brands."),
     (set(), "The user mostly gives no instructions, or very few. Then you decide, like a senior motion designer who was handed the raw video and is trusted: find the idea of the video, the strongest line for its first two seconds, what has to be explained, shown or felt in every sentence, and make an edit that looks like days of work. A plain cut with captions is not an answer."),
     ({"look"}, '"feel": "premium" makes every movement on screen soft and slow. Give it with "grade": "clean" or "cinema", "music": "calm" and "trSound": "". "free" for every other feel.'),
-    ({"scenes"}, 'Something designed is on screen in every stretch of 5 seconds: in a video of 30 seconds 5 to 8 scenes, at least two thirds of them "design", 2 to 6 seconds each, about half of them "over" the video so that the person stays in sight, no two built the same way. Go through the speech sentence by sentence and ask what a viewer would have to see to understand it at once; build that. Ready templates only for a single number ("stat"), a short line ("reveal", "words"), a product picture ("product") and the "ending"; those marked premium belong to the premium feel.'),
+    ({"scenes"}, 'With speech, the beats carry the edit and a scene is the exception: only what has to be seen to be understood, built with "design", filling the screen for 2 to 5 seconds. Ready templates only for a single number ("stat"), a short line ("reveal", "words"), a product picture ("product") and the "ending"; those marked premium belong to the premium feel.'),
     ({"big_words"}, "In the premium feel write big words in sentence case, not in capitals."),
     ({"caption"}, 'In the premium feel: one clean font (inter), sentence case, white or nearly black, 3 to 6 words, the key word only by colour or weight and at most 1.4 times as large, "enter": "fade" or "rise" with "enterTime" 0.3 or more, no tilt, no outline, no box, a soft shadow at most.'),
     ({"transitions"}, 'In the premium feel only "fade", and at most two in the whole video.'),
@@ -245,8 +291,8 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     ({"cuts"}, "Cut long pauses, false starts and repeats. Leave about 0.1 s around words, and never cut into a word you keep. Leave pauses that carry feeling or show something."),
     ({"transitions"}, "Transitions belong where the subject, place or shot changes, not on every cut. Use one or two kinds."),
     ({"caption"}, 'Make a caption style of its own for this video: letters, colours, arrangement, marks and movement that fit its subject, its mood and the pace of the speech, and that a viewer would remember. Not the usual white capitals with a yellow word. It must be easy to read on this picture at a glance: strong contrast, or an outline, shadow or box; one or two fonts; calm for calm speech, bold for fast speech. The key word stands out by size, font or colour. Leave "caption" out when the user asks for one of the STYLES or for captions as they were.'),
-    ({"icons"}, '"icon" is an emoji (any animal, food, object, place, planet, weather, feeling: it is shown as a big coloured picture, not as a character) or one of LOGOS when the speaker names that app or brand. When neither shows exactly what is said, draw it yourself with "draw" instead of "icon": 3 to 16 filled shapes in a box of 100 x 100, back to front, each {"d": SVG path, "fill": "#rrggbb" or ["#top", "#bottom"], or "stroke" and "width"}; clear big forms, soft shading, no letters, never a logo. Every animal, planet, app, food or thing that the speaker names and the picture does not show deserves one.'),
-    ({"icons"}, '"icons": when a word names something that can be pictured (money, time, phone, a place, a feeling) and it can NOT be seen in the video at that moment, show it as that word is said. Never on a face or on the product, and no text that repeats the big word of the caption. Choose by meaning in the sentence, not by the word alone. Leave at least a second between them, and none during a scene.'),
+    ({"icons"}, '"icon" is an emoji (any animal, food, object, place, planet, weather, feeling: it is shown as a big coloured picture, not as a character) or one of LOGOS when the speaker names that app or brand. When neither shows exactly what is said, draw it yourself with "draw" instead of "icon": 3 to 16 filled shapes in a box of 100 x 100, back to front, each {"d": SVG path, "fill": "#rrggbb" or ["#top", "#bottom"], or "stroke" and "width"}; clear big forms, soft shading, no letters, never a logo. Only for a named app, brand, animal, planet or thing that the viewer has to recognise and the picture does not show; at most one in 6 seconds, and none is a good answer. Never as decoration.'),
+    ({"icons"}, '"icons": when a word names something that can be pictured (money, time, phone, a place, a feeling) and it can NOT be seen in the video at that moment, show it as that word is said. Never on a face or on the product, and no text that repeats the big word of the caption. Choose by meaning in the sentence, not by the word alone. None during a scene.'),
     ({"scenes", "big_words"}, 'The video itself comes first: text goes over it, in the free room. Fill the screen with a scene when the line describes something that has to be seen to be understood and the picture does not show it; otherwise lay it over the video. Never full-screen in the first second, never on an emotional line. Between two scenes the speaker is seen for at least 2 seconds.'),
     ({"scenes", "big_words"}, 'One idea at a time, and only one thing that moves: first the thing, then its label beside it, a list line by line as it is spoken. Movements are quick and settle once; nothing keeps bouncing, glowing or spinning. No template talk ("Did you know?"), only words from this video.'),
     ({"big_words"}, 'For a number, a name or the one word of a sentence, a big word behind the person is stronger than a scene: "9/10", "MICROMANAGING" with the "sub" "the truth about". One to three words, at most one every 6 seconds.'),
@@ -387,7 +433,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
     look: dict = {}
     if one_of(given.get("style"), list(STYLES), "look.style"):
         look["style"] = given["style"]
-    for k in ("highlight", "textColor", "trColor"):
+    for k in ("highlight", "accent", "textColor", "trColor"):
         look |= color(given, k, "look")
     if given.get("font") is not None and one_of(given["font"], FONTS, "look.font"):
         look["font"] = given["font"]
@@ -404,6 +450,8 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
         look["music"] = given["music"]
     if given.get("frontY") is not None and (v := num(given, "frontY", 0.1, 0.92, "look")) is not None:
         look["frontY"] = v
+    if given.get("set") in SETS:
+        look["set"] = given["set"]
     look["behind"], look["clean"] = given.get("behind") is True, given.get("clean") is True
 
     caption = None
@@ -460,6 +508,23 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
     for a, b in zip(camera, camera[1:]):
         a["end"] = min(a["end"], b["start"])
     camera = [c for c in camera if c["end"] - c["start"] > 0.3]
+
+    beats = []
+    for where, o in items("beats"):
+        if span(o, where) is None or "words" not in o:
+            wrong.append(f"{where}: needs words: [first, last]")
+        elif one_of(o.get("design"), list(DESIGNS), f"{where}.design"):
+            a, b = o["words"]
+            big = o.get("big")
+            if big in ([], ""):
+                big = None
+            if big is not None and not (isinstance(big, list) and len(big) == 2 and all(isinstance(i, int) and not isinstance(i, bool) for i in big) and a <= big[0] <= big[1] <= b):
+                wrong.append(f"{where}: big must be [first, last] inside its words {a} to {b}, or null")
+                continue
+            if big and big[1] - big[0] > 3:
+                wrong.append(f"{where}: big has {big[1] - big[0] + 1} words, 3 at most")
+                continue
+            beats.append({"words": [a, b], "design": o["design"], "side": "left" if o.get("side") == "left" else "right", "big": big})
 
     transitions = []
     for where, o in items("transitions"):
@@ -674,5 +739,5 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
 
     if wrong:
         raise PlanError("The plan needs these corrections:\n- " + "\n- ".join(dict.fromkeys(wrong)))
-    return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions, "camera": camera,
+    return {"about": about.strip(), "look": look, "fixes": fixes, "key": key, "cuts": merged, "transitions": transitions, "camera": camera, "beats": beats,
             "scenes": scenes, "big_words": big, "broll": broll, "icons": cards, "sounds": sounds, **({"caption": caption} if caption else {}), **({"kit": kit} if kit else {})}

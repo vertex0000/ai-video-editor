@@ -21,9 +21,9 @@ LIGHT = "sonnet"  # Claude Code's name for the current smaller model
 PICTURES, ONE_PICTURE = "all", "one"  # what an agent looks at
 AGENTS = {  # name: (its parts of the plan, the model or "" for the user's own, the pictures it needs, its job)
     "Cuts": (["cuts", "transitions"], LIGHT, "", "You make the cuts: tighten the speech and place the transitions."),
-    "Captions": (["fixes", "key", "caption"], LIGHT, ONE_PICTURE, "You look after the captions: put right what was misheard, choose the few words that stand out, and design a caption style for this video. Read every caption once more before you answer: no filler word is a key."),
-    "Motion": (["scenes", "big_words"], "", PICTURES, "You make the motion graphics, and they decide whether this edit looks professional. Design scenes that show what the speech means, built layer by layer with \"design\", timed to the words; big words only for the few strongest. Leave \"color\", \"bg\" and \"theme\" out unless the user asks for colours: the scenes get the colours of the edit."),
-    "B-roll": (["scenes", "icons", "broll"], "", PICTURES, "You choose the pictures: icons for the things that are named, video clips over the speech if you can have them, and title3d scenes that show one of the user's photos. Only make a scene for a photo. Nothing for a thing that the picture already shows."),
+    "Captions": (["fixes", "key", "caption"], LIGHT, ONE_PICTURE, "You look after the captions: put right what was misheard, and choose the words that carry the meaning. Only when the user asks for captions in a certain look, make that style. Read every word once more before you answer: no filler word is a key."),
+    "Motion": (["beats", "scenes", "big_words"], "", PICTURES, "You direct the shots, and they decide whether this edit looks professional: with \"beats\" you give every thought of the speech one whole composition. Leave \"color\", \"bg\" and \"theme\" out unless the user asks for colours: the scenes get the colours of the edit."),
+    "B-roll": (["scenes", "icons", "broll"], "", PICTURES, "You choose the pictures: the few icons that are really needed, video clips over the speech if you can have them, and title3d scenes that show one of the user's photos. Only make a scene for a photo. Nothing for a thing that the picture already shows."),
     "Sound": (["new_sounds", "sounds", "kit"], LIGHT, "", "You make the sound: new sounds for this video, effects at the words that call for one, never two at once, and quiet where the speech is strong."),
 }
 STOPPED = (PlanError, RuntimeError, subprocess.SubprocessError)  # wrong twice, the plan's limit reached, or too slow
@@ -36,10 +36,10 @@ Answer with this JSON:
   "about": %s,
   "look": %s,
   "camera": %s,
-  "shots": [{"start": 0, "end": 3.2, "seen": "what is in the picture, in a few words", "never_cover": "what the viewer has to see here: the face, the product, a text in the picture", "keep": true when the picture itself matters so much that no full-screen scene, clip or icon may take its place (the product, food, hands at work, a place, a strong face)}]
+  "shots": [{"start": 0, "end": 3.2, "seen": "what is in the picture, in a few words", "never_cover": "what the viewer has to see here: the face, the product, a text in the picture", "keep": true when the picture itself matters so much that no full-screen scene, clip or icon may take its place (the product, food, hands at work, a place). A person who only talks is not a reason}]
 }
 
-"shots" cover the whole video in order, a new one for every new thought or change of picture, usually 2 to 6 seconds. Always give the "highlight" in "look": captions, scenes and graphics all take that colour. When the user asks for a style, bring it into the look."""
+"shots" cover the whole video in order, a new one for every new thought or change of picture, usually 2 to 6 seconds. Always give "set" and "highlight" in "look": the shots, captions and scenes all take them. The highlight is light and strong enough to be read on black. When the user asks for a style, bring it into the look."""
 
 
 SMALL = """When the user asks only for one or two small things, such as just captions or just cutting the pauses, most of the team is not needed. Then leave "shots" out and name the agents whose work was asked for: "only": ["Captions"]. They are at it already; the others are stopped. You can name %s. "only": [] when the look and the camera are all that was asked for. In "look" give a "style" and then only what was asked for. For anything bigger give "shots" and no "only"."""
@@ -47,7 +47,7 @@ SMALL = """When the user asks only for one or two small things, such as just cap
 
 # what of the look belongs to an agent when the user asks for a change; the rest is the director's
 LOOK_OF = {"Captions": ("style", "highlight", "textColor", "font", "capX", "capY", "capSize", "maxWords", "behind"), "Cuts": ("trLen", "trColor"), "Sound": ("music", "trSound", "clean")}
-CAN = {"Cuts": "cuts and transitions, their length and colour", "Captions": "the words of the captions and what was misheard, key words, their style, colour, font, size and place", "Motion": "scenes, titles, big words", "B-roll": "icons and pictures of things, video clips over the speech", "Sound": "sound effects, music, noise"}
+CAN = {"Cuts": "cuts and transitions, their length and colour", "Captions": "the words of the captions and what was misheard, key words, their style, colour, font, size and place", "Motion": "the shots (beats): their design, their big words, where the person stands; scenes, titles, big words", "B-roll": "icons and pictures of things, video clips over the speech", "Sound": "sound effects, music, noise"}
 
 
 def _notes(plan: dict) -> None:
@@ -126,7 +126,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
 
         def run(who: str) -> dict:
             keys, model, looks_at, task = AGENTS[who]
-            keys = [k for k in keys if k in can]
+            keys = [k for k in keys if k in can and not (seen["words"] and k == "big_words") and not (k == "caption" and not said) and (seen["words"] or k != "beats")]
             wanted = shape(keys).replace("{\n", '{\n  "note": "one short sentence for the user: what you did and why, in the language the user uses with you, else the video\'s",\n', 1)
             more = []
             if who == "B-roll":

@@ -38,7 +38,16 @@ export function buildEdit(plan, words, mediaId, duration, now = null, jumps = []
   const full = [{ id: uid(), mediaId, s: 0, e: duration }];
   const clips = now || moveCamera(easeJumps(cutUp(plan, full, mediaId), jumps), plan.camera || [], mediaId);
   const place = (kind) => remapItems((plan[kind] || []).map((o) => ({ ...o, from: `${kind}:${JSON.stringify(o)}` })), full, clips);
-  return { clips, words: planWords(words, plan), scenes: place("scenes"), big: place("big_words"), icons: place("icons"), broll: place("broll"), sounds: place("sounds") };
+  return { clips, words: planWords(words, plan), beats: chain(place("beats"), full, clips), scenes: place("scenes"), big: place("big_words"), icons: place("icons"), broll: place("broll"), sounds: place("sounds") };
+}
+
+/** Shots follow each other without a gap, and their huge words keep their moment when something before them is cut out. */
+function chain(beats, full, clips) {
+  const times = new Map(remapItems(beats.filter((b) => b.bigAt).map((b) => ({ from: b.from, start: b.bigAt[0], end: b.bigAt[1] })), full, clips).map((o) => [o.from, o]));
+  return beats.sort((a, b) => a.start - b.start).map(({ bigAt: _b, words: _w, big: _g, ...b }, i, all) => {
+    const next = all[i + 1], end = next && next.start - b.end < 0.4 ? next.start : b.end, at = times.get(b.from);
+    return { ...b, end, big: at ? [at.start - b.start, at.end - b.start] : null };
+  }).filter((b) => b.end - b.start > 0.1);
 }
 
 const CLOSER = 1.1;

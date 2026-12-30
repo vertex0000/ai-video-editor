@@ -5,12 +5,14 @@ import { THEMES, TEMPLATES, drawScene } from "./scenes.js?v=32";
 import { drawBigWord, drawCard, loadFonts } from "./draw.js?v=32";
 import { artLabel, loadArt } from "./art.js?v=32";
 import { designed } from "./recipe.js?v=32";
+import { drawShot, kitFonts, cutFine, cutsOut } from "./shots.js?v=32";
+import { personReady } from "./draw.js?v=32";
 
 const COLOUR = { Director: "#ffd35c", Cuts: "#ff7a6b", Captions: "#4fd1b8", Motion: "#b59bff", "B-roll": "#ffa24d", Sound: "#7ddc6f", Reviewer: "#6bb8ff", Claude: "#ff9a6b", Gemini: "#7aa7ff" };
 const LANES = ["Plan", "Cuts", "Captions", "Motion", "B-roll", "Sound"];
 const HOME = { Director: "Plan", Claude: "Plan", Gemini: "Plan" }; // where a cursor waits; the others wait in the row with their own name
-const laneOf = ({ part, item }) => ({ shots: "Plan", camera: "Plan", cuts: "Cuts", transitions: "Cuts", fixes: "Captions", key: "Captions", big_words: "Motion", icons: "B-roll", broll: "B-roll", shorts: "Plan", sounds: "Sound" }[part] || (item?.photo ? "B-roll" : "Motion"));
-const WHAT = { shots: "shot", camera: "camera move", cuts: "cut", transitions: "transition", fixes: "correction", key: "key word", scenes: "scene", big_words: "big word", icons: "icon", broll: "clip", shorts: "Short", sounds: "sound" };
+const laneOf = ({ part, item }) => ({ shots: "Plan", beats: "Motion", camera: "Plan", cuts: "Cuts", transitions: "Cuts", fixes: "Captions", key: "Captions", big_words: "Motion", icons: "B-roll", broll: "B-roll", shorts: "Plan", sounds: "Sound" }[part] || (item?.photo ? "B-roll" : "Motion"));
+const WHAT = { shots: "shot", beats: "shot", camera: "camera move", cuts: "cut", transitions: "transition", fixes: "correction", key: "key word", scenes: "scene", big_words: "big word", icons: "icon", broll: "clip", shorts: "Short", sounds: "sound" };
 const DOING = { start: "starting", think: "thinking", read: "looking", write: "writing", fix: "correcting", done: "done", failed: "stopped", skip: "not needed" };
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -31,6 +33,8 @@ class Preview {
     this.video = Object.assign(document.createElement("video"), { src: this.url, muted: true, playsInline: true, preload: "auto" });
     this.next = null;
     this.busy = false;
+    this.words = []; // [word, start, end]
+    this.kit = "studio";
   }
   show(o) {
     if (["scenes", "big_words", "icons"].includes(o.part) && typeof o.item === "object") this.placed.push(o);
@@ -50,7 +54,7 @@ class Preview {
     const v = this.video, event = (name) => new Promise((r) => { v.addEventListener(name, r, { once: true }); setTimeout(r, 3000); });
     if (v.readyState < 1) await event("loadedmetadata");
     if (!v.videoWidth) return;
-    const full = ["scenes", "big_words"].includes(o.part), t = Math.min((v.duration || 1) - 0.05, o.start + (full ? Math.min(1.2, Math.max(0.3, (o.end - o.start) * 0.6)) : 0.05));
+    const full = ["scenes", "big_words", "beats"].includes(o.part), t = Math.min((v.duration || 1) - 0.05, o.start + (full ? Math.min(1.2, Math.max(0.3, (o.end - o.start) * 0.6)) : 0.05));
     const seeked = event("seeked");
     v.currentTime = Math.max(0, t);
     await seeked;
@@ -64,7 +68,14 @@ class Preview {
   async draw(ctx, o, t, W, H) {
     const { theme, ...item } = typeof o.item === "object" ? o.item : {};
     const at = { start: t - 2.5, end: t + 2 };
-    if (o.part === "scenes" && item.tpl === "design") { // its words are places in the speech; here everything has already come in
+    if (o.part === "beats") { // the whole picture in its new shape, with the words that are said there
+      const frame = document.createElement("canvas"), said = this.words.slice(item.words?.[0], (item.words?.[1] ?? -1) + 1), big = item.big && this.words[item.big[0]] && [this.words[item.big[0]][1] - o.start, (this.words[item.big[1]] || this.words[item.big[0]])[2] - o.start];
+      frame.width = W; frame.height = H;
+      frame.getContext("2d").drawImage(ctx.canvas, 0, 0);
+      const g = { ...item, kit: this.kit, start: o.start, end: o.end + 0.3, big };
+      await loadFonts("Aa", kitFonts(g));
+      drawShot(ctx, !personReady() && cutsOut(g) ? { ...g, design: "full" } : g, o.end + 0.2, { frame, person: () => (personReady() ? cutFine(frame) : null), words: said.map(([word, start]) => ({ word, start })) });
+    } else if (o.part === "scenes" && item.tpl === "design") { // its words are places in the speech; here everything has already come in
       const made = designed({ ...item, items: (item.items || []).map(({ word: _w, at: _a, until: _u, until_word: _v, to: _t, clicks: _c, click_words: _d, ...q }) => ({ ...q, at: 0, ...(q.icon && { art: q.icon }) })) });
       if (!made) return;
       await Promise.all([loadArt([made]), loadFonts(made.texts.join("") || "Aa", ["inter", ...made.recipe.items.map((q) => q.font)])]);
@@ -146,6 +157,7 @@ export function liveScreen({ file, photoOf, onStop }) {
       agents.set(name, { name, chip, cursor, queue: [], last: 0, target: null, touched: new Set() });
     }
     preview = new Preview(canvas, file, photoOf);
+    preview.words = words;
     preview.show({ part: "", start: 0, end: 0 });
     agents.forEach(rest);
     addEventListener("resize", replace);
@@ -204,6 +216,7 @@ export function liveScreen({ file, photoOf, onStop }) {
     if (e.kind === "state") {
       a.chip.querySelector("small").textContent = DOING[e.doing] || e.doing;
       a.chip.dataset.doing = a.cursor.dataset.doing = e.doing;
+      if (e.doing === "done") a.finished = true;
       if (e.doing === "think") note(a, e.t, "is thinking");
       if (["done", "failed", "skip", "fix"].includes(e.doing)) { a.ghost?.remove(); a.ghost = null; }
       if (["start", "done", "failed", "skip"].includes(e.doing)) { a.target = null; rest(a); }
@@ -224,12 +237,16 @@ export function liveScreen({ file, photoOf, onStop }) {
         wipe((m) => m.part === e.part);
         note(a, e.t, `goes over the ${WHAT[e.part]}s`);
       }
+      if (a.name === "Motion" && e.part === "beats" && a.finished) { // its second look
+        a.finished = false;
+        wipe((m) => m.part === "beats");
+      }
       a.ghost?.remove();
       a.ghost = null;
       const here = a.target = mark(e, a.name), o = typeof e.item === "object" && e.item;
       here.classList.add("new");
       point(a, here);
-      if (["scenes", "big_words", "icons"].includes(e.part)) { // it stands in the picture too: the cursor puts it there, then goes back to its clip
+      if (["beats", "scenes", "big_words", "icons"].includes(e.part)) { // it stands in the picture too: the cursor puts it there, then goes back to its clip
         point(a, ui.view, o.x ?? 0.5, o.y ?? (e.part === "icons" ? 0.22 : 0.4));
         setTimeout(() => { if (root && a.target === here) point(a, here); }, 650);
       }

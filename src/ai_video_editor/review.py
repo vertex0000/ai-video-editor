@@ -18,12 +18,50 @@ JOB = """You are the senior editor who checks this video one last time before it
 Look for what an experienced editor would not let through. First the whole: does the first second hold the viewer, does the pace fit the speech, is the story complete, does it keep to one accent colour and one way of doing things, does it close with something to do or a clear last line? Then the details:
 - Jump cuts: in a pair, the same person in the same shot who suddenly sits differently. The editor already comes closer or goes back at the ones marked "eased". Where a jump still hurts, move the cut to a better pause, lay a clip, an icon scene or a transition over it, or take the cut out if it saved little. Leave quick cuts alone when the pace wants them.
 - Captions: compare them with the words and the sense of the whole speech. Put wrong words, names, numbers and spelling right with "fixes". Captions must not cover a face or text in the picture (move them with "look": capY), and must be easy to read there.
+- The shots ("beats"): the big words must read as one story and never hide a face; a weak one gets another design or other big words.
 - The picture: graphics on a face, cut off at the edge, too much at once, two things that say the same, a speaker who is cut off when a wide video is shown upright ("look": focus).
 - The story: does it make sense without what was cut, does something important fall into a cut, does the pace fit, do the scenes keep to one family of colours?
 - The captions may have a style that was made for this video; it stays.
 The sound is measured, not heard: %s Never say that you listened to it.
 
 Change only what is wrong. Fewer changes are better than different ones."""
+
+
+LOOK_AGAIN = """You directed the shots of this video, and now you see them for the first time as the viewer will. First read these sheets with one picture of every beat, in order, taken when its words are on screen: %s. The number above a picture is its position in "beats", then its time and design.
+
+Judge like the head of a studio who decides whether this goes out under the studio's name:
+{
+  "story": "read only the huge words from picture to picture: do they tell what the video is about, and does each make sense alone?",
+  "picture": "does the person stand well: whole head, nothing cut badly, no torn edge of the cut-out, no words over the face?",
+  "type": "is a line broken in a silly place, too long, too small, or a phrase torn between two beats?",
+  "rhythm": "do sizes and grounds change from one to the next, is there a quiet one between loud ones, is the first one strong enough to stop a thumb?",
+  "meaning": "does every design say what the sentence says, or is it decoration?"
+}
+Make every weak beat better: another design, other big words, another place to cut the speech, the person on the other side. Leave the good ones exactly as they are. When a cut-out has a torn edge, take a design with the real picture (full, close, frame, split) there."""
+
+
+def make_look(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict]:
+    """The motion agent sees the shots it has directed and makes the weak ones anew. Returns the plan and { who, note }."""
+    agent, plan, seen, photos = Agent(live, "Motion"), edit["raw"], edit["seen"], list(edit["seen"].get("photos") or {})
+    test = lambda a: check({**plan, **{k: a[k] for k in ("beats", "scenes") if k in a}}, seen["words"], seen["length"], photos)  # noqa: E731
+    try:
+        with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
+            names = [f"shots-{i}.jpg" for i in range(1, len(sheets) + 1)]
+            for name, data in zip(names, sheets):
+                Path(folder, name).write_bytes(data)
+            beats = [{k: b[k] for k in ("words", "design", "side", "big")} for b in edit["plan"]["beats"]]
+            answer = ask_json(need_claude(), "\n\n".join([
+                LOOK_AGAIN % ", ".join(names), shape(["beats"]), details(["beats"]), seen["brief"], f"The beats as they are now:\n{json.dumps(beats)}", MATERIAL,
+                f"The user says: {edit['wish'].strip()}" if (edit.get("wish") or "").strip() else "",
+                f'Answer with JSON only: {{"note": "one short sentence for the user: what you made better, in the language of this text: {json.dumps(str(plan.get("about", ""))[:200], ensure_ascii=False)[1:-1]}", "beats": [the whole list as it should be]}}. Leave "beats" out when all of them are good.',
+            ]), folder, test, agent=agent)
+    except STOPPED as err:
+        print(f"Motion: {type(err).__name__}: {err}")
+        agent.done("kept its first shots", True)
+        return plan, {"who": "Motion", "note": "kept its first shots"}
+    note = str(answer.get("note") or "looked at its shots once more")
+    agent.done(note)
+    return {**plan, **({"beats": answer["beats"]} if answer.get("beats") else {})}, {"who": "Motion", "note": note}
 
 
 def make_review(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict]:

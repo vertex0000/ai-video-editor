@@ -18,6 +18,9 @@ export function momentsOf(P, captions, jumps) {
   return [...cuts, ...[...things, ...caps].sort((a, b) => a.t - b.t)];
 }
 
+/** One picture of every shot, when its words are there. beats: as in the plan, for their positions. */
+export const shotsOf = (P, beats) => P.graphics.filter((g) => g.tpl === "shot" && !g.off).map((g) => ({ t: Math.max(g.start, g.end - 0.12), name: `${beats.findIndex((b) => g.from?.includes(`"words":${JSON.stringify(b.words)}`))}: ${g.design}` }));
+
 /** Draw them on sheets. show(t): puts that moment on the canvas view. at(t): its time in the original video. Gives JPEGs as base64. */
 export async function sheetsOf(list, view, show, at) {
   const w = WIDE, h = Math.round((view.height / view.width) * w), cols = 6, rows = h > w ? 3 : 6, sheets = [];
