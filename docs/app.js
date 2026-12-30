@@ -366,12 +366,12 @@ function paintShot(g, t, plain, clip, src) {
   if (shotFrame.width !== view.width || shotFrame.height !== view.height) { shotFrame.width = view.width; shotFrame.height = view.height; }
   shotCtx.drawImage(view, 0, 0);
   const before = P.graphics.find((o) => o.tpl === "shot" && !o.off && Math.abs(o.end - g.start) < 0.05) || null, one = !personReady() && cutsOut(g) ? { ...g, design: "full" } : g; // until the AI is there
-  drawShot(ctx, one, t, { frame: shotFrame, person: () => (personReady() ? cutFine(shotFrame, cutKey(clip, src), !!run && !exporting) : null), words: shotWords(g), before, plain });
+  drawShot(ctx, one, t, { frame: shotFrame, person: () => (personReady() ? cutFine(shotFrame, cutKey(clip, src), !!run) : null), words: shotWords(g), before, plain });
 }
 /** The cut-out of a moment is kept, so that playing and exporting are smooth. */
 function cutKey(clip, src) {
   const n = Math.round(src * 25), key = (i) => `${clip?.mediaId}:${i}:${view.width}x${view.height}:${P.focus}`;
-  return (run ? [n, n - 1, n + 1, n - 2].map(key).find(hasCut) : "") || key(n);
+  return (run ? [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6].map((d) => key(n + d)).find(hasCut) : "") || key(n);
 }
 /** Cut the person out of every picture that needs it, before the video is recorded in real time. */
 async function cutAhead() {
