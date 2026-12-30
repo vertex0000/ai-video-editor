@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import ae, brain, gemini, noise, outside, photo_sites, polish, reference, skills, stock
+from . import ae, brain, directions, gemini, noise, outside, photo_sites, polish, reference, skills, stock
 from .chats import Chats
 from .projects import Projects
 from .skills import Skills
@@ -143,11 +143,16 @@ class Studio:
                 live.final({"shorts": [{"title": one["title"], "words": one["words"]} for one in made]})
                 return ids
             live.heard(seen["words"], seen["length"], ORDER if team else [brain.name_of(ai)])
-            raw, notes = make_team_plan(seen, wish, say, live, off) if team else (brain.make_plan(seen, wish, on_status=say, live=live, ai=ai), [])
+            way, only_plain = directions.pick(seen), directions.plain(wish)
+            seen["plain"], seen["direction"] = only_plain, "" if liked and not only_plain else directions.brief(way, only_plain)
+            raw, notes = make_team_plan(seen, wish, say, live, off | {"Motion", "B-roll", "Sound", "Reviewer"} if only_plain else off) if team else (brain.make_plan(seen, wish, on_status=say, live=live, ai=ai), [])
             looks, shots = raw.pop("looks", None) or [], raw.pop("shots", None)
+            if only_plain:
+                raw = directions.strip(raw)
             edit = self.add_edit(str(path), seen, raw, name, notes, say, shots)
             self.edits[edit] |= {"looks": looks, "wish": wish}
-            if shots is not None:  # a team made it, so a reviewer may follow
+            directions.keep(seen, way, self.edits[edit]["plan"])
+            if shots is not None and not only_plain:  # a team made it, so a reviewer may follow
                 self.edits[edit] |= {"shots": shots, "began": live.began}
             live.final(self.edits[edit]["plan"])
             return edit

@@ -141,7 +141,7 @@ const RULES = {
     text: object(letters, {}), words: list(object(letters), 1, 10), behind: yes(false), key: object(letters), active: object({ ...letters, pop: num(0.8, 1.6) }),
     mark: object({ type: pick(["underline", "strike", "marker", "circle"], "underline"), color: color(), on: pick(["key", "active"], "key"), width: num(0.02, 0.3, 0.08) }),
     box: letters.box,
-    enter: pick(["none", "fade", "pop", "rise", "drop", "slide", "type", "zoom", "swing"], "fade"), enterTime: num(0.05, 1, 0.2), zoom: num(1, 1.3, 1),
+    enter: pick(["none", "fade", "blur", "pop", "rise", "drop", "slide", "type", "zoom", "swing"], "fade"), enterTime: num(0.05, 1, 0.2), zoom: num(1, 1.3, 1),
   }),
   transition: object({
     kind: text(20), name: text(24, "My transition"), ease: pick(["linear", "in", "out", "inout", "back"], "inout"), top: pick(["old", "new"], "new"),

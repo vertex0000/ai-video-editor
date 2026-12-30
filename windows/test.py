@@ -305,6 +305,26 @@ def use(page: Page, data: Path) -> None:
     page.get_by_text("On the timeline now").first.wait_for(timeout=60_000)
     idle(page)
     print(page.locator("#facts").inner_text().replace("\n", " "))
+
+    step("Only captions, cuts and transitions, and another design each time")
+    page.evaluate("autoTeam.checked = true")
+    designs = []
+    for _ in range(2):
+        asked = len(list((FAKE / "prompts").glob("*.txt")))
+        menu(page, "Composition", "Only captions, cuts & transitions")
+        page.locator("#reviewKeep").wait_for(timeout=120_000)
+        keep(page)
+        idle(page)
+        assert len(list((FAKE / "prompts").glob("*.txt"))) == asked + 3, "it must take three requests"
+        assert re.search(r"(?<!\d)0 graphics", page.locator("#facts").inner_text().replace("\n", " ")), page.locator("#facts").inner_text()
+        designs.append(page.locator("#styles .on").get_attribute("data-style"))
+    print(designs)
+    assert designs[0] != designs[1], "two edits of one video look the same"
+    made = json.loads((data / "edits-made.json").read_text(encoding="utf-8"))
+    assert all(made[-1][k] != made[-2][k] for k in ("caption", "opening", "rhythm", "transition")), made[-2:]
+    picture("3-captions-only")
+    page.evaluate("autoTeam.checked = false")
+
     menu(page, "Composition", "Many Shorts…")
     page.click("#shortsMake")
     page.locator("[data-short='1']").wait_for(timeout=60_000)

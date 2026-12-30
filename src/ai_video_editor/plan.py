@@ -12,6 +12,18 @@ WEB = Path(__file__).parent / "web"  # the editor's page, see pyproject.toml
 if not WEB.is_dir():  # running from the source folder
     WEB = Path(__file__).parents[2] / "docs"
 
+CAPTION_DESIGNS = {  # finished caption designs, see docs/captions.js
+    "aura": "soft clean letters, the key word glows gently",
+    "editor": "small modern words around one large italic serif word; magazines, food, fashion",
+    "spotlight": "the whole line quietly there, the spoken word lights up",
+    "glass": "on a dark rounded glass, the spoken word coloured; for busy pictures",
+    "highlighter": "a marker stroke draws itself behind the key word",
+    "underline": "a line draws itself under the key word",
+    "luxe": "golden elegant serif word with tiny spaced capitals; jewellery, beauty, homes",
+    "billboard": "one tall heavy word between small ones; strong claims",
+    "tag": "the key word on a coloured label; technology, tips",
+    "column": "words stacked from the left, one below the other",
+}
 STYLES = {
     "stack": "one big coloured key word, small words around it", "tall": "the same with a very tall white key word",
     "strike": "the key word is struck through", "steel": "grey metal capitals", "neon": "glowing key words in a running line",
@@ -20,10 +32,12 @@ STYLES = {
     "bold": "big capitals, spoken word coloured", "minimal": "one white word at a time", "boxed": "on a dark box, for busy pictures",
     "headline": "one huge condensed word with small handwritten words above it, like the title of a film; with behind the huge word stands behind the speaker's head and the rest is written at the chest",
     "note": "one or two white words, and under them a line of handwriting in the accent colour, at the height of the chest; calm and personal, good for a talking head",
+    **CAPTION_DESIGNS,
     "pill": "dark words on a white pill low in the picture, the spoken word on a coloured pill; goes with the teal and pink themes",
 }
 FONTS = ["inter", "montserrat", "poppins", "anton", "bebas", "serif", "hand", "exo"]
-TRANSITIONS = ["zoom", "whip", "flash", "fade", "slide", "circle", "glitch"]
+TRANSITIONS = ["zoom", "whip", "flash", "fade", "slide", "circle", "glitch", "blur", "push"]
+CALM = ("fade", "blur", "push")  # those that are easy on the eye
 SOUNDS = {  # the same names as in docs/sounds.js
     "whoosh": "fast movement", "swipe": "something slides in", "drop": "a water drop, for a small point", "pop": "something appears",
     "click": "a tap or a choice", "ding": "right, done, a good idea", "bell": "attention, a reminder", "cash": "money comes in or is spent",
@@ -184,7 +198,7 @@ def new_sound(o) -> dict | None:
 
 CAPTION_KEYS = {"name", "maxWords", "arrange", "align", "width", "lineGap", "tilt", "text", "words", "key", "active", "mark", "box", "enter", "enterTime"}
 LETTER_FONTS = "inter, montserrat, poppins, anton (tall, heavy), bebas (tall capitals), exo (slanted), serif (Instrument Serif), oswald (narrow), archivo (wide and heavy), playfair (elegant serif), grotesk (technical), bangers (comic), marker (rough marker), script (round script), hand (handwriting)"
-CAPTION = """{"name": "short name", "maxWords": 1-6 on screen at a time, "arrange": "lines" | "keyline" (the key word on a line of its own, the others small above and below) | "stacked" (every word on its own line), "align": "left" | "center" | "right", "width": 0.5-0.9 of the picture, "lineGap": 0.7-1.4, "tilt": -8 to 8 degrees, "text": LETTERS of all words, "words": [LETTERS, ...] what is different for the first word, the second, ... then from the beginning again (optional), "key": what is different for the key word, "active": what is different for the word being spoken, and "pop": 1-1.3 (optional), "mark": {"type": "underline" | "strike" | "marker" | "circle", "on": "key" | "active", "color", "width": 0.02-0.3} (optional), "box": {"color", "opacity": 0-1, "radius": 0-1, "pad": 0-1} behind the whole caption (optional), "enter": "fade" | "pop" | "rise" | "drop" | "slide" | "type" | "zoom" | "swing" | "none", "enterTime": 0.1-0.4}"""
+CAPTION = """{"name": "short name", "maxWords": 1-6 on screen at a time, "arrange": "lines" | "keyline" (the key word on a line of its own, the others small above and below) | "stacked" (every word on its own line), "align": "left" | "center" | "right", "width": 0.5-0.9 of the picture, "lineGap": 0.7-1.4, "tilt": -8 to 8 degrees, "text": LETTERS of all words, "words": [LETTERS, ...] what is different for the first word, the second, ... then from the beginning again (optional), "key": what is different for the key word, "active": what is different for the word being spoken, and "pop": 1-1.3 (optional), "mark": {"type": "underline" | "strike" | "marker" | "circle", "on": "key" | "active", "color", "width": 0.02-0.3} (optional), "box": {"color", "opacity": 0-1, "radius": 0-1, "pad": 0-1} behind the whole caption (optional), "enter": "fade" | "blur" | "pop" | "rise" | "drop" | "slide" | "type" | "zoom" | "swing" | "none", "enterTime": 0.1-0.4}"""
 LETTERS = f"""LETTERS: {{"font": one of {LETTER_FONTS}; "size": 0.05-0.3 of the picture's short side (normal words 0.07-0.1), "weight": "bold" | "normal", "color": "#rrggbb" or "gradient": ["#top", "#bottom"], "upper": true, "italic": true, "spacing": -0.05 to 0.3, "stretch": 0.8-1.6 taller, "tilt": degrees, "opacity": 0-1, "outline": {{"color", "width": 0-0.15}}, "shadow": {{"color", "opacity", "blur", "x", "y"}}, "glow": {{"color", "strength": 0-1}}, "box": {{"color", "opacity", "radius", "pad"}} behind the word}}. Leave out what isn't needed."""
 
 
@@ -211,9 +225,14 @@ SETS = {  # one complete look for a video, see KITS in shots.js
     "editorial": "large elegant serif, soft peach on warm black: stories, people, culture, food",
     "clean": "tight modern sans in sentence case, white with one accent: technology, products, explaining",
     "impact": "tall heavy capitals, red on black: sport, news, strong opinions",
+    "luxe": "elegant classic serif in gold with small spaced capitals: beauty, jewellery, homes, weddings",
+    "tech": "technical sans from the left, mint on black, words are uncovered from the side: software, gadgets, facts",
+    "soft": "round friendly sans, lilac, words come into focus: children, health, home, everyday products",
+    "street": "tall narrow capitals from the left, orange, words slide in: fashion, travel, fitness, music",
 }
 DESIGNS = {  # the whole shots of shots.js
     "full": "the real picture, the words low: for calm sentences, and where the picture itself matters",
+    "product": "the real picture, the camera goes slowly towards the thing at show and rests on it: only with show, the main shot of a video that shows something",
     "close": "the real picture, close on the face: something personal, a turn, a strong claim",
     "stack": "the person cut out on a dark room, the words large beside or above: the working shot for a statement",
     "behind": "1 or 2 huge words behind the head of the person: the subject of the video, a name, the hook",
@@ -231,7 +250,7 @@ BEATS = """HOW BEATS WORK
   "role": "senior editor of reels and adverts, the kind that look like days of work in After Effects",
   "first_look_what_kind_of_video_it_is": {
     "talk": "somebody speaks to the camera: the person is the picture, and the rhythm below holds as it stands",
-    "show": "a product, a place, food or work is shown, often with a voice over it: the footage is the proof. Give every beat whose picture shows the thing its \"show\": then the computer keeps the thing in sight, frames wide enough for it, and sets the words where it is not. Use full, split and frame for most of these beats, paper or duo now and then; a cut-out (stack, behind, far, poster) takes everything but the person away, so use it only where the person alone says it, such as the discomfort before the product comes, at most 1 beat in 5. The hook may be any design. Several full beats may follow each other when the picture changes between them"
+    "show": "a product, a place, food or work is shown, often with a voice over it: the viewer has to see and understand the thing, and nothing may compete with it. For this kind follow the_show_video instead of how_to_work and rhythm"
   },
   "what_a_beat_is": "one whole composition: background, person, type and movement belong together. The computer builds it from its design, so you never place anything. The words on screen are the spoken words themselves; the 1 to 3 words in big are set huge, the rest small.",
   "designs": %s,
@@ -249,7 +268,15 @@ BEATS = """HOW BEATS WORK
     "poster, paper, duo and split are strong spices: each at most twice in 30 seconds, and never two of them in a row.",
     "One quiet beat without big after two or three loud ones. The last sentence is end."
   ],
-  "never": ["a number that is not spoken", "a beat of one filler word", "more than 9 words in a beat", "big with more than 3 words"],
+  "the_show_video": [
+    "Calm and few: a beat holds 3 to 6 seconds, one or two whole sentences, 5 to 18 words. A minute has 11 to 15 beats, not 30. The eye needs time to find the thing, see it used, and believe it.",
+    "Begin a beat where the footage changes to a new picture, and let it last as long as that picture where you can.",
+    "Give every beat whose picture shows the thing its show: the middle of the thing itself (the pillow, not the laptop on it).",
+    "On screen stands one short headline per beat, only the words in big: 1 to 4 words that name the benefit ('soft and stable', 'never gets hot'). The other words are only heard. big null leaves the picture alone, which is right for every fourth or fifth beat, above all when the thing is seen for the first time in use.",
+    "Designs: product for about half of all beats, full for most others. At most one frame, split, duo or paper in 15 seconds, and only where the sentence turns (the problem before, a new part of the thing). No cut-outs. The last sentence is end.",
+    "When the thing appears for the first time, that is the most important beat: product, its name as big, and no effect around it."
+  ],
+  "never": ["a number that is not spoken", "a beat of one filler word", "more than 9 words in a beat of a talk", "big with more than 4 words"],
   "scenes_beside_beats": "Beats carry the edit. A full-screen scene takes the place of beats only where the speech explains a process, a comparison, a chart or a place that can't be understood from words: at most 1 in 20 seconds, often none.",
   "leave_beats_empty_when": "the user asks for plain captions or a certain caption style only"
 }"""
@@ -264,7 +291,7 @@ def _lists() -> list[tuple[set, str]]:
         ({"look"}, f"FONTS: {', '.join(FONTS)} (leave out to keep the style's own)"),
         ({"look"}, f"GRADES: {', '.join(GRADES)}\nMUSIC: {'; '.join(f'{k} ({v})' for k, v in MUSIC.items())}"),
         ({"camera"}, f"MOVES: {'; '.join(f'{k} ({v})' for k, v in MOVES.items())}"),
-        ({"transitions"}, f"TRANSITIONS: {', '.join(TRANSITIONS)}"),
+        ({"transitions"}, f"TRANSITIONS: {', '.join(TRANSITIONS)} (fade, blur and push are calm; the others are quick and loud)"),
         ({"sounds", "look"}, f"SOUNDS: {'; '.join(f'{k} ({v})' for k, v in SOUNDS.items())}"),
         ({"scenes"}, f"THEMES: {', '.join(THEMES)} (the first three are dark with a glow; teal and pink are a bright Miami pair with sun rays and a beach, made for title3d, tiles and ticket: change between the two from scene to scene. Without a theme each template keeps its own colours. Keep the scenes of one video in one family of colours that suits it)"),
         ({"scenes"}, "TEMPLATES:\n" + "\n".join(f"- {k}: {what}. Needs {', '.join(need)}{'; can have ' + ', '.join(can) if can else ''}" for k, (what, need, can) in TEMPLATES.items())),
@@ -283,7 +310,7 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     ({"scenes"}, 'With speech, the beats carry the edit and a scene is the exception: only what has to be seen to be understood, built with "design", filling the screen for 2 to 5 seconds. Ready templates only for a single number ("stat"), a short line ("reveal", "words"), a product picture ("product") and the "ending"; those marked premium belong to the premium feel.'),
     ({"big_words"}, "In the premium feel write big words in sentence case, not in capitals."),
     ({"caption"}, 'In the premium feel: one clean font (inter), sentence case, white or nearly black, 3 to 6 words, the key word only by colour or weight and at most 1.4 times as large, "enter": "fade" or "rise" with "enterTime" 0.3 or more, no tilt, no outline, no box, a soft shadow at most.'),
-    ({"transitions"}, 'In the premium feel only "fade", and at most two in the whole video.'),
+    ({"transitions"}, 'In the premium feel only "fade", "blur" or "push", one kind in a video, slow, and at most one in 10 seconds.'),
     ({"sounds"}, "In the premium feel the sounds are soft, short and low, but clearly heard: a soft sweep with a scene, a light tick or tap with what lands, a warm thud with the strongest word. Never a cash till or a cartoon sound."),
     ({"look"}, '"clean" takes steady background noise (a fan, traffic, hiss) out of the whole sound, on the user\'s computer. It would take music and wanted atmosphere out too. Set it when the user asks for it, or when the sound between the words is less than 25 dB under the speech and nothing tells you that this is music or belongs there; then say so in "about".'),
     ({"look"}, "One look for the whole video: at most three fonts, and one accent colour for captions, scenes and graphics, best taken from something in the picture (clothes, the product). It has to stand out clearly from what is behind the captions: light colours on dark pictures, dark or strong ones on bright pictures."),

@@ -45,6 +45,7 @@ const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move && !g.roll;
 import { allArt, artLabel, isPicture, loadArt } from "./art.js?v=32";
 import { SOUNDS, addMadeSound, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=32";
 import { KINDS, designed, mine, readRecipe, saveRecipe, dropRecipe, register, styleOf, promptFor, recipeFonts } from "./recipe.js?v=32";
+import "./captions.js?v=32";
 import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=32";
 import { startPanels, openPanel, placePanels, menu, compSlot } from "./panels.js?v=32";
 import { startLook, showFolder, zoomComp, panComp } from "./aelook.js?v=32";

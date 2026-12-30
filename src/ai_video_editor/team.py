@@ -72,7 +72,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
     can = [*parts(photos, stock), "kit"]
     given, clips = [p for p in photos if not p.startswith("clip-")], [p for p in photos if p.startswith("clip-")]
     test = lambda plan: check(plan, seen["words"], seen["length"], photos)  # noqa: E731
-    said = f"The user says: {wish.strip()}" if wish.strip() else ""
+    said, small = f"The user says: {wish.strip()}" if wish.strip() else "", bool(wish.strip()) and not seen.get("plain")
     liked = seen.get("reference")
     ready = seen.get("ready") if said or liked else None  # looks beyond a plan, only when the user asks for something
     team: list[dict] = []
@@ -95,13 +95,13 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
         agents[who].done(note, failed)
 
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
-        pictures, skill = lay_out(seen, folder), skills.brief(seen, folder)  # the files are there before anybody starts
+        pictures, skill = lay_out(seen, folder), "\n\n".join(filter(None, [skills.brief(seen, folder), seen.get("direction", "")]))  # the files are there before anybody starts
 
         follow = reference.brief(liked, folder, seen["length"], part=True) if liked else ""
 
         def alone(plan: dict) -> bool:
             """Did the director do a small request without the team?"""
-            return bool(said) and "shots" not in plan and "only" in plan
+            return small and "shots" not in plan and "only" in plan
 
         def test_director(plan: dict) -> None:
             if ready:
@@ -118,7 +118,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             head = DIRECTOR % tuple(shape([k]).split(": ", 1)[1].rsplit("\n", 1)[0] for k in ("about", "look", "camera"))
             try:
                 return ask_json(claude, "\n\n".join([
-                    head, SMALL % ", ".join(f"{a} ({CAN[a]})" for a in busy) if said else "", details(["look", "camera"], photos, stock),
+                    head, SMALL % ", ".join(f"{a} ({CAN[a]})" for a in busy) if small else "", details(["look", "camera"], photos, stock),
                     pictures, seen["brief"], reference.brief(liked, folder, seen["length"]) if liked else "", more_looks(ready) if ready else "", MATERIAL, skill, said, "Answer with the JSON only.",
                 ]), folder, test_director, agent=agents["Director"])
             finally:
@@ -138,7 +138,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
             prompt = "\n\n".join(filter(None, [
                 f"You are one of a team of agents editing a video. {task} You all work at the same moment, so you can't see what the others make: a director decides the look and the camera, others do {', '.join(a.lower() for a in AGENTS if a != who and a not in off)}. Answer only with your own part. Where two of you want the same moment, the computer keeps the stronger one.",
                 TIMES, wanted, details(keys, photos, stock), seen["brief"], see, follow if looks_at else follow.replace("Read its pictures too, then match", "Match"), *more, MATERIAL, skill.replace('Add one more part to the JSON: "skill": "the id of the skill you follow, or empty".', ""), said,
-                "When the user asks only for something small that is not your part (for example just the captions), answer {} and nothing else." if said else "", "An empty list is a good answer where nothing is needed. Answer with the JSON only.",
+                "When the user asks only for something small that is not your part (for example just the captions), answer {} and nothing else." if small else "", "An empty list is a good answer where nothing is needed. Answer with the JSON only.",
             ]))
 
             def own(answer: dict) -> dict:

@@ -50,10 +50,14 @@ elif "This is a chat about the edit" in prompt and "and you talk with the user" 
 elif "The edit is there already" in prompt:
     answer = {"note": "Captions ab bold hain.", "look": {"style": "bold"}, "caption": {}} if "You look after the captions" in prompt else \
         {"note": "Title laga diya.", "scenes": [{"tpl": "reveal", "text": "Namaste dosto", "start": 2.6, "end": 4}, *([{"same": 0}] if "Test scene" in prompt else [])]} if "You direct the shots" in prompt else {"note": "Ho gaya."}
+elif "ONLY captions, cuts and transitions" in prompt and "You are the director" in prompt:
+    answer = {"about": "Only captions", "look": {"style": prompt.split('look.style is \\"', 1)[1].split("\\", 1)[0], "music": "calm"}, "camera": [], "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
 elif "You are the director" in prompt:
     answer = {"about": "A team test", "look": {"style": "clean", "feel": "premium", "highlight": "#7a4dff", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
     all_there()
     time.sleep(1)  # the others must not wait for it
+elif "ONLY captions, cuts and transitions" in prompt and "You are one of a team of agents" in prompt:
+    answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {"key": [0, 3]}), "scenes": [{"tpl": "title", "text": "Not wanted", "start": 1, "end": 3}]}
 elif "You are one of a team of agents" in prompt:
     answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {}),
               **({"key": [0, 3], "caption": {"name": "Test label", "maxWords": 3, "arrange": "keyline", "text": {"font": "serif", "size": 0.08, "color": "#ffffff"}, "key": {"size": 0.16, "color": "#ffcc00"}, "enter": "rise"}} if "You look after the captions" in prompt else {}),

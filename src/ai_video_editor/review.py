@@ -20,6 +20,7 @@ Look for what an experienced editor would not let through. First the whole: does
 - Captions: compare them with the words and the sense of the whole speech. Put wrong words, names, numbers and spelling right with "fixes". Captions must not cover a face or text in the picture (move them with "look": capY), and must be easy to read there.
 - The shots ("beats"): the big words must read as one story and never hide a face; a weak one gets another design or other big words.
 - The picture: graphics on a face, cut off at the edge, too much at once, two things that say the same, a speaker who is cut off when a wide video is shown upright ("look": focus).
+- A video that shows a product is calm on purpose: long shots, one short headline, no captions beside it. Never add effects, scenes or cuts there; take away what draws the eye from the product.
 - The story: does it make sense without what was cut, does something important fall into a cut, does the pace fit, do the scenes keep to one family of colours?
 - The captions may have a style that was made for this video; it stays.
 The sound is measured, not heard: %s Never say that you listened to it.
@@ -34,6 +35,7 @@ Judge like the head of a studio who decides whether this goes out under the stud
   "story": "read only the huge words from picture to picture: do they tell what the video is about, and does each make sense alone?",
   "picture": "does the person stand well: whole head, nothing cut badly, no torn edge of the cut-out, no words over the face?",
   "thing": "where a product or a thing is shown, can it be seen whole, with no words and no crop over it? Give that beat its \"show\" or a design with more of the real picture.",
+  "calm": "in a video that shows a thing (the_show_video): is the thing the first thing the eye finds in every picture, is there time to look at it, is there anything that competes with it? Then join beats, take words away, go back to product or full.",
   "type": "is a line broken in a silly place, too long, too small, or a phrase torn between two beats?",
   "rhythm": "do sizes and grounds change from one to the next, is there a quiet one between loud ones, is the first one strong enough to stop a thumb?",
   "meaning": "does every design say what the sentence says, or is it decoration?"

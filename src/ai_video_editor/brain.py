@@ -357,6 +357,7 @@ def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=
             reference.brief(liked, folder, seen["length"], again=bool(before)) if liked else "",
             MATERIAL,
             skills.brief(seen, folder, bool(before), ai, (before or {}).get("skill", "")),
+            "" if before else seen.get("direction", ""),
             'Say in "about" also what you took from the skill, if you follow one, and what of it this editor can\'t do.' if (seen.get("skill") or seen.get("skills")) and not before else "",
             f"This is the plan you made before:\n{json.dumps(before, ensure_ascii=False)}\n\nChange only what the user asks for and copy everything else exactly. This time \"about\" is your short answer to the user: what you changed." if before else "",
             more_looks(ready) if ready else "",

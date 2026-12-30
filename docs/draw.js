@@ -33,6 +33,7 @@ export function loadFonts(text = "Aa", keys = Object.keys(FONTS)) {
   for (const k of keys) {
     const f = FONTS[k];
     for (const w of [f.weight, f.light]) want.push(`${f.italic ? "italic " : ""}${w} 40px ${f.css}`);
+    if (k === "serif") want.push(`italic 400 40px ${f.css}`); // it has an italic of its own
   }
   return Promise.all([...new Set(want)].map((f) => document.fonts.load(f, text).catch(() => {})));
 }
@@ -439,17 +440,25 @@ function customLetters(look) {
   const { recipe: r, start } = look, own = { ...r.text }, key = { ...r.key }, active = { ...r.active };
   if (look.font !== start.font) { own.font = look.font; delete key.font; }
   if (look.color !== start.color) { own.color = look.color; delete own.gradient; }
-  if (look.highlight !== start.highlight) {
+  let { mark } = r;
+  if (look.highlight !== start.highlight && look.paints) { // the colour lies behind the word, so the word has to be readable on it
+    const ink = isLight(look.highlight) ? "#101114" : "#ffffff";
+    if (look.paints === "mark") mark = { ...mark, color: look.highlight };
+    for (const o of [key, active]) {
+      if (look.paints === "box" && o.box) { o.box = { ...o.box, color: look.highlight }; o.color = ink; }
+      if (look.paints === "mark" && mark.type === "marker" && o.color) o.color = ink;
+    }
+  } else if (look.highlight !== start.highlight) {
     for (const o of [key, active]) if (o.color || o.gradient) { o.color = look.highlight; delete o.gradient; }
   }
   if (look.upper !== start.upper) { own.upper = look.upper; delete key.upper; }
   if (look.glow !== start.glow) for (const o of [own, key, active]) if (o.glow || o === own) o.glow = { ...o.glow, strength: look.glow * (start.glow ? (o.glow?.strength || 0) / start.glow : 1) };
-  return { own, key: { ...own, ...(key.color && !key.gradient ? { gradient: undefined } : {}), ...key }, active };
+  return { own, key: { ...own, ...(key.color && !key.gradient ? { gradient: undefined } : {}), ...key }, active, mark };
 }
 
 function drawCustom(ctx, cap, look, W, H, t, part) {
   if (part === "front") return; // behind the person all of it is at the back
-  const { recipe: r } = look, { own, key, active } = customLetters(look), list = cap.chunk.words, short = Math.min(W, H), maxW = W * r.width;
+  const { own, key, active, mark } = customLetters(look), r = { ...look.recipe, mark }, list = cap.chunk.words, short = Math.min(W, H), maxW = W * r.width;
   let k = strongest(list);
   if (k < 0) k = list.reduce((a, w, i) => (w.word.length > list[a].word.length ? i : a), 0);
   const font = (st, size) => {
@@ -503,7 +512,8 @@ function drawWord(ctx, o, x, y, r, font, t, k, now) {
   ctx.globalAlpha *= (st.opacity ?? 1) * (r.enter === "none" || r.enter === "type" ? 1 : q);
   ctx.translate(x, y + mid);
   if (st.tilt) ctx.rotate((st.tilt * Math.PI) / 180);
-  if (r.enter === "rise") ctx.translate(0, (1 - q) * size * 0.6);
+  if (r.enter === "blur" && p < 1) { ctx.translate(0, (1 - q) * size * 0.12); ctx.filter = `blur(${((1 - q) * size * 0.14).toFixed(1)}px)`; }
+  else if (r.enter === "rise") ctx.translate(0, (1 - q) * size * 0.6);
   else if (r.enter === "drop") ctx.translate(0, (q - 1) * size * 0.8);
   else if (r.enter === "slide") ctx.translate((q - 1) * size, 0);
   else if (r.enter === "pop") ctx.scale(0.5 + 0.5 * spring(p), 0.5 + 0.5 * spring(p));
