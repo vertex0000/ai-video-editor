@@ -73,7 +73,7 @@ class Preview {
       const frame = document.createElement("canvas"), said = this.words.slice(item.words?.[0], (item.words?.[1] ?? -1) + 1), big = item.big && this.words[item.big[0]] && [this.words[item.big[0]][1] - o.start, (this.words[item.big[1]] || this.words[item.big[0]])[2] - o.start];
       frame.width = W; frame.height = H;
       frame.getContext("2d").drawImage(ctx.canvas, 0, 0);
-      const g = { ...item, kit: this.kit, start: o.start, end: o.end + 0.3, big };
+      const g = { ...item, room: "real", kit: this.kit, start: o.start, end: o.end + 0.3, big };
       await loadFonts("Aa", kitFonts(g));
       drawShot(ctx, !personReady() && cutsOut(g) ? { ...g, design: "full" } : g, o.end + 0.2, { frame, person: () => (personReady() ? cutFine(frame) : null), words: said.map(([word, start]) => ({ word, start })) });
     } else if (o.part === "scenes" && item.tpl === "design") { // its words are places in the speech; here everything has already come in

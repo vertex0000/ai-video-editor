@@ -1201,7 +1201,7 @@ function camera(cam, age) {
   }
   return now;
 }
-function drawItems(ctx, { items }, g, th, u, age, image) {
+export function drawItems(ctx, { items }, g, th, u, age, image) {
   const paint = (c, other = "ink") => { const v = c || other; return v[0] === "#" ? v : { main: g.color, ink: th.ink, soft: th.soft, panel: th.panel, bg: th.base, on: th.on }[v]; };
   let nth = 0;
   for (const [i, item] of items.entries()) {

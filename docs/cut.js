@@ -1,6 +1,6 @@
 // The person cut out of a frame, clean enough to stand in front of something else: whole, with a steady edge, and without the light of the old
 // background on hair and shoulders. Used by the shots (see shots.js).
-import { findFineIn, findPerson, fineReady } from "./draw.js?v=33";
+import { findFineIn, findPerson, findThing, fineReady, thingReady } from "./draw.js?v=33";
 
 const SIZE = 640, MOST = 1500; // the longer side it is worked out at; cut-outs that are kept
 const clamp = (v) => Math.min(1, Math.max(0, v));
@@ -134,6 +134,10 @@ export function cutFine(frame, key = "", quick = false, before = "") {
     } else put(p, w, h, k, rough, all, 0);
     whole(p, w, h);
   }
+  return finish(frame, pic, p, w, h, key, close, before);
+}
+/** From a rough mask to the finished cut-out. sure: it is worth remembering. */
+function finish(frame, pic, p, w, h, key, sure, before) {
   const light = new Float32Array(w * h);
   for (let i = 0; i < light.length; i++) light[i] = (pic[i * 4] * 0.3 + pic[i * 4 + 1] * 0.59 + pic[i * 4 + 2] * 0.11) / 255;
   const edge = sharpen(around(around(p, w, h, 2), w, h, 1), light, w, h); // smoothed first: the AI answers in small squares
@@ -141,11 +145,50 @@ export function cutFine(frame, key = "", quick = false, before = "") {
     const d = (light[i] - last.light[i]) / 0.035;
     edge[i] += (last.edge[i] - edge[i]) * 0.65 * Math.exp(-d * d);
   }
-  if (key && close) {
+  if (key && sure) {
     keep(key, edge, w, h);
     last = { key, light, edge };
   }
   return laid(frame, pic, edge, w, h);
+}
+/** How much of the picture a mask covers, and its middle: { share, at: [x, y] }, or null when it is nothing that could stand in front of words. */
+function sizeOf({ data, w, h }) {
+  let n = 0, sx = 0, sy = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[y * w + x] > 0.5) { n++; sx += x; sy += y; }
+  const share = n / (w * h);
+  return share < 0.03 || share > 0.6 ? null : { share, at: [sx / n / w, sy / n / h] };
+}
+/** What stands out in a clip: "person", or [x, y] of the thing at this point, or null. frames: a few moments of it; it has to be there in all of them, in about the same size. */
+export function standsOut(frames, point = null) {
+  const same = (list) => list.every(Boolean) && Math.max(...list.map((o) => o.share)) < 2.5 * Math.min(...list.map((o) => o.share));
+  const seen = frames.map((f) => sizeOf(findPerson(f)));
+  if (same(seen)) { // the quick AI also takes a dog or a monkey for somebody; the finer one only knows people
+    const fine = fineReady() && sizeOf(findFineIn(frames[0], [0, 0, frames[0].width, frames[0].height]) || findPerson(frames[0]));
+    if (!fineReady() || (fine && fine.share > seen[0].share * 0.6)) return "person";
+    point ||= seen[0].at;
+  }
+  if (!point || !thingReady()) return null;
+  let at = point;
+  return same(frames.map((f) => { const o = sizeOf(findThing(f, at)); if (o) at = o.at; return o; })) ? point : null;
+}
+const trails = new Map(); // key of a moment -> where the thing was in it
+/** Like cutFine for the subject of a clip: "person" or the thing at a point. Null when it isn't known, for example while playing. */
+export function cutSubject(frame, what, key, quick = false, before = "") {
+  if (what === "person") return cutFine(frame, key, quick, before);
+  const k = SIZE / Math.max(frame.width, frame.height), w = Math.round(frame.width * k), h = Math.round(frame.height * k);
+  if (!kept.has(key) && (quick || !thingReady())) return null;
+  fit(guide, w, h);
+  guideCtx.imageSmoothingQuality = "high";
+  guideCtx.drawImage(frame, 0, 0, w, h);
+  const pic = guideCtx.getImageData(0, 0, w, h).data;
+  if (kept.has(key)) return laid(frame, pic, bring(key, w, h), w, h);
+  const mask = findThing(frame, trails.get(before) || what), size = sizeOf(mask), p = new Float32Array(w * h);
+  if (!size) return null;
+  if (trails.size > 3000) trails.clear();
+  trails.set(key, size.at);
+  put(p, w, h, k, mask, [0, 0, frame.width, frame.height], 0);
+  whole(p, w, h);
+  return finish(frame, pic, p, w, h, key, true, before);
 }
 /** The edge follows the picture (a guided filter), so hair and shoulders stay sharp. */
 function sharpen(p, I, w, h) {
@@ -218,4 +261,31 @@ function laid(frame, pic, edge, w, h) {
     if (n > w * 0.03) { cut.low = y / h; break; }
   }
   return cut;
+}
+
+const [bare, bareCtx] = canvas(false), [fill, fillCtx] = canvas(false), [patch, patchCtx] = canvas(false);
+/** The frame as if nobody was in it: the place of the person is filled with what is around. Good enough for a dark or soft background. */
+export function emptyRoom(frame, who) {
+  const w = 96, h = Math.max(8, Math.round((96 * frame.height) / frame.width)), W = frame.width, H = frame.height;
+  fit(fill, w, h); fit(patch, w, h); fit(bare, W, H);
+  // the hole, a little larger than the person
+  patchCtx.globalCompositeOperation = "copy";
+  patchCtx.filter = "blur(2px)";
+  patchCtx.drawImage(who, 0, 0, w, h);
+  patchCtx.filter = "none";
+  patchCtx.globalCompositeOperation = "source-over";
+  for (let i = 0; i < 4; i++) patchCtx.drawImage(patch, 0, 0);
+  fillCtx.globalCompositeOperation = "copy";
+  fillCtx.drawImage(frame, 0, 0, w, h);
+  fillCtx.globalCompositeOperation = "destination-out";
+  fillCtx.drawImage(patch, 0, 0);
+  fillCtx.globalCompositeOperation = "destination-over"; // the colours around flow in, from near to far
+  for (const r of [3, 6, 12, 24, 48]) { fillCtx.filter = `blur(${r}px)`; for (let i = 0; i < 3; i++) fillCtx.drawImage(fill, 0, 0); }
+  fillCtx.filter = "none";
+  patchCtx.globalCompositeOperation = "source-in";
+  patchCtx.drawImage(fill, 0, 0);
+  bareCtx.imageSmoothingQuality = "high";
+  bareCtx.drawImage(frame, 0, 0);
+  bareCtx.drawImage(patch, 0, 0, W, H);
+  return bare;
 }

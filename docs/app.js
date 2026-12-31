@@ -5,7 +5,7 @@ import {
 import { FONTS, loadFonts, drawCaption, drawSecond, drawBigWord, drawCard, loadPerson, loadThing, personReady, fineReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=33";
 import { TRANSITIONS, drawTransition } from "./transitions.js?v=33";
 import { ICONS } from "./icons.js?v=33";
-import { CAMERAS, KITS, SHOTS, canDepth, depthOf, drawShot, kitFonts, cutFine, cutsOut, hasCut } from "./shots.js?v=33";
+import { CAMERAS, KITS, MARKS, ROOMS, SHOTS, canDepth, depthOf, drawShot, kitFonts, cutFine, cutSubject, cutsOut, hasCut, isOwn, layersOf, markOf, nameOfLayer, standsOut, wordsOfLayer } from "./shots.js?v=33";
 import { DEVICES, MATERIALS, MOVES3D, load3d, no3d, ready3d } from "./depth.js?v=33";
 import { THEMES, TEMPLATES, BACKS, colours, drawScene } from "./scenes.js?v=33";
 import { place as scenery } from "./place.js?v=33";
@@ -243,8 +243,34 @@ async function findDepth() {
     saveSoon();
   } catch (err) { console.warn("3D camera:", err); } // the shot then comes closer as a whole
 }
-const withCuts = () => P.graphics.some((g) => g.tpl === "shot" && cutsOut(g) && !g.off);
-const needsPerson = () => stackBehind() || P.clips.some((c) => usesPerson(gradeOf(c))) || P.graphics.some((g) => (g.behind || (g.tpl === "shot" && cutsOut(g))) && !g.off);
+/** The clip that lies under a shot, if its words are set into it. */
+const clipIn = (g) => { const roll = rollAt(P.graphics, (g.start + g.end) / 2); return roll?.way ? roll : null; };
+const setBehind = (g) => ["behind", "far"].includes(g.design) || !!g.layers?.some((o) => o.behind);
+/** Words can stand behind what a clip shows, once it is known what that is. It is looked for at three moments, once; the answer stays with the clip. */
+async function findSubjects() {
+  const list = P.graphics.filter((g) => g.roll && g.way && !g.off && g.subject === undefined && hasRoll(g.roll) && P.graphics.some((o) => o.tpl === "shot" && !o.off && setBehind(o) && clipIn(o)?.id === g.id));
+  if (!list.length) return;
+  try {
+    await Promise.all([loadPerson(true), loadThing()]);
+    const found = new Map();
+    for (const g of list) {
+      const frames = [], W = view.width, H = view.height;
+      for (const k of isPhoto(g.roll) ? [0.5] : [0.15, 0.5, 0.85]) {
+        const t = g.start + (g.end - g.start) * k, c = document.createElement("canvas");
+        c.width = W; c.height = H;
+        await seekRoll(g, t);
+        drawRoll(c.getContext("2d"), g, W, H, t);
+        frames.push(c);
+      }
+      found.set(g.id, standsOut(frames, g.thing));
+    }
+    for (const g of P.graphics) if (found.has(g.id)) g.subject = found.get(g.id);
+    saveSoon();
+  } catch (err) { console.warn("Clip:", err); } // the words then stand in front
+  repaint();
+}
+const withCuts = () => P.graphics.some((g) => (g.tpl === "shot" && cutsOut(g) && !g.off) || (g.roll && g.subject === "person"));
+const needsPerson = () => stackBehind() || P.clips.some((c) => usesPerson(gradeOf(c))) || P.graphics.some((g) => (g.behind || (g.tpl === "shot" && cutsOut(g)) || (g.roll && g.subject === "person")) && !g.off);
 function startPerson() {
   return loadPerson(withCuts()).then(repaint, (err) => {
     console.error(err);
@@ -402,10 +428,15 @@ function paint(player, t, clip) {
   const tr = shot ? null : transitionAt(t);
   if (tr && stillKey === keyOf(tr.prev)) drawTransition(ctx, tr.type, still, tr.p, W, H, P.trColor, mine.get(tr.type) || shared.get(tr.type) || gone.get(tr.type));
 
-  if (roll) pose(ctx, roll, t, W, H, (to, o) => drawRoll(to, o, W, H, t));
+  const far = roll && shot && roll.way === "room" && personReady() && ["stack", "behind", "far"].includes(shot.design); // the clip stands behind the person
+  if (far) {
+    if (farRoom.width !== W || farRoom.height !== H) { farRoom.width = W; farRoom.height = H; }
+    farCtx.clearRect(0, 0, W, H);
+    pose(farCtx, roll, t, W, H, (to, o) => drawRoll(to, o, W, H, t));
+  } else if (roll) pose(ctx, roll, t, W, H, (to, o) => drawRoll(to, o, W, H, t));
   const draw = (g) => pose(ctx, g, t, W, H, (to, o) => drawerOf(o)(to, o, t, W, H));
   const person = (capBehind || scene?.behind || (!roll && shown.some((g) => g.behind))) && personReady() ? cutOutPerson(view, !!scene?.behind) : null;
-  if (shot) paintShot(shot, t, !!roll, clip, second);
+  if (shot) paintShot(shot, t, far ? null : roll, far ? farRoom : null, clip, second);
   else if (scene) pose(ctx, scene, t, W, H, (to, o) => drawScene(to, P.graphics.some((g) => g.tpl === "shot") ? { ...o, cut: true } : o, t, W, H, pictures.get(o.image)));
   shown.filter((g) => g.behind).forEach(draw);
   if (capBehind) drawCaption(ctx, cap, spoken(sized(look, cap), cap), W, H, t, "back");
@@ -440,27 +471,41 @@ function secondLine(cap, style, t) {
 }
 
 const shotFrame = document.createElement("canvas"), shotCtx = shotFrame.getContext("2d");
-/** A whole shot: what is on the canvas becomes a part of it. */
-function paintShot(g, t, plain, clip, src) {
+const farRoom = document.createElement("canvas"), farCtx = farRoom.getContext("2d");
+let shotNow = null; // what the shot on the canvas was made of, to find out where its layers are
+/** A whole shot: what is on the canvas becomes a part of it. roll: the clip that is on it in place of the speaker. room: a clip behind the person. */
+function paintShot(g, t, roll, room, clip, src) {
   if (shotFrame.width !== view.width || shotFrame.height !== view.height) { shotFrame.width = view.width; shotFrame.height = view.height; }
   shotCtx.drawImage(view, 0, 0);
-  const before = P.graphics.find((o) => o.tpl === "shot" && !o.off && Math.abs(o.end - g.start) < 0.05) || null, one = !personReady() && cutsOut(g) ? { ...g, design: "full" } : g; // until the AI is there
-  drawShot(ctx, one, t, { frame: shotFrame, person: () => (personReady() ? cutFine(shotFrame, cutKey(clip, src), !!run) : null), words: shotWords(g), before, plain });
+  const before = P.graphics.find((o) => o.tpl === "shot" && !o.off && Math.abs(o.end - g.start) < 0.05) || null, one = !personReady() && cutsOut(g) ? { ...g, design: "full", layers: undefined } : g; // until the AI is there
+  const stands = !!roll?.way && !!roll.subject && setBehind(g), key = stands && rollKey(roll, t);
+  const parts = {
+    frame: shotFrame, words: shotWords(g), before, plain: !!roll, inside: !!roll?.way, stands, room, size: [view.width, view.height],
+    person: () => (personReady() ? cutFine(shotFrame, cutKey(clip, src), !!run, cutKey(clip, src, -1)) : null),
+    subject: () => (stands && (roll.subject !== "person" || personReady()) ? cutSubject(shotFrame, roll.subject, key, !!run, rollKey(roll, t, -1)) : null),
+  };
+  shotNow = { id: g.id, t, one, parts };
+  drawShot(ctx, one, t, parts);
+}
+/** Which moment of a clip this is, for its cut-out. by: so many pictures later. */
+function rollKey(roll, t, by = 0) {
+  const n = isPhoto(roll.roll) ? 0 : Math.round((t - roll.start) * 25), key = (i) => `${roll.roll}:${roll.skip || 0}:${i}:${view.width}x${view.height}:${JSON.stringify([roll.focus, roll.x, roll.y, roll.scale, roll.rotate, roll.keys, roll.subject])}`;
+  return (run && !by ? [0, -1, 1, -2, 2, -3, 3].map((d) => key(n + d)).find(hasCut) : "") || key(n + by);
 }
 /** The cut-out of a moment is kept, so that playing and exporting are smooth. */
-function cutKey(clip, src) {
-  const n = Math.round(src * 25), key = (i) => `${clip?.mediaId}:${i}:${view.width}x${view.height}:${P.focus}`;
-  return (run ? [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6].map((d) => key(n + d)).find(hasCut) : "") || key(n);
+function cutKey(clip, src, by = 0) {
+  const n = Math.round(src * 25) + by, key = (i) => `${clip?.mediaId}:${i}:${view.width}x${view.height}:${P.focus}`;
+  return (run && !by ? [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6].map((d) => key(n + d)).find(hasCut) : "") || key(n);
 }
 /** Cut the person out of every picture that needs it, before the video is recorded in real time. */
 async function cutAhead() {
-  const list = P.graphics.filter((g) => g.tpl === "shot" && cutsOut(g) && !g.off && !rollAt(P.graphics, (g.start + g.end) / 2)), all = list.reduce((s, g) => s + g.end - g.start, 0);
+  const covered = (g) => rollAt(P.graphics, (g.start + g.end) / 2), list = P.graphics.filter((g) => { const roll = g.tpl === "shot" && !g.off && covered(g); return g.tpl === "shot" && !g.off && (roll ? (roll.way === "room" && cutsOut(g)) || (roll.way && roll.subject && setBehind(g)) : cutsOut(g)); }), all = list.reduce((s, g) => s + g.end - g.start, 0);
   let done = 0;
   for (const g of list) {
     for (let t = g.start; t < g.end; t += 1 / 25) {
       if (!$("exportDialog").open) return;
-      const at = locate(P.clips, t);
-      if (at && !hasCut(cutKey(at.clip, slowSrc(at.clip, at.src)))) await show(t);
+      const at = locate(P.clips, t), roll = rollAt(P.graphics, t);
+      if (at && !hasCut(roll && roll.way !== "room" ? rollKey(roll, t) : cutKey(at.clip, slowSrc(at.clip, at.src)))) await show(t);
       $("exportBar").value = (done + t - g.start) / all;
     }
     done += g.end - g.start;
@@ -498,6 +543,13 @@ function movable() {
   const caption = (part) => add({ cap, part }, boundsOf((c, W, H) => drawCaption(c, cap, sized(look, cap), W, H, cap.chunk.end, part)));
   const graphic = (g) => add({ g }, boundsOf((c, W, H) => pose(c, g, T, W, H, (to, o) => (o.move ? drawTitle(to, { ...o, still: true }, T, W, H) : drawerOf(o)(to, o, T, W, H)), true)));
   const place = (g, more) => boundsOf((c, W, H) => pose(c, g, T, W, H, (to, o) => drawScene(to, { ...o, ...more }, T, W, H, pictures.get(o.image), true), true));
+  if (comp && scene?.id === comp && scene.tpl === "shot") {
+    if (shotNow?.id === comp && shotNow.one.id === comp) layersOf(scene).forEach((o, i) => {
+      if (o.off || nameOfLayer(scene, o, shotNow.parts.words) === "") return;
+      add({ g: scene, i }, o.type === "room" ? [0, 0, 1, 1] : boundsOf((c, W, H) => drawShot(c, { ...shotNow.one, layers: [{ ...o, opacity: 1, ...(o.keys && { keys: { ...o.keys, opacity: [] } }) }, ...layersOf(scene).filter((q) => q !== o && isOwn(q)).map((q) => ({ ...q, off: true }))] }, shotNow.t, { ...shotNow.parts, bare: true, size: [W, H] })));
+    });
+    return (boxes = list.reverse());
+  }
   if (comp) { // inside a motion graphic only its layers can be moved
     if (scene?.id === comp && itemsOf(scene)) itemsOf(scene).forEach((_, i) => add({ g: scene, i }, place(scene, { only: i })));
     return (boxes = list.reverse());
@@ -555,7 +607,11 @@ view.addEventListener("pointerdown", (e) => {
   if (run) { stop(); return show(T); }
   if (colour.press(e)) return;
   const o = under(e);
-  if (!o) return select(null);
+  if (!o) { // twice on a shot opens its layers
+    const { scene } = onScreen(T);
+    if (!comp && scene?.tpl === "shot" && twice(scene.id)) return enter(scene);
+    return select(null);
+  }
   e.preventDefault();
   pickedPart = o.part ?? null;
   if (!isPicked(o)) select(o.i !== undefined ? { type: "part", id: o.i } : o.g ? { type: "graphic", id: o.g.id } : pickCap(o.cap.chunk));
@@ -1440,7 +1496,7 @@ function dragCaption(e, cap, grip) {
 const KEYFRAMES = true; // the stopwatches, U, F9 and the menu entries
 let comp = null; // the id of the motion graphic that is open
 const openGraphic = () => (comp ? P.graphics.find((g) => g.id === comp) : null);
-const itemsOf = (g) => (g.recipe || TEMPLATES[g.tpl]?.recipe)?.items;
+const itemsOf = (g) => (g.tpl === "shot" ? layersOf(g) : (g.recipe || TEMPLATES[g.tpl]?.recipe)?.items);
 const brief = new Set(); // ids of unfolded layers that show only what has keyframes
 let hotKeys = []; // the selected keyframes: { id, ks: "x,y", t }
 
@@ -1451,7 +1507,8 @@ function ownerOf(id, write) {
   const inside = id.startsWith("in:"), g = inside ? openGraphic() : P.graphics.find((o) => o.id === id);
   if (!g) return {};
   if (!inside) return { o: g, g, at: nowIn(g), speed: 1, real: (t) => g.start + t, put: (o) => { setNow(g, o, nowIn(g)); g.auto = false; } };
-  if (write && !g.recipe) g.recipe = { ...structuredClone(TEMPLATES[g.tpl].recipe), items: TEMPLATES[g.tpl].recipe.items.map((o, n) => ({ ...structuredClone(o), n })) }; // from here on this graphic has its own
+  if (write && g.tpl === "shot") g.layers ||= structuredClone(layersOf(g));
+  else if (write && !g.recipe) g.recipe = { ...structuredClone(TEMPLATES[g.tpl].recipe), items: TEMPLATES[g.tpl].recipe.items.map((o, n) => ({ ...structuredClone(o), n })) }; // from here on this graphic has its own
   const part = +id.slice(3), o = itemsOf(g)[part], speed = g.speed || 1, at = nowIn(g) * speed;
   const put = (next) => {
     const was = { x: o.x, y: o.y };
@@ -1564,7 +1621,7 @@ function twice(id) {
 }
 function enter(g) {
   if (!g || !layered()) return;
-  if (g.tpl && g.tpl !== "shot") openComp(g.id); else if (g.text !== undefined) toText();
+  if (g.tpl) openComp(g.id); else if (g.text !== undefined) toText();
 }
 function toText() {
   openPanel("props");
@@ -1619,7 +1676,8 @@ const textAt = (g, i) => itemsOf(g).slice(0, i).filter((o) => o.type === "text")
 function partsOf(g) {
   const items = itemsOf(g), flat = (t) => String(t || "").replace(/\s+/g, " ").trim();
   if (!items) return (TEMPLATES[g.tpl]?.fields || []).map((k) => ({ id: k, name: (["text", "sub", "lines", "values"].includes(k) && flat(g[k])) || FIELD_NAMES[k] || k, icon: ["text", "sub", "lines", "values"].includes(k) ? "text" : k.startsWith("icon") ? "word" : "motion", kind: "gfx", start: g.start, end: g.end }));
-  const speed = g.speed || 1;
+  const speed = g.speed || 1, named = (o) => (g.tpl === "shot" ? nameOfLayer(g, o, shotWords(g)) : null);
+  if (g.tpl === "shot") return items.map((o, i) => { const name = named(o); return { id: i, item: o, name: name ?? (o.type === "text" ? flat(o.text) || "Text" : PART_NAMES[o.type]), icon: ["words", "text"].includes(o.type) ? "text" : o.type === "person" || o.type === "room" ? "film" : "motion", kind: ["words", "text"].includes(o.type) ? "gfx" : o.type === "person" || o.type === "room" ? "vid" : "scene", start: Math.min(g.end - 0.05, g.start + (o.at || 0) / speed), end: Math.min(g.end, g.start + (o.until ?? Infinity) / speed) }; }).filter((p) => p.name).reverse();
   return items.map((o, i) => ({
     id: i, item: o, name: (o.type === "text" ? flat(g.texts?.[textAt(g, i)] ?? o.text) || "Text" : PART_NAMES[o.type]), icon: o.type === "text" ? "text" : o.type === "icon" ? "word" : "motion", kind: o.type === "text" ? "gfx" : "scene",
     start: Math.min(g.end - 0.05, g.start + o.at / speed), end: Math.min(g.end, g.start + (o.until ?? Infinity) / speed),
@@ -1661,7 +1719,7 @@ function removePart() {
   change(() => {
     const { g } = ownerOf(`in:${p.id}`, true), nth = textAt(g, p.id);
     if (p.item.type === "text" && g.texts) g.texts = g.texts.toSpliced(nth, 1);
-    g.recipe.items.splice(p.id, 1);
+    itemsOf(g).splice(p.id, 1);
     g.auto = false;
     selected = null;
     for (const set of [unfolded, brief]) for (const id of [...set]) if (id.startsWith("in:")) set.delete(id); // the others have new numbers
@@ -1674,17 +1732,18 @@ function renderPartProps() {
   if (key === propsKey && box.contains(document.activeElement)) return;
   propsKey = key;
   const at = box.scrollTop, now = moved(g, nowIn(g));
-  if (!p?.item || p.item.type === "image") sceneProps(box, now, p ? (p.item ? "image" : p.id) : undefined);
+  if (g.tpl === "shot" && p && ["room", "person", "words"].includes(p.item.type)) shotLayerProps(box, g, p);
+  else if (!p?.item || p.item.type === "image") sceneProps(box, now, p ? (p.item ? "image" : p.id) : undefined);
   else {
     const id = `in:${p.id}`, o = moved(p.item, ownerOf(id).at), nth = textAt(g, p.id), th = colours(g), names = Object.fromEntries(Object.keys(ICONS).map((k) => [k, k[0].toUpperCase() + k.slice(1).replaceAll("-", " ")]));
     const put = (next, k) => change(() => ownerOf(id, true).put(next), `in${comp}${p.id}${k}`), redo = (next) => rebuild(() => ownerOf(id, true).put(next));
-    const tokens = { main: g.color, ink: th.ink, soft: th.soft, panel: th.panel, bg: th.base, on: th.on }, was = o.color || o.gradient?.[0] || { box: "panel", text: "ink", icon: "ink" }[o.type] || "main";
+    const tokens = { main: g.tpl === "shot" ? g.accent || KITS[g.kit].accent : g.color, ink: th.ink, soft: th.soft, panel: th.panel, bg: th.base, on: th.on }, was = o.color || o.gradient?.[0] || { box: "panel", text: "ink", icon: "ink" }[o.type] || "main";
     const slide = (name, k, min, max, step) => slider(name, o[k] ?? BASE[k] ?? 0, (v) => put({ [k]: v }, k), min, max, step);
     box.replaceChildren(
       el("h2", "", p.name),
       effect({ id: "part", name: o.type === "text" ? "Text" : PART_NAMES[o.type], on: !o.off, toggle: (on) => redo({ off: !on }), remove: removePart, removes: "Delete layer" },
         ...(o.type === "text" ? [
-          field("Text", input("textarea", g.texts?.[nth] ?? o.text, (v) => change(() => { const { g: to } = ownerOf(id, true); to.texts = (to.texts || itemsOf(to).filter((i) => i.type === "text").map((i) => i.text)).with(nth, v); to.auto = false; }, `in${comp}text${nth}`))),
+          field("Text", input("textarea", g.texts?.[nth] ?? o.text, (v) => change(() => { const { g: to, o: own } = ownerOf(id, true); if (to.tpl === "shot") { own.text = v; to.auto = false; return; } to.texts = (to.texts || itemsOf(to).filter((i) => i.type === "text").map((i) => i.text)).with(nth, v); to.auto = false; }, `in${comp}text${nth}`))),
           field("Font", choice(listOf(FONTS), o.font, (v) => put({ font: v }, "font"))), slide("Letter size", "size", 0.02, 0.6)] : []),
         ...(o.type === "icon" ? [field("Icon", choice(names, o.icon, (v) => put({ icon: v }, "icon")))] : []),
         ...(["bar", "ring"].includes(o.type) ? [slide("How full", "value", 0, 1)] : []),
@@ -2079,7 +2138,8 @@ function rollProps(box, s) {
     el("h2", "", isPhoto(s.roll) ? "Photo over the video" : "Clip over the video"),
     effect({ id: "main", name: isPhoto(s.roll) ? "Photo" : "Clip", on: !s.off, toggle: (on) => redo({ off: !on }), remove: removeSelected, removes: "Delete clip" },
       ...(isPhoto(s.roll) ? [] : [slider("Starts at (seconds)", s.skip || 0, (v) => put({ skip: v }, "skip"), 0, Math.max(0.1, rollLength(s.roll) - 0.5), 0.1)]),
-      slider("Left to right", s.focus ?? 0.5, (v) => put({ focus: v }, "focus"), 0, 1)),
+      slider("Left to right", s.focus ?? 0.5, (v) => put({ focus: v, ...(s.subject !== undefined && { subject: undefined }) }, "focus"), 0, 1),
+      ...(P.graphics.some((g) => g.tpl === "shot") ? [field("Together with a shot", choice({ "": "Covers the picture", words: "The words are set into it", room: "Stands behind the person" }, s.way || "", (v) => { put({ way: v || undefined, auto: false }, "way"); findSubjects(); }))] : [])),
     el("p", "hint", "Drag it on the timeline to move it, and its edges to make it shorter or longer. The voice goes on under it."),
   );
   if (s.page && isPhoto(s.roll)) box.append(credit({ ...s, id: s.roll }));
@@ -2177,6 +2237,42 @@ function artField(s, put) {
   };
   return box;
 }
+/** One layer of a shot: how it looks, when it is there, and where. */
+function shotLayerProps(box, g, p) {
+  const id = `in:${p.id}`, o = moved(p.item, ownerOf(id).at), long = Math.round((g.end - g.start) * 100) / 100, single = p.item.type === "words" && !isOwn(p.item) ? wordsOfLayer(g, p.item, shotWords(g)) : [];
+  const put = (next, k) => change(() => ownerOf(id, true).put(next), `in${comp}${p.id}${k}`), redo = (next) => rebuild(() => ownerOf(id, true).put(next)), slide = (name, k, min, max, step) => slider(name, o[k] ?? BASE[k] ?? 0, (v) => put({ [k]: v }, k), min, max, step);
+  const split = () => rebuild(() => { // every word gets a layer of its own, with what they had in common
+    const { g: to, o: own, part } = ownerOf(id, true);
+    to.layers.splice(part + 1, 0, ...single.map((w) => ({ ...structuredClone(own), part: w })));
+    to.auto = false;
+  });
+  box.replaceChildren(
+    el("h2", "", p.name),
+    effect({ id: "part", name: p.item.type === "words" ? "Words" : p.name, on: !p.item.off, toggle: (on) => redo({ off: !on }), remove: removePart, removes: "Delete layer" },
+      ...(p.item.type === "words" ? [
+        field("Stands", choice({ "": "As the design has it", front: "In front of the person", back: "Behind the person" }, p.item.behind === undefined ? "" : p.item.behind ? "back" : "front", (v) => { put({ behind: v ? v === "back" : undefined }, "behind"); if (v === "back") { rollAt(P.graphics, T) && forgetSubject(rollAt(P.graphics, T)); findSubjects(); } })),
+        ...(isOwn(p.item) ? [] : [field("Font", choice({ "": "As the look has it", ...listOf(FONTS) }, p.item.font || "", (v) => put({ font: v || undefined }, "font")))]),
+        field("Colour", input("color", p.item.color || (p.item.part === "big" ? g.accent || KITS[g.kit].accent : KITS[g.kit].ink), (v) => put({ color: v }, "color")), true),
+        ...(single.length > 1 ? [button("Split into single words", split, "btn block")] : [])] : [])),
+    effect({ id: "when", name: "Timing" },
+      slider("Comes after (seconds)", p.item.at || 0, (v) => put({ at: Math.min(v, (p.item.until ?? long) - 0.1) }, "at"), 0, long, 0.05),
+      slider("Goes after (seconds)", p.item.until ?? long, (v) => put({ until: v > long - 0.02 ? undefined : Math.max(v, (p.item.at || 0) + 0.1) }, "until"), 0, long, 0.05)),
+    effect({ id: "place", name: "Transform", reset: () => redo(startOfPart(ownerOf(id))) },
+      slide("Left to right", "x", -1, 1), slide("Up and down", "y", -1, 1), slide("Scale", "scale", 0.05, 4), slide("Rotation", "rotate", -180, 180), slide("Opacity", "opacity", 0, 1)),
+    ...(p.item.type === "words" ? [el("p", "hint", "The words are what is being said. Change them in the captions.")] : []),
+  );
+}
+const forgetSubject = (roll) => { const own = P.graphics.find((g) => g.id === roll.id); if (own?.subject === null) delete own.subject; };
+/** Put a circle, a line, a label or a number on a shot, as a layer of its own. */
+function addMark(g, kind) {
+  change(() => {
+    const own = P.graphics.find((o) => o.id === g.id);
+    own.layers = [...structuredClone(layersOf(own)), markOf(kind, { from: Math.round(nowIn(own) * 20) / 20, kit: own.kit }, view.width, view.height)];
+    own.auto = false;
+  });
+  if (comp !== g.id) openComp(g.id);
+  select({ type: "part", id: layersOf(openGraphic()).length - 1 });
+}
 /** A whole shot: its design, its huge words, and the look that all shots share. */
 function shotProps(box, s) {
   const { put, redo } = putOn(s.id), said = shotWords(s), at = (w) => w.start - s.start, chosen = said.filter((w) => s.big && at(w) >= s.big[0] - 0.03 && at(w) < s.big[1] - 0.03);
@@ -2193,8 +2289,12 @@ function shotProps(box, s) {
         show(T);
       }))] : []),
       field("Person stands", choice({ left: "Left", right: "Right" }, s.side, (v) => put({ side: v, auto: false }, "side"))),
+      field("Behind the person", choice(Object.fromEntries(Object.entries(ROOMS).map(([k, o]) => [k, o.label])), s.room || "soft", (v) => put({ room: v, auto: false }, "room"))),
       field("Huge words from", choice(names, String(first), (v) => pick(+v, Math.max(+v, last)))),
       ...(chosen.length ? [field("to", choice(Object.fromEntries(said.slice(first, first + 4).map((w, i) => [first + i, w.word])), String(last), (v) => pick(first, +v)))] : [])),
+    ...(layered() ? [effect({ id: "layers", name: "Layers", ...(s.layers && { reset: () => redo({ layers: undefined }) }) },
+      ...(comp === s.id ? [] : [button("Open the layers of this shot", () => openComp(s.id), "btn block")]),
+      field("Add on top", choice({ "": "Choose", ...MARKS }, "", (v) => v && addMark(s, v))))] : []),
     effect({ id: "colours", name: "Look of all shots", reset: () => all({ kit: "studio", accent: null }) },
       field("Look", choice(Object.fromEntries(Object.entries(KITS).map(([k, o]) => [k, o.label])), s.kit, (v) => all({ kit: v, accent: null }))),
       colourRow("Colour", ["#ffd21f", "#ff4b2b", "#4f8dff", "#ffc9a3", "#3ddc97", "#c9a7ff"], s.accent || KITS[s.kit].accent, (v) => all({ accent: v }))),
@@ -2342,6 +2442,7 @@ function splitItem(ref) {
     const rest = { ...structuredClone(s), id: uid(), start: T, auto: false };
     if (s.roll) rest.skip = (s.skip || 0) + T - s.start;
     slideKeys(rest, s.start - T);
+    for (const o of rest.layers || []) { o.at = Math.max(0, (o.at || 0) + s.start - T); if (o.until !== undefined) o.until = Math.max(0.05, o.until + s.start - T); slideKeys(o, s.start - T); }
     delete rest.from;
     Object.assign(s, { end: T, auto: false });
     P.graphics.splice(P.graphics.indexOf(s) + 1, 0, rest);
@@ -3073,11 +3174,11 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
     P.graphics = [
       ...P.graphics,
       ...items.big.filter(wanted).map(({ y: at = y, film: _f, ...o }) => makeWord(at, { color: "#ffffff", echo: false, ...o })),
-      ...items.broll.filter(wanted).map(({ film: _f, search, clip, stock, picture, photo: _p, ...o }) => ({ id: uid(), text: search || "Your clip", roll: picture || (stock ? `stock-${stock}` : photoIds.get(clip)), ...o })).filter((g) => hasRoll(g.roll))
+      ...items.broll.filter(wanted).map(({ film: _f, search, clip, stock, picture, photo: _p, ...o }) => ({ id: uid(), text: search || "Your clip", ...(items.beats.length && { way: "words" }), roll: picture || (stock ? `stock-${stock}` : photoIds.get(clip)), ...o })).filter((g) => hasRoll(g.roll))
         .map((g) => ({ ...g, end: Math.min(g.end, g.start + Math.max(1, rollLength(g.roll) - 0.05)) })),
       ...items.icons.filter(wanted).map(({ film: _f, ...o }) => makeCard({ color, ...o })),
       ...items.scenes.filter(wanted).map((o) => (o.tpl === "design" ? designed(o) : o)).filter(Boolean).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
-      ...items.beats.filter(wanted).map(({ film: _f, ...o }) => makeScene({ tpl: "shot", kit: KITS[set] ? set : "studio", accent: [accent, given.highlight].find(bright) || null, ...(brandLook().font && { font: brandLook().font }), ...o })),
+      ...items.beats.filter(wanted).map(({ film: _f, marks, ...o }) => makeScene({ tpl: "shot", room: "real", kit: KITS[set] ? set : "studio", ...(marks?.length && { layers: [...structuredClone(layersOf({})), ...marks.map((k) => markOf(k.type, { ...k, kit: set }, view.width, view.height))] }), accent: [accent, given.highlight].find(bright) || null, ...(brandLook().font && { font: brandLook().font }), ...o })),
       ...items.sounds.filter(wanted).map(({ film: _f, ...o }) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
       ...(music && !off.has("sounds") && !song?.mine && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ start: 0, end: total, duck: true, auto: true, from: "music", ...(song ? { sound: song.name, song: { from: song.from, mood: music }, vol: 0.5 } : { sound: plainLoop(music), vol: 0.12 }) })] : []),
     ].sort((a, b) => a.start - b.start);
@@ -3086,6 +3187,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   });
   await loadLooks();
   await findDepth();
+  await findSubjects();
   undoStack.length = Math.min(depth, undoStack.length);
   undoStack.push(before);
   for (const { m, id, plan, like } of edits) made.set(m.id, { id, plan, like });
