@@ -1,5 +1,5 @@
 // The brand kit: logo, colour and font, given once and kept in this browser. Every new edit takes them.
-import { FONTS } from "./draw.js?v=32";
+import { FONTS } from "./draw.js?v=33";
 
 const KEY = "ai-video-editor-brand";
 export const brand = { on: false, name: "", color: "", font: "", logo: "", where: "corner" };

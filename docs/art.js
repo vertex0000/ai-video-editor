@@ -1,7 +1,7 @@
 // The pictures on icon cards: coloured ones (emoji:lion), app logos (logo:instagram), and ones that Claude drew for a video.
 // A drawing is only shapes, colours and numbers. Everything in it is checked here again; it is never read as HTML or SVG code.
-import { EMOJI, LOGOS } from "./pictures.js?v=32";
-import { ICONS } from "./icons.js?v=32";
+import { EMOJI, LOGOS } from "./pictures.js?v=33";
+import { ICONS } from "./icons.js?v=33";
 
 const images = new Map(); // name -> { image } once it is there
 const BOX = 100;

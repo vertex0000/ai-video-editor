@@ -1,15 +1,15 @@
 // Looks that a person adds by pasting code: caption styles, motion scenes and transitions.
 // The code is a list of settings (JSON). It is read and checked here and never run as a program.
-import { STYLES } from "./core.js?v=32";
-import { FONTS } from "./draw.js?v=32";
-import { isPath, isPicture } from "./art.js?v=32";
-import { ICONS } from "./icons.js?v=32";
-import { TRANSITIONS } from "./transitions.js?v=32";
-import { TEMPLATES, BACKS } from "./scenes.js?v=32";
-import { MOVES } from "./moves.js?v=32";
-import { GRADES, LOGS, SLICES, SLIDERS, FINISH, ZONES } from "./grade.js?v=32";
-import { KEYS, MODES, MOST, TYPES, WINDOWS } from "./nodes.js?v=32";
-import { EFFECTS, FX_MOST } from "./gradefx.js?v=32";
+import { STYLES } from "./core.js?v=33";
+import { FONTS } from "./draw.js?v=33";
+import { isPath, isPicture } from "./art.js?v=33";
+import { ICONS } from "./icons.js?v=33";
+import { TRANSITIONS } from "./transitions.js?v=33";
+import { TEMPLATES, BACKS } from "./scenes.js?v=33";
+import { MOVES } from "./moves.js?v=33";
+import { GRADES, LOGS, SLICES, SLIDERS, FINISH, ZONES } from "./grade.js?v=33";
+import { KEYS, MODES, MOST, TYPES, WINDOWS } from "./nodes.js?v=33";
+import { EFFECTS, FX_MOST } from "./gradefx.js?v=33";
 
 // ---------- what may be in a recipe ----------
 // Each rule takes (value, path, problems) and gives back a safe value. A wrong value is reported and left out.

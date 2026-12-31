@@ -1,8 +1,8 @@
 // Real 3D graphics: thick letters, a phone or laptop that shows the video, a card with a photo, bars and icons, under one studio light.
 // Everything is worked out from the time alone, so that the preview, the stills and the export show the same.
-import { FONTS, isLight } from "./draw.js?v=32";
-import { drawArt } from "./art.js?v=32";
-import { ICONS } from "./icons.js?v=32";
+import { FONTS, isLight } from "./draw.js?v=33";
+import { drawArt } from "./art.js?v=33";
+import { ICONS } from "./icons.js?v=33";
 
 export const MATERIALS = { metal: "Metal", gloss: "Gloss", glass: "Glass", matte: "Matte" };
 export const MOVES3D = { orbit: "Round it slowly", push: "Slowly closer", rise: "From below", still: "Stand still" };
@@ -11,7 +11,7 @@ export const DEVICES = { phone: "Phone", laptop: "Laptop", tablet: "Tablet" };
 let T3 = null, loading = null, bench = null, broken = false;
 export const ready3d = () => !!bench;
 /** Get the 3D part of the editor; only videos that use it load it. */
-export const load3d = () => (loading ||= import("./three.js?v=32").then((m) => { T3 = m; bench = studio(); }).catch((err) => { console.warn("3D:", err.message || err); broken = true; }));
+export const load3d = () => (loading ||= import("./three.js?v=33").then((m) => { T3 = m; bench = studio(); }).catch((err) => { console.warn("3D:", err.message || err); broken = true; }));
 export const no3d = () => broken; // for example without a graphics card
 
 const clamp = (v) => Math.min(1, Math.max(0, v)), lerp = (a, b, p) => a + (b - a) * p;

@@ -1,36 +1,36 @@
 import {
   STYLES, outputSize, cropRect, detectSilences, silencesFromWords, keepSegments, chunkWords, captionAt, buildSrt,
   uid, clipsLength, clipStart, locate, splitAt, splitAtSource, cutRange, keepInClips, remapItems, timelineWords, retimeText, pickBigWords, zoomAt, skipIds,
-} from "./core.js?v=32";
-import { FONTS, loadFonts, drawCaption, drawSecond, drawBigWord, drawCard, loadPerson, loadThing, personReady, fineReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=32";
-import { TRANSITIONS, drawTransition } from "./transitions.js?v=32";
-import { ICONS } from "./icons.js?v=32";
-import { CAMERAS, KITS, SHOTS, canDepth, depthOf, drawShot, kitFonts, cutFine, cutsOut, hasCut } from "./shots.js?v=32";
-import { DEVICES, MATERIALS, MOVES3D, load3d, no3d, ready3d } from "./depth.js?v=32";
-import { THEMES, TEMPLATES, BACKS, colours, drawScene } from "./scenes.js?v=32";
-import { place as scenery } from "./place.js?v=32";
-import { preparePhoto, previewOf } from "./photo.js?v=32";
-import { drawTry } from "./tryout.js?v=32";
-import { MOVES, drawMove } from "./moves.js?v=32";
-import { buildEdit } from "./auto.js?v=32";
-import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=32";
-import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=32";
-import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=32";
-import { chatId, goTo, hasFile, isOldChat, keepExport, keepWith, listChats, newFile, newFiles, openChat, openFile, saveSoon, showProject } from "./chats.js?v=32";
-import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=32";
-import { cleanSound, isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, reviewEdit, judgeEdit, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=32";
-import { hinglishWords } from "./hinglish.js?v=32";
-import { liveScreen } from "./live.js?v=32";
-import { JOBS } from "./templates.js?v=32";
-import { closeSites, credit, drawPhotos, openSites, searchPhotos, sitePhoto, sitesLine } from "./photosites.js?v=32";
-import { addRoll, addStock, hasRoll, isPhoto, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=32";
-import { follow, rise } from "./level.js?v=32";
-import { momentsOf, shotsOf, sheetsOf } from "./stills.js?v=32";
-import { review } from "./review.js?v=32";
-import { shortsPanel } from "./shorts.js?v=32";
-import { skillsBox } from "./skills.js?v=32";
-import { likedBox, likedGrade, linkIn } from "./reference.js?v=32";
-import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=32";
+} from "./core.js?v=33";
+import { FONTS, loadFonts, drawCaption, drawSecond, drawBigWord, drawCard, loadPerson, loadThing, personReady, fineReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=33";
+import { TRANSITIONS, drawTransition } from "./transitions.js?v=33";
+import { ICONS } from "./icons.js?v=33";
+import { CAMERAS, KITS, SHOTS, canDepth, depthOf, drawShot, kitFonts, cutFine, cutsOut, hasCut } from "./shots.js?v=33";
+import { DEVICES, MATERIALS, MOVES3D, load3d, no3d, ready3d } from "./depth.js?v=33";
+import { THEMES, TEMPLATES, BACKS, colours, drawScene } from "./scenes.js?v=33";
+import { place as scenery } from "./place.js?v=33";
+import { preparePhoto, previewOf } from "./photo.js?v=33";
+import { drawTry } from "./tryout.js?v=33";
+import { MOVES, drawMove } from "./moves.js?v=33";
+import { buildEdit } from "./auto.js?v=33";
+import { GRADES, grader, isActive, usesPerson } from "./grade.js?v=33";
+import { colourPanel, gradeFrom, windowAt } from "./colour.js?v=33";
+import { aiName, chooseAi, chosenAi, drawAiChoice, serveOthers } from "./ai.js?v=33";
+import { chatId, goTo, hasFile, isOldChat, keepExport, keepWith, listChats, newFile, newFiles, openChat, openFile, saveSoon, showProject } from "./chats.js?v=33";
+import { isRecording, record as recordVoice, stopRecording } from "./voice.js?v=33";
+import { cleanSound, isLocal, hello, getEdit, openEdit, sendWords, editWithClaude, reviewEdit, judgeEdit, changeEdit, connectClaude, stopClaude, saveStockKey, askForLook, hearVoice } from "./claude.js?v=33";
+import { hinglishWords } from "./hinglish.js?v=33";
+import { liveScreen } from "./live.js?v=33";
+import { JOBS } from "./templates.js?v=33";
+import { closeSites, credit, drawPhotos, openSites, searchPhotos, sitePhoto, sitesLine } from "./photosites.js?v=33";
+import { addRoll, addStock, hasRoll, isPhoto, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=33";
+import { follow, rise } from "./level.js?v=33";
+import { momentsOf, shotsOf, sheetsOf } from "./stills.js?v=33";
+import { review } from "./review.js?v=33";
+import { shortsPanel } from "./shorts.js?v=33";
+import { skillsBox } from "./skills.js?v=33";
+import { likedBox, likedGrade, linkIn } from "./reference.js?v=33";
+import { audio, loadMedia, once, seek, transcribe, hindiTip, PEAKS_PER_SEC } from "./media.js?v=33";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), ctx = view.getContext("2d");
@@ -43,20 +43,20 @@ const photoFiles = new Map(); // id of a title's photo -> its file, to prepare i
 const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move && !g.roll;
 
-import { allArt, artLabel, isPicture, loadArt } from "./art.js?v=32";
-import { MOODS, builtIn, creditLine, findSongs, gridOf, isSong, licenceText, loadSong, pickSong, placeSong, plainLoop, songBuffer, songInfo, songStudy } from "./music.js?v=32";
-import { cutsOnBeat } from "./song.js?v=32";
-import { SOUNDS, addMadeSound, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=32";
-import { KINDS, designed, mine, readRecipe, saveRecipe, dropRecipe, register, styleOf, promptFor, recipeFonts } from "./recipe.js?v=32";
-import "./captions.js?v=32";
-import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=32";
-import { startPanels, openPanel, placePanels, menu, compSlot } from "./panels.js?v=32";
-import { startLook, showFolder, zoomComp, panComp } from "./aelook.js?v=32";
-import { startMenus, prefs } from "./menu.js?v=32";
-import { brandForClaude, brandLook, drawLogo } from "./brand.js?v=32";
-import { FPS, timecode, layerHead, groupHead, propHead, startNavigator } from "./layers.js?v=32";
+import { allArt, artLabel, isPicture, loadArt } from "./art.js?v=33";
+import { MOODS, builtIn, creditLine, findSongs, gridOf, isSong, licenceText, loadSong, pickSong, placeSong, plainLoop, songBuffer, songInfo, songStudy } from "./music.js?v=33";
+import { cutsOnBeat } from "./song.js?v=33";
+import { SOUNDS, addMadeSound, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=33";
+import { KINDS, designed, mine, readRecipe, saveRecipe, dropRecipe, register, styleOf, promptFor, recipeFonts } from "./recipe.js?v=33";
+import "./captions.js?v=33";
+import { shared, offered, loadLibrary, signedInAs, signIn, signOut, shareRecipe, unshareRecipe } from "./library.js?v=33";
+import { startPanels, openPanel, placePanels, menu, compSlot } from "./panels.js?v=33";
+import { startLook, showFolder, zoomComp, panComp } from "./aelook.js?v=33";
+import { startMenus, prefs } from "./menu.js?v=33";
+import { brandForClaude, brandLook, drawLogo } from "./brand.js?v=33";
+import { FPS, timecode, layerHead, groupHead, propHead, startNavigator } from "./layers.js?v=33";
 
-import { BASE, dropKeys, hasKeys, keyNear, keysOf, moved, putKey, setNow, shiftKeys, slideKeys, stopKeys, valueAt } from "./keys.js?v=32";
+import { BASE, dropKeys, hasKeys, keyNear, keysOf, moved, putKey, setNow, shiftKeys, slideKeys, stopKeys, valueAt } from "./keys.js?v=33";
 
 // ---------- project ----------
 /** The settings a caption style starts with; all of them can then be changed. */

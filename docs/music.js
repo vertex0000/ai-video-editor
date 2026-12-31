@@ -1,7 +1,7 @@
 // The music under a video: the free songs that come with the editor (music/songs.json), songs found on Openverse (only the desktop version, see music.py) and the user's own.
-import { audio } from "./media.js?v=32";
-import { SOUNDS, bufferOf, keepSound, soundFiles } from "./sounds.js?v=32";
-import { beatsIn, layOut, startOf, studySong, writeSong } from "./song.js?v=32";
+import { audio } from "./media.js?v=33";
+import { SOUNDS, bufferOf, keepSound, soundFiles } from "./sounds.js?v=33";
+import { beatsIn, layOut, startOf, studySong, writeSong } from "./song.js?v=33";
 
 export const MOODS = { calm: "Calm", warm: "Warm", elegant: "Elegant", hopeful: "Hopeful", upbeat: "Upbeat", bold: "Bold", serious: "Serious" };
 /** Where nothing else is there: the two loops that the page makes itself. */

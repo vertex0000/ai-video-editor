@@ -1,6 +1,6 @@
 // Whole shots: background, person, type and movement as one composition, the way an editor builds them.
 // A shot gets the finished video frame and decides where everything goes. Its text is what is being said, so it needs no captions.
-import { FONTS, alpha, findFine, findThing, thingReady, findPerson, fineReady, isLight } from "./draw.js?v=32";
+import { FONTS, alpha, findFine, findThing, thingReady, findPerson, fineReady, isLight } from "./draw.js?v=33";
 
 /** The looks: one for the whole video. small and big: the two kinds of type. */
 export const KITS = {

@@ -1,7 +1,7 @@
 // "Make it like a video you liked": the box in the Claude panel, and what of that video is taken over without asking Claude.
 // The desktop tool studies the video on this computer (reference.py). Claude sees the result in the same request that makes the edit.
-import { studyLiked, likedInfo, likedFile } from "./claude.js?v=32";
-import { matchTo, measure } from "./grade.js?v=32";
+import { studyLiked, likedInfo, likedFile } from "./claude.js?v=33";
+import { matchTo, measure } from "./grade.js?v=33";
 
 const LINK = /https?:\/\/[^\s<>"']+/i;
 const VIDEO = /\.(mp4|mov|m4v|webm|mkv)(\?|$)|\/(reels?|p|shorts|watch|pin|video|tv|status)\b|\/\/(youtu\.be|pin\.it|vm\.tiktok\.com|fb\.watch)\//i;
