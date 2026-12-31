@@ -1,7 +1,7 @@
 // The premium caption styles: finished designs, each with letters, arrangement and movement of its own. They are written like the
 // styles that Claude makes (see recipe.js), so everything about them can be changed in the editor.
-import { STYLES } from "./core.js?v=33";
-import { readRecipe, styleOf } from "./recipe.js?v=33";
+import { STYLES } from "./core.js?v=34";
+import { readRecipe, styleOf } from "./recipe.js?v=34";
 
 const SOFT = { color: "#000000", opacity: 0.42, blur: 0.32, x: 0, y: 0.05 };
 /** color: the accent. paints: "mark" or "box" when the accent lies behind the word and not in its letters. */

@@ -1,5 +1,5 @@
 // The finished video, made picture by picture. Nothing runs against the clock, so a slow computer takes longer but drops nothing.
-import { ArrayBufferTarget, Muxer } from "./mp4-muxer.js?v=33";
+import { ArrayBufferTarget, Muxer } from "./mp4-muxer.js?v=34";
 
 export const FILM_FPS = 30;
 const RATE = 48000, PICTURES = ["avc1.640028", "avc1.640033", "avc1.4d0028", "avc1.42E028"], SOUNDS = [["mp4a.40.2", "aac"], ["opus", "opus"]];

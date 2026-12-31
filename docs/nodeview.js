@@ -1,5 +1,5 @@
 // The picture of the nodes on the Colour page: every node is a card, with lines from left to right. Green points carry the picture, blue ones a mask.
-import { SOURCE, TYPES, connect, disconnect, inputs, places, used } from "./nodes.js?v=33";
+import { SOURCE, TYPES, connect, disconnect, inputs, places, used } from "./nodes.js?v=34";
 
 const el = (tag, cls = "", text) => Object.assign(document.createElement(tag), { className: cls, ...(text != null && { textContent: text }) });
 const svg = (tag, attrs) => { const o = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) o.setAttribute(k, v); return o; };

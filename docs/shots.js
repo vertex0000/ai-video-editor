@@ -1,10 +1,10 @@
 // Whole shots: background, person, type and movement as one composition, the way an editor builds them.
 // A shot gets the finished video frame and decides where everything goes. Its text is what is being said, so it needs no captions.
-import { FONTS, alpha, findThing, thingReady, findPerson, isLight } from "./draw.js?v=33";
-import { hasKeys, moved } from "./keys.js?v=33";
-import { drawItems } from "./scenes.js?v=33";
-import { drawArt, isPicture } from "./art.js?v=33";
-import { emptyRoom } from "./cut.js?v=33";
+import { FONTS, alpha, findThing, thingReady, findPerson, isLight } from "./draw.js?v=34";
+import { hasKeys, moved } from "./keys.js?v=34";
+import { drawItems } from "./scenes.js?v=34";
+import { drawArt, isPicture } from "./art.js?v=34";
+import { emptyRoom } from "./cut.js?v=34";
 
 /** The looks: one for the whole video. small and big: the two kinds of type. */
 export const KITS = {
@@ -153,7 +153,7 @@ function bend(frame, depth, deep, ax, ay) {
 }
 const NONE = { back: 0, front: 0, x: 0, soft: 0 };
 export const kitFonts = (g) => [KITS[g.kit] || KITS.studio].flatMap((k) => [k.small.font, k.big.font]).concat((g.layers || []).map((o) => o.font).filter(Boolean));
-export { cutFine, cutSubject, hasCut, standsOut } from "./cut.js?v=33";
+export { cutFine, cutSubject, hasCut, standsOut } from "./cut.js?v=34";
 const clamp = (v) => Math.min(1, Math.max(0, v)), lerp = (a, b, p) => a + (b - a) * p;
 const land = (p) => (p >= 1 ? 1 : 1 - 2 ** (-10 * clamp(p))); // quick start, long soft landing
 const canvas = () => { const c = document.createElement("canvas"); return [c, c.getContext("2d", { willReadFrequently: false })]; };

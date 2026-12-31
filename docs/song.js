@@ -1,6 +1,6 @@
 // Music that fits a video: where a song has its main beats, from which place in it a video should start, and how it ends together with the video.
 // Only numbers and samples in here, so it can be tried without a page.
-import { findBeats } from "./ae/beats.js?v=33";
+import { findBeats } from "./ae/beats.js?v=34";
 
 const STEADY = 0.42; // as in beats.py: below this there is no pulse to cut on
 const mean = (a, from, to) => { let s = 0, n = 0; for (let i = Math.max(0, from); i < Math.min(a.length, to); i++) { s += a[i]; n++; } return n ? s / n : 0; };

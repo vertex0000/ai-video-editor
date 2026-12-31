@@ -1,6 +1,6 @@
 // The person cut out of a frame, clean enough to stand in front of something else: whole, with a steady edge, and without the light of the old
 // background on hair and shoulders. Used by the shots (see shots.js).
-import { findFineIn, findPerson, findThing, fineReady, thingReady } from "./draw.js?v=33";
+import { findFineIn, findPerson, findThing, fineReady, thingReady } from "./draw.js?v=34";
 
 const SIZE = 640, MOST = 1500; // the longer side it is worked out at; cut-outs that are kept
 const clamp = (v) => Math.min(1, Math.max(0, v));

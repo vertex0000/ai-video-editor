@@ -1,21 +1,21 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=33";
-import { drawCaption, isLight, loadFonts } from "../draw.js?v=33";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=33";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=33";
-import "../captions.js?v=33";
-import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=33";
-import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=33";
-import { ICONS } from "../icons.js?v=33";
-import { hinglishWords } from "../hinglish.js?v=33";
-import { transcribe, hindiTip } from "../media.js?v=33";
-import { place } from "../place.js?v=33";
-import { MOVES, drawMove } from "../moves.js?v=33";
-import { drawTry } from "../tryout.js?v=33";
-import { findBeats } from "./beats.js?v=33";
-import { agentSheet } from "./agent.js?v=33";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=33";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=34";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=34";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=34";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=34";
+import "../captions.js?v=34";
+import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=34";
+import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=34";
+import { ICONS } from "../icons.js?v=34";
+import { hinglishWords } from "../hinglish.js?v=34";
+import { transcribe, hindiTip } from "../media.js?v=34";
+import { place } from "../place.js?v=34";
+import { MOVES, drawMove } from "../moves.js?v=34";
+import { drawTry } from "../tryout.js?v=34";
+import { findBeats } from "./beats.js?v=34";
+import { agentSheet } from "./agent.js?v=34";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=34";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
