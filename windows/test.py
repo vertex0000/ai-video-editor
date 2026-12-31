@@ -584,6 +584,19 @@ def sites() -> dict:
 
 # ---------- the program ----------
 # other AI programs start our MCP server from the settings that the app writes for them
+SILENT = r'''import pathlib, sys, wave
+from ai_video_editor.plan import check, mend
+from ai_video_editor.transcribe import transcribe
+out = pathlib.Path(sys.argv[1])
+with wave.open(str(out / "silent.wav"), "wb") as w:
+    w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000), w.writeframes(bytes(16000 * 2 * 8))
+for name in ("silent.wav", "mute.mp4"):  # a silent sound track, and none at all
+    assert transcribe(str(out / name))["words"] == [], name
+test = lambda p: check(p, [{"word": "you", "start": 0.0, "end": 0.4}], 20.0)
+plan = {"about": "a chair", "look": {"style": "bold"}, "camera": [{"words": [16.5, 19.5], "move": "push"}, {"words": [2.0, 1.0], "move": "push"}]}
+print("left out of the plan:", mend(plan, test), "kept:", plan["camera"], "->", test(plan)["camera"])
+assert [round(c["start"], 1) for c in test(plan)["camera"]] == [16.5]
+'''
 MCP = r'''import json, pathlib, subprocess, sys
 from ai_video_editor import outside
 sys.executable = sys.executable.replace("python.exe", "pythonw.exe")  # as in the app
@@ -647,6 +660,8 @@ def first() -> None:
     subprocess.run([Path.home() / ".local/bin/claude.exe", "--version"], check=True)
 
     step("Our MCP server, for other AI programs")
+    step("A clip without speech")
+    subprocess.run([APP / "python.exe", "-c", SILENT, OUT], cwd=APP, check=True, timeout=300)
     subprocess.run([APP / "python.exe", "-c", MCP, OUT / "mcp_config.json"], cwd=APP, check=True, timeout=120)
 
     FAKE.mkdir(exist_ok=True)
