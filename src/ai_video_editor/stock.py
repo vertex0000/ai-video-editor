@@ -1,8 +1,8 @@
-"""Free video clips from Pexels that go over the speech (B-roll), or a photo where there is no clip (see photo_sites.py).
+"""Free video clips from Pexels and Pixabay that go with the speech (B-roll), or a photo where there is no clip (see photo_sites.py).
 
 Needs a free key: the user's own, kept on this computer, or the one in the owner's table.
 
-Only the few search words that Claude wrote go to Pexels, never the video or what is said in it.
+Only the few search words that Claude wrote go to these sites, never the video or what is said in it.
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ def _best(videos: list[dict], seconds: float, used: set) -> tuple[dict, dict] | 
     fits = [v for v in videos if v.get("id") not in used]
     fits.sort(key=lambda v: (v.get("duration") or 0) < seconds)  # keeps Pexels' own order otherwise
     for v in fits:
-        files = [f for f in v.get("video_files") or [] if f.get("file_type") == "video/mp4" and str(f.get("link", "")).startswith("https://") and f.get("width") and f.get("height")]
+        files = [f for f in v.get("video_files") or [] if f.get("file_type") == "video/mp4" and str(f.get("link", "")).startswith(("https://", *photo_sites.PLACES["pixabay"])) and f.get("width") and f.get("height")]
         side = lambda f: min(f["width"], f["height"])  # noqa: E731
         sharp = sorted((f for f in files if side(f) >= 700), key=side) or sorted(files, key=side, reverse=True)
         if sharp:
@@ -81,7 +81,7 @@ def _best(videos: list[dict], seconds: float, used: set) -> tuple[dict, dict] | 
 
 def path_of(clip: str) -> Path | None:
     path = CLIPS / f"{clip}.mp4"
-    return path if re.fullmatch(r"\d{1,15}", clip) and path.is_file() else None
+    return path if re.fullmatch(r"(pixabay-)?\d{1,15}", clip) and path.is_file() else None
 
 
 def _fetch(url: str, to: Path) -> None:
@@ -111,25 +111,32 @@ def fill(plan: dict, upright: bool, found: dict, on_status=lambda text, value=No
     wanted = [o for o in plan.get("broll", []) if "search" in o]
     if not wanted:
         return ""
-    secret, trouble, no_photo = key(), "", ""
+    trouble: dict[str, str] = {}  # what a site said: the key, the limit or the connection, so the next searches there would fail too
+    secret, no_photo = key(), ""
+    sites = [*(["pexels"] if secret else []), *(["pixabay"] if "pixabay" in photo_sites.keys else [])]
+
+    def clips(site: str, words: str) -> list[dict]:
+        return photo_sites.videos(words) if site == "pixabay" else _search(words, upright, secret) or _search(words, not upright, secret)
+
     CLIPS.mkdir(parents=True, exist_ok=True)
     used = {o["id"] for o in found.values()}
     for i, o in enumerate(wanted):
         on_status(f"Getting free clips and photos: {o['search']}", i / len(wanted))
         name = f"{o['search'].lower()}|{upright}|{'photo' if o.get('photo') else ''}"
-        try:
-            if name not in found and secret and not trouble and not o.get("photo"):
-                videos = _search(o["search"], upright, secret) or _search(o["search"], not upright, secret)
-                if hit := _best(videos, o["end"] - o["start"], used):
+        for site in [] if o.get("photo") else sites:
+            if name in found or site in trouble:
+                continue
+            try:
+                if hit := _best(clips(site, o["search"]), o["end"] - o["start"], used):
                     video, file = hit
                     if not path_of(str(video["id"])):
                         _fetch(file["link"], CLIPS / f"{video['id']}.mp4")
                     used.add(video["id"])
                     user = video.get("user") or {}
                     found[name] = {"id": video["id"], "by": str(user.get("name") or ""), "page": str(video.get("url") or "")}
-        except (RuntimeError, OSError) as err:
-            if isinstance(err, RuntimeError) and str(err) != "too large":
-                trouble = str(err)  # the key, the limit or the connection: the next ones would fail too
+            except (RuntimeError, OSError) as err:
+                if isinstance(err, RuntimeError) and str(err) != "too large":
+                    trouble[site] = str(err)
         if name not in found:  # a photo was asked for, or there is no clip
             photo, wrong = photo_sites.for_agent(o["search"], upright, used)
             no_photo = no_photo or wrong
@@ -143,8 +150,8 @@ def fill(plan: dict, upright: bool, found: dict, on_status=lambda text, value=No
     _tidy({str(o["id"]) for o in found.values()})
     if not missing:
         return ""
-    trouble = " ".join(filter(None, [trouble, no_photo])) or ("" if ready() else "Free clips and photos need a key.")
-    if trouble:
-        return f"{trouble} So {len(missing)} clip{'s are' if len(missing) != 1 else ' is'} missing."
+    why = " ".join(dict.fromkeys(filter(None, [*trouble.values(), no_photo]))) or ("" if ready() else "Free clips and photos need a key.")
+    if why:
+        return f"{why} So {len(missing)} clip{'s are' if len(missing) != 1 else ' is'} missing."
     return f"No free clip or photo found for: {', '.join(missing)}."
 

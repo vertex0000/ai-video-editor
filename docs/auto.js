@@ -48,9 +48,11 @@ export function buildEdit(plan, words, mediaId, duration, now = null, jumps = []
 /** Shots follow each other without a gap, and their huge words keep their moment when something before them is cut out. */
 function chain(beats, full, clips) {
   const times = new Map(remapItems(beats.filter((b) => b.bigAt).map((b) => ({ from: b.from, start: b.bigAt[0], end: b.bigAt[1] })), full, clips).map((o) => [o.from, o]));
+  const marks = new Map(beats.map((b) => [b.from, remapItems((b.marks || []).map((m) => ({ ...m, start: m.t, end: m.t + 0.05 })), full, clips)]));
   return beats.sort((a, b) => a.start - b.start).map(({ bigAt: _b, words: _w, big: _g, ...b }, i, all) => {
     const next = all[i + 1], end = next && next.start - b.end < 0.4 ? next.start : b.end, at = times.get(b.from);
-    return { ...b, end, big: at ? [at.start - b.start, at.end - b.start] : null };
+    const own = (marks.get(b.from) || []).map(({ t: _t, word: _n, start, end: _e, ...m }) => ({ ...m, from: Math.max(0, start - b.start) }));
+    return { ...b, ...(b.marks && { marks: own }), end, big: at ? [at.start - b.start, at.end - b.start] : null };
   }).filter((b) => b.end - b.start > 0.1);
 }
 

@@ -246,9 +246,9 @@ async function findDepth() {
 /** The clip that lies under a shot, if its words are set into it. */
 const clipIn = (g) => { const roll = rollAt(P.graphics, (g.start + g.end) / 2); return roll?.way ? roll : null; };
 const setBehind = (g) => ["behind", "far"].includes(g.design) || !!g.layers?.some((o) => o.behind);
-/** Words can stand behind what a clip shows, once it is known what that is. It is looked for at three moments, once; the answer stays with the clip. */
+/** Words can stand behind what a clip shows, or keep clear of it, once it is known what that is. It is looked for at three moments, once; the answer stays with the clip. */
 async function findSubjects() {
-  const list = P.graphics.filter((g) => g.roll && g.way && !g.off && g.subject === undefined && hasRoll(g.roll) && P.graphics.some((o) => o.tpl === "shot" && !o.off && setBehind(o) && clipIn(o)?.id === g.id));
+  const list = P.graphics.filter((g) => g.roll && g.way && !g.off && g.subject === undefined && hasRoll(g.roll) && P.graphics.some((o) => o.tpl === "shot" && !o.off && clipIn(o)?.id === g.id));
   if (!list.length) return;
   try {
     await Promise.all([loadPerson(true), loadThing()]);
@@ -471,16 +471,23 @@ function secondLine(cap, style, t) {
 }
 
 const shotFrame = document.createElement("canvas"), shotCtx = shotFrame.getContext("2d");
+/** A place in the picture of a video, as it stands in the shape of the edit. */
+function inView(mediaId, [x, y]) {
+  const { video } = media.get(mediaId) || {};
+  if (!video?.videoWidth) return [x, y];
+  const [cx, cy, cw, ch] = cropRect(video.videoWidth, video.videoHeight, view.width, view.height, P.focus), fit = (v) => Math.min(0.94, Math.max(0.06, v));
+  return [fit((x * video.videoWidth - cx) / cw), fit((y * video.videoHeight - cy) / ch)];
+}
 const farRoom = document.createElement("canvas"), farCtx = farRoom.getContext("2d");
 let shotNow = null; // what the shot on the canvas was made of, to find out where its layers are
 /** A whole shot: what is on the canvas becomes a part of it. roll: the clip that is on it in place of the speaker. room: a clip behind the person. */
 function paintShot(g, t, roll, room, clip, src) {
   if (shotFrame.width !== view.width || shotFrame.height !== view.height) { shotFrame.width = view.width; shotFrame.height = view.height; }
   shotCtx.drawImage(view, 0, 0);
-  const before = P.graphics.find((o) => o.tpl === "shot" && !o.off && Math.abs(o.end - g.start) < 0.05) || null, one = !personReady() && cutsOut(g) ? { ...g, design: "full", layers: undefined } : g; // until the AI is there
-  const stands = !!roll?.way && !!roll.subject && setBehind(g), key = stands && rollKey(roll, t);
+  const before = P.graphics.find((o) => o.tpl === "shot" && !o.off && Math.abs(o.end - g.start) < 0.05) || null, one = !personReady() && cutsOut(g) ? { ...g, ...(cutsOut({ design: g.design }) && { design: "full" }), ...(g.layers && { layers: g.layers.map((o) => (o.type === "person" ? { type: "person", part: o.part, x: 0, y: 0, at: 0 } : { ...o, behind: false })) }) } : g; // until the AI is there
+  const stands = !!roll?.way && !!roll.subject, key = stands && rollKey(roll, t);
   const parts = {
-    frame: shotFrame, words: shotWords(g), before, plain: !!roll, inside: !!roll?.way, stands, room, size: [view.width, view.height],
+    frame: shotFrame, words: shotWords(g), before, plain: !!roll, inside: !!roll?.way, stands, clear: roll?.thing, room, size: [view.width, view.height],
     person: () => (personReady() ? cutFine(shotFrame, cutKey(clip, src), !!run, cutKey(clip, src, -1)) : null),
     subject: () => (stands && (roll.subject !== "person" || personReady()) ? cutSubject(shotFrame, roll.subject, key, !!run, rollKey(roll, t, -1)) : null),
   };
@@ -499,10 +506,11 @@ function cutKey(clip, src, by = 0) {
 }
 /** Cut the person out of every picture that needs it, before the video is recorded in real time. */
 async function cutAhead() {
-  const covered = (g) => rollAt(P.graphics, (g.start + g.end) / 2), list = P.graphics.filter((g) => { const roll = g.tpl === "shot" && !g.off && covered(g); return g.tpl === "shot" && !g.off && (roll ? (roll.way === "room" && cutsOut(g)) || (roll.way && roll.subject && setBehind(g)) : cutsOut(g)); }), all = list.reduce((s, g) => s + g.end - g.start, 0);
+  const covered = (g) => rollAt(P.graphics, (g.start + g.end) / 2), list = P.graphics.filter((g) => { const roll = g.tpl === "shot" && !g.off && covered(g); return g.tpl === "shot" && !g.off && (roll ? (roll.way === "room" && cutsOut(g)) || (roll.way && roll.subject) : cutsOut(g)); }), all = list.reduce((s, g) => s + g.end - g.start, 0);
   let done = 0;
   for (const g of list) {
-    for (let t = g.start; t < g.end; t += 1 / 25) {
+    const once = covered(g) && covered(g).way !== "room" && !setBehind(g); // only to find a free place for the words
+    for (let t = g.start; t < (once ? g.start + 0.01 : g.end); t += 1 / 25) {
       if (!$("exportDialog").open) return;
       const at = locate(P.clips, t), roll = rollAt(P.graphics, t);
       if (at && !hasCut(roll && roll.way !== "room" ? rollKey(roll, t) : cutKey(at.clip, slowSrc(at.clip, at.src)))) await show(t);
@@ -2144,7 +2152,7 @@ function rollProps(box, s) {
   );
   if (s.page && isPhoto(s.roll)) box.append(credit({ ...s, id: s.roll }));
   else if (s.page) {
-    const a = el("a", "", `${s.by || "Somebody"} on Pexels`), p = el("p", "hint", "Free clip by ");
+    const a = el("a", "", `${s.by || "Somebody"} on ${s.page?.startsWith("https://pixabay.com/") ? "Pixabay" : "Pexels"}`), p = el("p", "hint", "Free clip by ");
     Object.assign(a, { href: s.page, target: "_blank", rel: "noopener" });
     p.append(a);
     box.append(p);
@@ -2252,7 +2260,7 @@ function shotLayerProps(box, g, p) {
       ...(p.item.type === "words" ? [
         field("Stands", choice({ "": "As the design has it", front: "In front of the person", back: "Behind the person" }, p.item.behind === undefined ? "" : p.item.behind ? "back" : "front", (v) => { put({ behind: v ? v === "back" : undefined }, "behind"); if (v === "back") { rollAt(P.graphics, T) && forgetSubject(rollAt(P.graphics, T)); findSubjects(); } })),
         ...(isOwn(p.item) ? [] : [field("Font", choice({ "": "As the look has it", ...listOf(FONTS) }, p.item.font || "", (v) => put({ font: v || undefined }, "font")))]),
-        field("Colour", input("color", p.item.color || (p.item.part === "big" ? g.accent || KITS[g.kit].accent : KITS[g.kit].ink), (v) => put({ color: v }, "color")), true),
+        field("Colour", input("color", p.item.color || (p.item.part === "big" || wordsOfLayer(g, { type: "words", part: "big" }, shotWords(g)).includes(p.item.part) ? g.accent || KITS[g.kit].accent : KITS[g.kit].ink), (v) => put({ color: v }, "color")), true),
         ...(single.length > 1 ? [button("Split into single words", split, "btn block")] : [])] : [])),
     effect({ id: "when", name: "Timing" },
       slider("Comes after (seconds)", p.item.at || 0, (v) => put({ at: Math.min(v, (p.item.until ?? long) - 0.1) }, "at"), 0, long, 0.05),
@@ -3178,7 +3186,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
         .map((g) => ({ ...g, end: Math.min(g.end, g.start + Math.max(1, rollLength(g.roll) - 0.05)) })),
       ...items.icons.filter(wanted).map(({ film: _f, ...o }) => makeCard({ color, ...o })),
       ...items.scenes.filter(wanted).map((o) => (o.tpl === "design" ? designed(o) : o)).filter(Boolean).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
-      ...items.beats.filter(wanted).map(({ film: _f, marks, ...o }) => makeScene({ tpl: "shot", room: "real", kit: KITS[set] ? set : "studio", ...(marks?.length && { layers: [...structuredClone(layersOf({})), ...marks.map((k) => markOf(k.type, { ...k, kit: set }, view.width, view.height))] }), accent: [accent, given.highlight].find(bright) || null, ...(brandLook().font && { font: brandLook().font }), ...o })),
+      ...items.beats.filter(wanted).map(({ film: _f, marks, ...o }) => makeScene({ tpl: "shot", room: "real", kit: KITS[set] ? set : "studio", ...(marks?.length && { layers: [...structuredClone(layersOf({})), ...marks.filter((k) => !items.broll.some((r) => r.start <= o.start + k.from && r.end > o.start + k.from)).map((k) => markOf(k.type, { ...k, at: inView(locate(P.clips, o.start + k.from)?.clip.mediaId, k.at), kit: set }, view.width, view.height))] }), accent: [accent, given.highlight].find(bright) || null, ...(brandLook().font && { font: brandLook().font }), ...o })),
       ...items.sounds.filter(wanted).map(({ film: _f, ...o }) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
       ...(music && !off.has("sounds") && !song?.mine && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ start: 0, end: total, duck: true, auto: true, from: "music", ...(song ? { sound: song.name, song: { from: song.from, mood: music }, vol: 0.5 } : { sound: plainLoop(music), vol: 0.12 }) })] : []),
     ].sort((a, b) => a.start - b.start);
@@ -3461,7 +3469,7 @@ async function openKept() {
   }
   for (const o of c.sounds) try { await addSoundFile(await file(o), o.id); } catch (err) { console.error(err); lost.push(o.name); lostFiles.push(o.id); }
   for (const o of c.rolls || []) try { await addRoll(o.id, await file(o)); } catch (err) { console.error(err); lost.push(o.name); lostFiles.push(o.id); }
-  const stocks = new Set(JSON.stringify([c.project, c.shorts]).match(/stock-\d+/g));
+  const stocks = new Set(JSON.stringify([c.project, c.shorts]).match(/stock-(?:pixabay-)?\d+/g));
   for (const id of stocks) try { await addStock(id.slice(6)); } catch (err) { console.error(err); lost.push("a free clip"); }
   for (const o of c.photos) if (pictures.has(o.id) || hasRoll(o.id)) {
     const preview = hasRoll(o.id) ? await rollPicture(o.id) : await previewOf(pictures.get(o.id));

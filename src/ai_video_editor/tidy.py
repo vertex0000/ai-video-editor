@@ -585,6 +585,9 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
             b["top"] = True  # the words go above
         b.pop("from", None)
         b["start"], b["end"] = round(b["start"], 3), round(b["end"], 3)
+        b["marks"] = [{**m, "t": round(words[m["word"]]["start"], 3)} for m in b.get("marks") or [] if design == "full" and b["words"][0] <= m["word"] <= b["words"][1] and not gone(m["word"]) and not any(b["start"] + 0.1 < t < b["end"] - 0.1 for t in turns)]
+        if not b["marks"]:
+            del b["marks"]
         if b["big"]:
             b["bigAt"] = [words[b["big"][0]]["start"], words[b["big"][1]]["end"]]
         else:
@@ -601,7 +604,25 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
         turned = any(b["start"] + 0.4 < t < b["end"] - 0.4 for t in turns)  # another picture in the middle: what is in front changes
         if best and not turned and b["end"] - b["start"] >= 1.2 and over(best) > 0.5 * (b["end"] - b["start"]) and b["design"] in ("full", "product", "close"):
             b["cam3d"] = best["move"]
-    return {**plan, "beats": chain}
+    return {**plan, "beats": chain, "broll": under_beats(plan.get("broll") or [], chain)}
+
+
+def under_beats(rolls: list[dict], chain: list[dict]) -> list[dict]:
+    """A clip lies under whole shots: one that began in the middle of a sentence's shot would tear its words apart. It never
+    reaches the first shot by this, grows by little, and leaves alone a shot that shows a thing of the video."""
+    out: list[dict] = []
+    for r in rolls:
+        both = lambda b: min(b["end"], r["end"]) - max(b["start"], r["start"])  # noqa: E731,B023
+        under = [b for b in chain if not b.get("show") and both(b) > 0.5 * min(b["end"] - b["start"], r["end"] - r["start"]) and (b["start"] >= 1 or r["start"] < 1)]
+        while len(under) > 1 and under[-1]["end"] - under[0]["start"] > 6.5:
+            under.remove(min((under[0], under[-1]), key=both))
+        if under and under[-1]["end"] - under[0]["start"] <= max(6.5, r["end"] - r["start"] + 1):
+            r = {**r, "start": under[0]["start"], "end": under[-1]["end"]}
+        if out and r["start"] < out[-1]["end"]:
+            r = {**r, "start": out[-1]["end"]}
+        if r["end"] - r["start"] > 0.6:
+            out.append(r)
+    return out
 
 
 def extent(items: list[dict], upright: bool) -> tuple[float, float, float, float]:

@@ -283,7 +283,7 @@ function shade(ctx, W, H, from, to, a, color = "#000000") {
   ctx.fillRect(0, Math.min(from, to) * H, W, Math.abs(to - from) * H);
 }
 
-const keep = (map, key, make, sure = true) => { if (!sure && !map.has(key)) return make(); if (!map.has(key)) { if (map.size > 300) map.clear(); map.set(key, make()); } return map.get(key); };
+const keep = (map, key, make) => { if (!map.has(key)) { if (map.size > 300) map.clear(); map.set(key, make()); } return map.get(key); };
 const [tiny, tinyCtx] = [document.createElement("canvas")].flatMap((c) => [c, c.getContext("2d", { willReadFrequently: true })]);
 const lights = new Map(), spots = new Map(); // one answer for a whole shot, so that nothing flickers
 /** How much darker a picture has to get so that a person and words stand out in front of it. A bright room more than a dark one. */
@@ -296,7 +296,7 @@ const dimOf = (key, frame, to) => keep(lights, key, () => {
   return Math.min(0.66, Math.max(0.24, to / Math.max(0.05, sum / 256)));
 });
 /** Where a picture has room for words: the side and the end where the least is going on. band: how far down a line can stand behind the subject and still be read, or null. */
-const spotOf = (key, frame, subject, sure) => keep(spots, key, () => {
+const spotOf = (key, frame, subject, clear) => keep(spots, key, () => {
   fit(tiny, 48, 48);
   tinyCtx.clearRect(0, 0, 48, 48);
   tinyCtx.drawImage(frame, 0, 0, 48, 48);
@@ -305,7 +305,7 @@ const spotOf = (key, frame, subject, sure) => keep(spots, key, () => {
   if (subject) { tinyCtx.clearRect(0, 0, 48, 48); tinyCtx.drawImage(subject, 0, 0, 48, 48); own = tinyCtx.getImageData(0, 0, 48, 48).data; }
   const at = (x, y) => { const i = (y * 48 + x) * 4; return (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255; };
   for (let y = 0; y < 47; y++) for (let x = 0; x < 47; x++) {
-    const v = Math.abs(at(x, y) - at(x + 1, y)) + Math.abs(at(x, y) - at(x, y + 1)) + at(x, y) * 0.03 + (own ? (own[(y * 48 + x) * 4 + 3] / 255) * 0.25 : 0);
+    const v = Math.abs(at(x, y) - at(x + 1, y)) + Math.abs(at(x, y) - at(x, y + 1)) + at(x, y) * 0.03 + (own ? (own[(y * 48 + x) * 4 + 3] / 255) * 0.25 : 0) + (clear && Math.hypot(x / 47 - clear[0], y / 47 - clear[1]) < 0.16 ? 0.6 : 0);
     if (y < 17) busy.top += v; else if (y > 29) busy.bottom += v;
     if (x < 23) busy.left += v; else if (x > 24) busy.right += v;
   }
@@ -316,7 +316,7 @@ const spotOf = (key, frame, subject, sure) => keep(spots, key, () => {
     if (hid < 0.16 && Math.abs(hid - 0.09) < best) { best = Math.abs(hid - 0.09); band = [y / 48, 11 / 48]; }
   }
   return { y: busy.top < busy.bottom ? "top" : "bottom", x: busy.left < busy.right ? "left" : "right", band };
-}, sure);
+});
 const [stage, stageCtx] = canvas(), [half, halfCtx] = canvas();
 /** Everything outside of box fades away where the picture ends before the edge of the canvas. */
 function feather(c, [x, y, w, h], W, H, much = 0.12) {
@@ -520,10 +520,10 @@ function inClip(g, design, text, kit, spot, { W, H, u, m, tall, age, o }) {
 /**
  * Draw shot g at time t over the whole picture.
  * frame: canvas with the video as it is now. person(): the cut-out of it, or null. words: spoken in this shot. before: the shot that ended just now.
- * plain: a clip or photo is shown in place of the speaker. inside: then the words are set into it; stands: something stands out in the clip, and subject() is that, cut out, or null while it isn't known.
+ * plain: a clip or photo is shown in place of the speaker. inside: then the words are set into it; stands: something stands out in the clip, and subject() is that, cut out, or null while it isn't known; clear: a point in the clip that no word should cover.
  * room: a clip to put behind the person in place of the room. bare: only what its layers draw, to find out where they are. size: when ctx has another scale.
  */
-export function drawShot(ctx, g, t, { frame, person, words, before = null, plain = false, inside = false, stands = false, subject = () => null, room = null, bare = false, size = [ctx.canvas.width, ctx.canvas.height] }) {
+export function drawShot(ctx, g, t, { frame, person, words, before = null, plain = false, inside = false, stands = false, subject = () => null, clear = null, room = null, bare = false, size = [ctx.canvas.width, ctx.canvas.height] }) {
   const [W, H] = size, u = Math.min(W, H), tall = H > W, age = t - g.start, len = g.end - g.start, base = KITS[g.kit] || KITS.studio, own = (part) => g.layers?.find((o) => o.type === "words" && o.part === part);
   const face = (kind, ...from) => { const f = from.find(Boolean); return f ? { ...kind, font: f } : kind; };
   const kit = { ...base, ...(g.accent && { accent: g.accent }), small: face(base.small, own("pre")?.font, own("post")?.font), big: face(base.big, own("big")?.font, g.font) }, text = g.calm ? headline(g, words) : textOf(g, words), m = tall ? 0.075 * W : 0.06 * W, within = plain && inside && LIVE.has(g.design), design = plain && LIVE.has(g.design) && !within ? "full" : g.design, o = { u, ...(g.calm ? { slow: 1.9 } : {}) };
@@ -545,12 +545,13 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
   ctx.save();
   ctx.textBaseline = "alphabetic";
   if (within) {
-    const box = grown([0, 0, W, H], push, design), who = stands ? subject() : null, spot = spotOf(`${g.start}:${g.end}:${W}:${stands}`, frame, who, !!who || !stands);
+    const box = grown([0, 0, W, H], push, design), deep = design === "behind" || design === "far" || more.some((o) => o.behind) || !!g.layers?.some((o) => o.behind || (o.type === "person" && !untouched(o)));
+    const name = `${g.start}:${g.end}:${W}:${stands}`, who = stands && (deep || !spots.has(name)) ? subject() : null, spot = spotOf(who || !stands || spots.has(name) ? name : `${name}?`, frame, who, clear); // "?": what the clip shows isn't known yet
     const calls = inClip(g, design, text, kit, spot, { W, H, u, m, tall, age, o });
     lay(ctx, layer("room"), age, W / 2, H / 2, W, H, (c) => c.drawImage(frame, ...box));
     if (spot.band && !bare && says) { ctx.fillStyle = alpha(kit.base, 0.26); ctx.fillRect(0, 0, W, H); } // the words in the distance need a calmer ground
     say(calls, true);
-    if (who) lay(ctx, layer("person"), age, W / 2, H / 2, W, H, (c) => c.drawImage(who, ...box));
+    if (who && deep) lay(ctx, layer("person"), age, W / 2, H / 2, W, H, (c) => c.drawImage(who, ...box));
     say(calls, false);
   } else if (LIVE.has(design)) {
     let s = stand({ ...g, design }, W, H), box = rect(g, s, W, H), dim = s.dim;

@@ -117,6 +117,31 @@ def _find(site: str, words: str, upright: bool) -> list[dict]:
     return photos
 
 
+def videos(words: str) -> list[dict]:
+    """Clips from Pixabay, written the way Pexels writes its own, see stock.py. Raises RuntimeError."""
+    site, words = "pixabay", " ".join(words.split())[:100]
+    if site not in keys:
+        return []
+    name = f"{site}-video|{words.lower()}"
+    with _lock:
+        if name in (kept := _answers()):
+            return kept[name]["photos"]
+    query = urllib.parse.urlencode({"key": keys[site], "q": words, "safesearch": "true", "per_page": 15})
+    out = []
+    try:
+        for p in json.loads(_ask(site, f"{API[site].rstrip('/')}/videos/?{query}")).get("hits") or []:
+            files = [{"file_type": "video/mp4", "link": f["url"], "width": f["width"], "height": f["height"]} for f in p["videos"].values() if f.get("url") and str(f["url"]).startswith(PLACES[site])]
+            if files and re.match(r"https://", str(p.get("pageURL"))):
+                out.append({"id": f"{site}-{int(p['id'])}", "duration": p.get("duration"), "url": p["pageURL"], "user": {"name": str(p.get("user") or "somebody")[:80]}, "video_files": files})
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise RuntimeError(f"{NAMES[site]} answered in a way that can't be read.") from None
+    with _lock:
+        kept = _answers() | {name: {"at": time.time(), "photos": out}}
+        HOME.mkdir(parents=True, exist_ok=True)
+        ANSWERS.write_text(json.dumps(dict(list(kept.items())[-200:])), encoding="utf-8")
+    return out
+
+
 def search(words: str, upright: bool, ask: list[str] | tuple = tuple(NAMES)) -> tuple[list[dict], str]:
     """Photos from every site that has a key, taking turns, and what went wrong. One site that fails doesn't stop the others."""
     words, lists, wrong = " ".join(words.split())[:80], [], []

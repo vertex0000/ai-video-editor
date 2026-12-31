@@ -270,11 +270,15 @@ export function emptyRoom(frame, who) {
   fit(fill, w, h); fit(patch, w, h); fit(bare, W, H);
   // the hole, a little larger than the person
   patchCtx.globalCompositeOperation = "copy";
-  patchCtx.filter = "blur(2px)";
   patchCtx.drawImage(who, 0, 0, w, h);
+  const seen = patchCtx.getImageData(0, 0, w, h);
+  for (let i = 3; i < seen.data.length; i += 4) seen.data[i] = Math.max(0, Math.min(255, (seen.data[i] - 40) * 2)); // a faint veil around the person is no hole
+  patchCtx.putImageData(seen, 0, 0);
+  patchCtx.filter = "blur(3px)";
+  patchCtx.drawImage(patch, 0, 0);
   patchCtx.filter = "none";
   patchCtx.globalCompositeOperation = "source-over";
-  for (let i = 0; i < 4; i++) patchCtx.drawImage(patch, 0, 0);
+  for (let i = 0; i < 3; i++) patchCtx.drawImage(patch, 0, 0);
   fillCtx.globalCompositeOperation = "copy";
   fillCtx.drawImage(frame, 0, 0, w, h);
   fillCtx.globalCompositeOperation = "destination-out";

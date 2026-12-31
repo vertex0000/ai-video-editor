@@ -240,7 +240,7 @@ SHAPE = {  # what a plan consists of
     "camera": '[{"words": [0, 12], "move": one of MOVES, "dim": true darkens the background behind the person}]',
     "hook": '{"words": [40, 48]} or null',
     "caption": CAPTION,
-    "beats": '[{"words": [0, 6], "design": one of the designs, "side": "left" | "right" where the person stands, "show": [x, y] middle of the thing that has to be seen, 0 to 1 from the left and the top, or null, "big": [3, 5] first and last position of the words that are set huge, or null}]',
+    "beats": '[{"words": [0, 6], "design": one of the designs, "side": "left" | "right" where the person stands, "show": [x, y] middle of the thing that has to be seen, 0 to 1 from the left and the top, or null, "big": [3, 5] first and last position of the words that are set huge, or null, "marks": [{"type": "ring" | "line" | "label", "word": 4, "at": [x, y], "text": "for a label only, 1 to 3 words"}] (rarely)}]',
     "fixes": '[{"words": [3, 5], "was": "the words as they stand at these positions", "text": "what was really said"}]',
     "speakers": '[{"words": [12, 25], "who": 2}]',
     "second": '[{"words": [0, 7], "text": "the same in the other language"}]',
@@ -252,7 +252,7 @@ SHAPE = {  # what a plan consists of
     "cam3d": '[{"words": [0, 12], "move": "push" | "slide" | "focus"}]',
     "big_words": '[{"text": "FREEDOM", "sub": "a few small handwritten words above it (optional)", "words": [30, 33], "behind": true}]',
     "icons": '[{"word": 14, "icon": "🦁", "text": "Lion", "x": 0.2, "y": 0.25}, {"word": 20, "icon": "instagram"}, {"word": 31, "text": "Rangoli", "draw": [{"d": "M50 5 L95 95 L5 95 Z", "fill": "#ff8800"}, ...]}]',
-    "broll": '[{"search": "counting cash close up", "words": [20, 27]}, {"clip": "clip-1", "words": [31, 36]}]',
+    "broll": '[{"search": "counting cash close up", "words": [20, 27]}, {"clip": "clip-1", "words": [31, 36], "way": "room", "thing": [x, y]}]',
     "new_sounds": '[{"name": "ice-clink", "layers": [{"type": "tone" | "noise" | "metal", "from": 25-14000 Hz, "to": Hz where it slides to, "at": seconds, "len": 0.02-2.5 s, "vol": 0-1, "wave": "sine" | "triangle" | "square" | "sawtooth" (tone), "peak": 0-1 how far in it is loudest (noise), "q": 0.3-12 how narrow (noise)}]}]',
     "sounds": '[{"word": 14, "sound": one of SOUNDS or of your new_sounds, "vol": 0.1-0.8}, {"at": 12.4, "sound": "boom"}]',
     "kit": '{"scenes": sound, "big_words": sound, "icons": sound, "broll": sound}',
@@ -298,6 +298,8 @@ BEATS = """HOW BEATS WORK
     "Choose as big only words that make sense alone when the sound is off: 'CUCUMBER FARM', 'MANY HOURS'. Never a filler, never the end of one phrase with the start of the next.",
     "Read only the big words in order: they must tell the story of the video. If they don't, choose again."
   ],
+  "marks": "a hand-drawn ring or line, or a small label, on a thing that can be seen in the real picture while the speech points at it ('look at this hinge'). at is the middle of that thing in the pictures you were shown, 0 to 1 from the left and the top. Only with the design full, and only where you see the thing clearly and it stays in its place. Most videos need none, others two or three.",
+  "clips_under_beats": "another agent may lay a video clip under some beats. The words are then set into that clip by themselves, so choose the design by the meaning, as always.",
   "rhythm": [
     "The first beat is the hook: behind, stack, far or poster; full only in a video that shows something.",
     "In a talk about half of all beats show the real picture (full, close, frame, split), the other half the person cut out or type alone.",
@@ -374,7 +376,8 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     ({"scenes"}, 'If the speaker says what to do at the end (order, follow, comment, call, visit), or the video sells something, close with one "ending" scene over the last 2 seconds: the last line and that one action in their words. Never make up an address, a link or an offer.'),
     ({"scenes"}, '"scenes" cover the picture, so use them where the speech explains, counts, lists or asks, and not where the picture itself matters. Scenes that fill the screen take 2 to 6 seconds, together under 45% of the video; scenes "over" the video can be longer. They never overlap. "behind": true keeps the speaker in front of a kinetic or title3d scene.'),
     ({"big_words"}, '"big_words" sit behind a person facing the camera, for the few strongest moments. Give them a "color" that stands out from the background there, and a word the caption is not already showing large.'),
-    ({"broll"}, '"broll" shows another video over the whole picture while the speech goes on, 1.5 to 4 seconds each, where the words name something that can be filmed and the picture shows only the speaker. "search" finds a free stock clip: 2 to 4 English words for a common thing that can be seen (hands counting cash, busy city street), never a name, a brand, a certain person or an idea. Not in the first 2 seconds, never during a scene, at most one every 6 seconds, together under 30% of the video. No icon or big word at the same time. Add "photo": true to a "search" where a still photo shows it better than a moving clip (a dish, a building, an object, a place): it gets a slow move of its own.'),
+    ({"broll"}, '"broll" shows another video in place of the speaker while the speech goes on, 1.5 to 4 seconds each, where the words name something that can be filmed and the picture shows only the speaker. "search" finds a free stock clip: 2 to 4 English words for a common thing that can be seen (hands counting cash, busy city street), never a name, a brand, a certain person or an idea. Not in the first 2 seconds, never during a scene. How many is decided by what is said: a story full of places, things and actions can show clips for up to 45% of the video, a personal or emotional talk one or two or none, because there the face is the picture. No icon or big word at the same time. Add "photo": true to a "search" where a still photo shows it better than a moving clip (a dish, a building, an object, a place): it gets a slow move of its own.'),
+    ({"broll"}, 'The spoken words are set large into the clip, so take calm pictures with one clear thing and some empty space, and begin and end a clip with a whole thought. "way": "room" is for a wide, quiet view (a street, a sky, a hall): the speaker is cut out and stands in front of it; at most one or two in a video, never for a close-up. "thing" is for the user\'s own clips that you were shown: the middle of what the clip is about, 0 to 1 from the left and the top; leave it out for a search.'),
     ({"broll"}, "A clip has to show exactly what the words say. The same thing is never shown twice, and nothing that the video already shows."),
     ({"sounds"}, "Every sound belongs to a change that is seen at that moment, and starts with it: a whoosh with something that moves in, a pop or a click with something small, a boom with the strongest word. When the video ends without speech, let one soft sound close it."),
     ({"sounds"}, '"sounds" make a moment land: when an icon, scene or big word appears, or when a word or something in the picture calls for one (money: cash, a photo: shutter, a wrong answer: wrong). Choose by meaning. About one every 2 to 4 seconds, "vol" 0.35-0.6 under speech, never two at once, and few in sad or serious moments. The computer adds the taps and ticks inside designed scenes by itself. You cannot hear the video, only its words and how loud it is, so do not claim to have listened to it.'),
@@ -695,6 +698,10 @@ def check(plan: dict, words: list[dict], length: float, photos=(), typed: str = 
         if s := span(o, where):
             cam3d.append({"start": s[0], "end": s[1], "move": o["move"] if o.get("move") in DEPTH else "push"})
 
+    def spot(v) -> list[float] | None:
+        """A place in the picture, 0 to 1 from the left and the top."""
+        return [round(min(1.0, max(0.0, n)), 3) for n in v] if isinstance(v, list) and len(v) == 2 and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in v) else None
+
     beats = []
     for where, o in items("beats"):
         if not counted(o):
@@ -710,7 +717,14 @@ def check(plan: dict, words: list[dict], length: float, photos=(), typed: str = 
             if big and big[1] - big[0] > 3:
                 wrong.append(f"{where}: big has {big[1] - big[0] + 1} words, 3 at most")
                 continue
-            beats.append({"words": [a, b], "design": o["design"], "side": "left" if o.get("side") == "left" else "right", "big": big, **({"show": [round(min(1.0, max(0.0, v)), 3) for v in show]} if isinstance(show := o.get("show"), list) and len(show) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in show) else {})})
+            marks = []
+            for n, m in enumerate(o.get("marks") if isinstance(o.get("marks"), list) else []):
+                at, text = spot(m.get("at")) if isinstance(m, dict) else None, " ".join(str(m.get("text") or "").split())[:40] if isinstance(m, dict) else ""
+                if at and m.get("type") in ("ring", "line", "label") and isinstance(m.get("word"), int) and a <= m["word"] <= b and (text or m["type"] != "label"):
+                    if strange := [d for d in _digits(text) if d not in said_numbers]:
+                        wrong.append(f"{where}.marks[{n}]: {', '.join(strange)} is not spoken")
+                    marks.append({"type": m["type"], "word": m["word"], "at": at, **({"text": text} if m["type"] == "label" else {})})
+            beats.append({"words": [a, b], "design": o["design"], "side": "left" if o.get("side") == "left" else "right", "big": big, **({"show": show} if (show := spot(o.get("show"))) else {}), **({"marks": marks[:3]} if marks else {})})
 
     transitions = []
     for where, o in items("transitions"):
@@ -871,6 +885,10 @@ def check(plan: dict, words: list[dict], length: float, photos=(), typed: str = 
             one = {"search": " ".join(o["search"].split())[:80], **({"photo": True} if o.get("photo") is True else {})}
         else:
             wrong.append(f"{where}: needs search or clip")
+        if o.get("way") == "room" and one:
+            one["way"] = "room"
+        if one and (thing := spot(o.get("thing"))):
+            one["thing"] = thing
         if s and one:
             broll.append({**one, "start": s[0], "end": min(length, s[0] + 6, max(s[1], s[0] + 1.2))})
     broll.sort(key=lambda o: o["start"])

@@ -58,6 +58,9 @@ elif "You are the director" in prompt:
     time.sleep(1)  # the others must not wait for it
 elif "ONLY captions, cuts and transitions" in prompt and "You are one of a team of agents" in prompt:
     answer = {"note": "Done", **({"cuts": plan["cuts"]} if "You make the cuts" in prompt else {"key": [0, 3]}), "scenes": [{"tpl": "title", "text": "Not wanted", "start": 1, "end": 3}]}
+elif "asli clips" in wish and "You are one of a team of agents" in prompt:  # only shots, with clips under them
+    answer = {"note": "Done", **({"beats": [{"words": [0, 2], "design": "full", "big": [0, 1], "marks": [{"type": "ring", "word": 1, "at": [0.3, 0.4]}]}, {"words": [3, 5], "design": "behind", "big": [4, 4]}, {"words": [6, 8], "design": "full", "big": [7, 7]}]} if "You direct the shots" in prompt else {}),
+              **({"broll": [{"search": "busy street", "words": [3, 5]}, {"search": "wrong thing", "words": [6, 7]}]} if "You choose the pictures" in prompt and '"search" finds a free stock clip' in prompt else {})}
 elif "You are one of a team of agents" in prompt:
     answer = {"note": "Done", **({"cuts": plan["cuts"], "slow": [{"start": 6.6, "end": 8.4, "rate": 0.5}]} if "You make the cuts" in prompt else {}),
               **({"key": [0, 3], "speakers": [{"words": [6, 7], "who": 2}], "caption": {"name": "Test label", "maxWords": 3, "arrange": "keyline", "text": {"font": "serif", "size": 0.08, "color": "#ffffff"}, "key": {"size": 0.16, "color": "#ffcc00"}, "enter": "rise"}} if "You look after the captions" in prompt else {}),
@@ -69,7 +72,7 @@ elif "You are one of a team of agents" in prompt:
               **({"new_sounds": [{"name": "puff", "layers": [{"type": "noise", "from": 300, "to": 900, "len": 0.3}]}], "kit": {"icons": "puff"}, "sounds": [{"at": 2, "sound": "pop"}, {"at": 2.1, "sound": "ding"}]} if "You make the sound" in prompt else {})}
     all_there()
 elif "You directed the shots" in prompt:
-    answer = {"note": "The shots hold together"}
+    answer = {"note": "The shots hold together", **({"clips": [{"clip": 1, "fits": True, "thing": [0.5, 0.82]}, {"clip": 2, "fits": False}]} if "clip 2: " in prompt else {})}
 elif "You are the senior editor who checks" in prompt:
     answer = {"note": "It was fine"}
 elif "ek photo" in wish:

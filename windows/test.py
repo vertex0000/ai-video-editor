@@ -398,6 +398,8 @@ def use(page: Page, data: Path) -> None:
     assert not any(p.startswith("/unsplash") for p in Sites.asked[before:]), "Unsplash may only be asked by a person"
     assert not [p for p in data.rglob("*") if holds(p, secret)], "a key was written to a file"
 
+    clips_and_layers(page, data)
+
     step("Google Gemini, in a chat of its own")
     new_chat(page)
     page.click("#chatSettings")
@@ -433,6 +435,39 @@ def use(page: Page, data: Path) -> None:
     talk = page.locator("#talk").inner_text()
     assert "captions bold karo" in talk and "hindi.mp4" in page.locator("body").inner_text(), "the chat did not come back"
     say(page, "captions bold karo")
+
+
+def clips_and_layers(page: Page, data: Path) -> None:
+    """Clips from Pixabay lie under whole shots, a wrong one goes when the motion agent sees it, and a shot opens as layers."""
+    step("Clips for what is said, and the layers of a shot")
+    page.evaluate("fetch('/api/sites/keys', { method: 'POST', headers: { 'X-Editor': '1' }, body: JSON.stringify({ PIXABAY_API_KEY: 'testkey-1234567890' }) }).then((r) => r.text())")
+    new_chat(page)
+    add(page, "hindi.mp4", team=True, speech=True)
+    page.evaluate("autoClips.checked = true")
+    page.fill("#wish", "asli clips ke saath edit karo")
+    page.click("#sendBtn")
+    page.locator("#reviewKeep").wait_for(timeout=300_000)
+    keep(page)
+    page.get_by_text("On the timeline now").first.wait_for(timeout=60_000)
+    idle(page)
+    page.wait_for_timeout(2000)
+    graphics = lambda: newest_chat(data)["project"]["graphics"]  # noqa: E731
+    now = graphics()
+    shots, rolls = [g for g in now if g.get("tpl") == "shot"], [g for g in now if g.get("roll")]
+    print("shots:", *(f"{g['design']} {g['start']:.2f}-{g['end']:.2f}" for g in shots), "clips:", *(f"{g['text']} {g['start']:.2f}-{g['end']:.2f}" for g in rolls))
+    seen = [t for p in (FAKE / "prompts").glob("*.txt") if "You directed the shots" in (t := p.read_text(encoding="utf-8")) and "clip 2: " in t]
+    assert seen and "searched for: wrong thing" in seen[-1], "the motion agent was not told which clips were found"
+    assert [g["text"] for g in rolls] == ["busy street"] and rolls[0]["roll"].startswith("stock-pixabay-") and rolls[0]["page"].startswith("https://pixabay.com/"), "the right clip has to stay and the wrong one has to go"
+    assert any(abs(g["start"] - rolls[0]["start"]) < 0.05 for g in shots), "the clip does not begin with a shot"
+    assert rolls[0]["way"] == "words" and rolls[0]["thing"] == [0.5, 0.82], "the words are not set into the clip"
+    assert all(g["room"] == "real" for g in shots) and [o for o in shots[0].get("layers", []) if o["type"] == "ring"], "the ring is not in the first shot"
+    picture("3-clips")
+
+    page.locator("#gfxHeads .row", has=page.locator(".a-name")).filter(has_text=re.compile("shot|Full|picture", re.I)).last.locator(".a-name").dblclick()
+    page.locator(".comp-open").wait_for()
+    names = page.locator("#gfxHeads .row .a-name, #vidHeads .row .a-name").all_inner_texts()
+    print("layers:", names)
+    picture("3-shot-open")
 
 
 def after_effects() -> None:
@@ -547,7 +582,7 @@ def google() -> str:
 
 
 class Sites(BaseHTTPRequestHandler):
-    """Takes the place of Pexels, Pixabay and Unsplash. Pixabay doesn't know its key, which must not stop the others."""
+    """Takes the place of Pexels, Pixabay and Unsplash. Pixabay fails for photos, which must not stop the others."""
 
     asked: list = []
 
@@ -559,6 +594,11 @@ class Sites(BaseHTTPRequestHandler):
         here, body, kind = f"http://127.0.0.1:{self.server.server_port}", b"{}", "application/json"
         if self.path.startswith("/pexels"):
             body = json.dumps({"photos": [{"id": n, "photographer": "Asha", "photographer_url": "https://www.pexels.com/@asha", "url": f"https://www.pexels.com/photo/{n}/", "src": {"medium": f"{here}/picture", "large2x": f"{here}/picture"}} for n in (11, 12, 13)]}).encode()
+        elif self.path.startswith("/pixabay/videos/"):
+            n = 21 if "street" in self.path else 22
+            body = json.dumps({"hits": [{"id": n, "pageURL": f"https://pixabay.com/videos/id-{n}/", "duration": 12, "user": "Meera", "videos": {"large": {"url": "", "width": 0, "height": 0}, "medium": {"url": f"{here}/clip.mp4", "width": 1280, "height": 720}}}]}).encode()
+        elif self.path == "/clip.mp4":
+            body, kind = (OUT / "music.mp4").read_bytes(), "video/mp4"
         elif self.path.startswith("/unsplash"):
             body = json.dumps({"results": [{"id": "a_B-1", "user": {"name": "Ravi", "links": {"html": "https://unsplash.com/@ravi"}}, "links": {"html": "https://unsplash.com/photos/a", "download_location": f"{here}/told"}, "urls": {"small": f"{here}/picture", "raw": f"{here}/picture?i=1"}}]}).encode()
         elif self.path.startswith("/picture"):
@@ -567,7 +607,7 @@ class Sites(BaseHTTPRequestHandler):
             file = io.BytesIO()
             Image.new("RGB", (1200, 800), (255, 120, 0)).save(file, "JPEG")
             body, kind = file.getvalue(), "image/jpeg"
-        self.send_response(400 if self.path.startswith("/pixabay") else 200)
+        self.send_response(400 if self.path.startswith("/pixabay") and "/videos/" not in self.path else 200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

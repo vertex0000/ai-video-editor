@@ -37,6 +37,7 @@ Judge like the head of a studio who decides whether this goes out under the stud
   "thing": "where a product or a thing is shown, can it be seen whole, with no words and no crop over it? Give that beat its \"show\" or a design with more of the real picture.",
   "calm": "in a video that shows a thing (the_show_video): is the thing the first thing the eye finds in every picture, is there time to look at it, is there anything that competes with it? Then join beats, take words away, go back to product or full.",
   "type": "is a line broken in a silly place, too long, too small, or a phrase torn between two beats?",
+  "clips": "where a clip from elsewhere stands in place of the speaker (they are listed below): does it show exactly what is said there, and does it look right beside the video? A wrong, strange or cheap one goes: the speaker is always better.",
   "rhythm": "do sizes and grounds change from one to the next, is there a quiet one between loud ones, is the first one strong enough to stop a thumb?",
   "meaning": "does every design say what the sentence says, or is it decoration?"
 }
@@ -44,19 +45,35 @@ Make every weak beat better: another design, other big words, another place to c
 
 
 def make_look(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict]:
-    """The motion agent sees the shots it has directed and makes the weak ones anew. Returns the plan and { who, note }."""
+    """The motion agent sees the shots it has directed and makes the weak ones anew. It is also the first to see the clips that were
+    found for the search words, so it takes the wrong ones out. Returns the plan and { who, note }."""
     agent, plan, seen, photos = Agent(live, "Motion"), edit["raw"], edit["seen"], list(edit["seen"].get("photos") or {})
     test = lambda a: check({**plan, **{k: a[k] for k in ("beats", "scenes") if k in a}}, seen["words"], seen["length"], photos, seen.get("typed", ""))  # noqa: E731
+    clips = [o for o in edit["plan"].get("broll") or [] if o.get("search") or o.get("clip")]
+    heard = lambda o: " ".join(w["word"].strip() for w in seen["words"] if o["start"] - 0.05 <= (w["start"] + w["end"]) / 2 < o["end"])  # noqa: E731
+    listed = "\n".join(f"clip {n}: {o['start']:.2f} to {o['end']:.2f}, {'searched for: ' + o['search'] if o.get('search') else 'a clip of the user'}, while this is said: {heard(o)}" for n, o in enumerate(clips, 1))
+
+    def sorted_out(answer: dict) -> list[dict]:
+        """The clips of the plan without the wrong ones, and with the place of the thing in the others."""
+        said = {c["clip"]: c for c in answer.get("clips") or [] if isinstance(c, dict) and isinstance(c.get("clip"), int)}
+        name = lambda o: (o.get("search") or o.get("clip"), round(o["start"], 1))  # noqa: E731
+        told, kept = {name(o): said[n] for n, o in enumerate(clips, 1) if n in said}, []
+        for o in plan.get("broll") or []:
+            if (one := told.get(name(o)) if "start" in o else None) and one.get("fits") is False:
+                continue
+            kept.append({**o, "thing": one["thing"]} if one and isinstance(one.get("thing"), list) else o)
+        return kept
+
     try:
         with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
             names = [f"shots-{i}.jpg" for i in range(1, len(sheets) + 1)]
             for name, data in zip(names, sheets):
                 Path(folder, name).write_bytes(data)
-            beats = [{k: b[k] for k in ("words", "design", "side", "show", "big") if k in b} for b in edit["plan"]["beats"]]
+            beats = [{k: b[k] for k in ("words", "design", "side", "show", "big", "marks") if k in b} for b in edit["plan"]["beats"]]
             answer = ask_json(need_claude(), "\n\n".join([
-                LOOK_AGAIN % ", ".join(names), shape(["beats"]), details(["beats"]), seen["brief"], f"The beats as they are now:\n{json.dumps(beats)}", MATERIAL,
+                LOOK_AGAIN % ", ".join(names), shape(["beats"]), details(["beats"]), seen["brief"], f"The beats as they are now:\n{json.dumps(beats)}", f"The clips that were found:\n{listed}" if clips else "", MATERIAL,
                 f"The user says: {edit['wish'].strip()}" if (edit.get("wish") or "").strip() else "",
-                f'Answer with JSON only: {{"note": "one short sentence for the user: what you made better, in the language of this text: {json.dumps(str(plan.get("about", ""))[:200], ensure_ascii=False)[1:-1]}", "beats": [the whole list as it should be]}}. Leave "beats" out when all of them are good.',
+                f'Answer with JSON only: {{"note": "one short sentence for the user: what you made better, in the language of this text: {json.dumps(str(plan.get("about", ""))[:200], ensure_ascii=False)[1:-1]}", "beats": [the whole list as it should be]{', "clips": [{"clip": 1, "fits": true or false, "thing": [x, y] the middle of what it is about in its picture, 0 to 1 from the left and the top}, ...]' if clips else ""}}}. Leave "beats" out when all of them are good.',
             ]), folder, test, agent=agent)
     except STOPPED as err:
         print(f"Motion: {type(err).__name__}: {err}")
@@ -64,7 +81,7 @@ def make_look(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict]:
         return plan, {"who": "Motion", "note": "kept its first shots"}
     note = str(answer.get("note") or "looked at its shots once more")
     agent.done(note)
-    return {**plan, **({"beats": answer["beats"]} if answer.get("beats") else {})}, {"who": "Motion", "note": note}
+    return {**plan, **({"beats": answer["beats"]} if answer.get("beats") else {}), **({"broll": sorted_out(answer)} if clips else {})}, {"who": "Motion", "note": note}
 
 
 def make_review(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict]:
