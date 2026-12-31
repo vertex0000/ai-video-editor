@@ -3,6 +3,7 @@
 import { FONTS, alpha, findThing, thingReady, findPerson, isLight } from "./draw.js?v=33";
 import { hasKeys, moved } from "./keys.js?v=33";
 import { drawItems } from "./scenes.js?v=33";
+import { drawArt, isPicture } from "./art.js?v=33";
 import { emptyRoom } from "./cut.js?v=33";
 
 /** The looks: one for the whole video. small and big: the two kinds of type. */
@@ -15,6 +16,8 @@ export const KITS = {
   tech: { label: "Tech", accent: "#6df2c1", ink: "#f2f7f5", base: "#070b0b", enter: "wipe", align: "left", small: { font: "grotesk", weight: 500, tight: -0.01 }, big: { font: "grotesk", weight: 700, tight: -0.05, line: 0.98 } },
   soft: { label: "Soft", accent: "#c9b6ff", ink: "#ffffff", base: "#0d0b14", enter: "blur", small: { font: "poppins", weight: 500, tight: -0.02 }, big: { font: "poppins", weight: 800, tight: -0.045, line: 1, white: true } },
   street: { label: "Street", accent: "#ff8a3c", ink: "#ffffff", base: "#0c0806", enter: "slide", align: "left", small: { font: "oswald", weight: 500, tight: 0 }, big: { font: "bebas", tight: 0.005, line: 0.98, more: 1.18 } },
+  glow: { label: "Creator glow", accent: "#e9ff4a", ink: "#ffffff", base: "#090a07", enter: "zoom", small: { font: "inter", weight: 700, tight: -0.03 }, big: { font: "script", line: 1.12, more: 1.12, glow: 1, tilt: -4 } },
+  neon: { label: "Creator bold", accent: "#4dffa6", ink: "#ffffff", base: "#060a09", enter: "zoom", small: { font: "montserrat", weight: 700, tight: -0.03 }, big: { font: "montserrat", weight: 900, upper: true, tight: -0.05, line: 0.94, glow: 0.7 } },
 };
 for (const k of Object.values(KITS)) k.small.enter = k.big.enter = k.enter || "rise"; // how the words of this look come in
 /** What a shot can be. behind: the big words stand behind the person. */
@@ -32,19 +35,21 @@ export const SHOTS = {
   duo: { label: "Two colours" },
   frame: { label: "In a frame" },
   end: { label: "Last line" },
+  chest: { label: "Key word on the chest" },
+  round: { label: "In a circle" },
 };
-const LIVE = new Set(["full", "product", "close", "stack", "behind", "far", "number", "end"]); // the same room: one glides into the next
+const LIVE = new Set(["full", "product", "close", "chest", "stack", "behind", "far", "number", "end"]); // the same room: one glides into the next
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const mix = (a, b, k) => `#${rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * k).toString(16).padStart(2, "0")).join("")}`;
 /** Does this shot cut the person out? */
-export const cutsOut = (g) => ["stack", "behind", "far", "poster"].includes(g.design) || (LIVE.has(g.design) && !!g.layers?.some((o) => (o.type === "words" && o.behind) || (o.type === "person" && !untouched(o))));
+export const cutsOut = (g) => ["stack", "behind", "far", "poster"].includes(g.design) || (LIVE.has(g.design) && !!g.layers?.some((o) => (o.behind && !o.off) || (o.type === "person" && !untouched(o))));
 /** What stands behind the person where the room isn't seen as it is. A shot without this is from before there was a choice: "soft". */
 export const ROOMS = { real: { label: "The real room, darker" }, soft: { label: "Out of focus" }, dark: { label: "Black" } };
 /** The layers of a shot. The words have one for each part, or one for a single word, by its place in the speech (see wordId). */
 export const LAYERS = { room: "Background", person: "Person", words: "Words" };
 export const WORDS = { pre: "Words before", big: "Big words", post: "Words after" };
-const HAS_FIGURE = new Set(["full", "product", "close", "stack", "behind", "far", "poster", "paper", "frame", "split"]);
+const HAS_FIGURE = new Set(["full", "product", "close", "chest", "stack", "behind", "far", "poster", "paper", "frame", "round", "split"]);
 export const isOwn = (o) => o.type === "words" && !Object.hasOwn(WORDS, o.part);
 export const wordId = (w, n) => `w${w.index === undefined ? n : `${w.mediaId}:${w.index}`}`;
 /** Is a layer still where the design put it? */
@@ -55,7 +60,7 @@ export const layersOf = (g) => g.layers || PLAIN;
 /** What this layer shows in this shot: its words, or a name; empty if this design has nothing for it now. */
 export function nameOfLayer(g, o, words) {
   if (o.type === "room") return LAYERS.room;
-  if (o.type === "person") return HAS_FIGURE.has(g.design) ? (["paper", "frame", "split"].includes(g.design) ? "Picture" : LAYERS.person) : "";
+  if (o.type === "person") return HAS_FIGURE.has(g.design) ? (["paper", "frame", "round", "split"].includes(g.design) ? "Picture" : LAYERS.person) : "";
   if (o.type !== "words") return null;
   const text = g.calm ? headline(g, words) : textOf(g, words), all = [...text.pre, ...text.big, ...text.post], single = new Set((g.layers || []).filter(isOwn).map((q) => q.part));
   return (isOwn(o) ? all.filter((w) => w.id === o.part) : text[o.part].filter((w) => !single.has(w.id))).map((w) => w.text).join(" ");
@@ -63,11 +68,14 @@ export function nameOfLayer(g, o, words) {
 /** The ids of the words that a layer shows now. */
 export const wordsOfLayer = (g, o, words) => { const single = new Set(layersOf(g).filter(isOwn).map((q) => q.part)); return (isOwn(o) ? [] : textOf(g, words)[o.part]).map((w) => w.id).filter((id) => !single.has(id)); };
 /** Something drawn on top of a shot: marks a place, or says a number. at: [x, y] from 0 to 1 in a picture of W by H. from: when it comes, in seconds of the shot. */
-export const MARKS = { ring: "Circle around a thing", line: "Line under or to a thing", label: "Small label", number: "Number" };
+export const MARKS = { ring: "Circle around a thing", line: "Line under or to a thing", label: "Small label", number: "Number", flock: "Things flying behind the person" };
+/** Where the things of a flock fly to. */
+export const FLIGHTS = { up: "Up", down: "Down", out: "Out from the middle" };
 export function markOf(kind, { at: [px, py] = [0.5, 0.5], text = "", from = 0, size = 1, kit = "studio" }, W, H) {
   const u = Math.min(W, H), x = ((px - 0.5) * W) / u, y = ((py - 0.5) * H) / u, k = KITS[kit] || KITS.studio, base = { x, y, at: Math.max(0, from), opacity: 1, rotate: 0, loop: "none", glow: 0, shadow: 0 };
   if (kind === "ring") return { ...base, type: "ring", size: 0.3 * size, thick: 0.008, value: 1, enter: "grow", time: 0.7, color: "main" };
   if (kind === "line") return { ...base, type: "line", x: x - 0.13 * size, x2: x + 0.13 * size, y2: y, thick: 0.012, enter: "grow", time: 0.5, color: "main" };
+  if (kind === "flock") return { type: "flock", icon: "emoji:money-with-wings", behind: true, x: 0, y: 0, at: Math.max(0, from), opacity: 1, rotate: 0, count: 14, size: 0.15 * size, speed: 1, way: "up" };
   if (kind === "number") return { ...base, type: "text", text: text || "100", font: k.big.font, size: 0.2 * size, weight: "bold", align: "center", enter: "count", time: 1, color: "main", shadow: 0.5, w: 0.9 };
   return { ...base, type: "text", text: text || "Label", font: k.small.font, size: 0.05 * size, weight: "bold", align: "center", enter: "rise", time: 0.45, color: "ink", shadow: 0.8, w: 0.8 };
 }
@@ -201,6 +209,16 @@ function typist(g, age, u) {
   const now = new Map(g.layers.filter((o) => o.type === "words").map((o) => [o.part, moved(o, age)])), seen = (o) => (!o || o.off || age < (o.at || 0) - 0.08 || age > (o.until ?? Infinity) ? null : o);
   return { u, age, of: (word) => seen(now.get(word.id) || now.get(word.part)) };
 }
+/** The light around a glowing word: something dark first, so that it is read on a white shirt too. */
+function shine(ctx, text, x, y, size, much) {
+  const light = ctx.fillStyle;
+  ctx.shadowOffsetX = ctx.shadowOffsetY = 0;
+  for (const [colour, a, wide] of [["#000000", 0.6, 0.3], [light, 0.6 * much, 0.42], [light, 0.75 * much, 0.13]]) {
+    ctx.shadowColor = alpha(colour, a); ctx.shadowBlur = size * wide;
+    ctx.fillText(text, x, y);
+  }
+  ctx.shadowColor = "transparent";
+}
 /** One line of words, each coming in as it is spoken. how: see typist(), with back: are these the ones behind the person? mid: the middle of the block. */
 function line(ctx, words, ids, kind, size, x, y, align, color, t, soft, how, mid) { // soft: true, or how long a word takes
   setType(ctx, kind, size);
@@ -225,6 +243,7 @@ function line(ctx, words, ids, kind, size, x, y, align, color, t, soft, how, mid
       else if (way === "wipe") { ctx.beginPath(); ctx.rect(at - size * 0.1, y - size * 1.1, (wide[n] + size * 0.2) * q, size * 1.5); ctx.clip(); }
       else if (way !== "blur") ctx.translate(0, far * (soft ? 0.12 : 0.3));
       if (p < 1 && (way === "blur" || (soft && way !== "wipe"))) ctx.filter = `blur(${(far * (way === "blur" ? 0.16 : 0.06)).toFixed(1)}px)`;
+      if (kind.glow && isLight(ctx.fillStyle)) shine(ctx, cased(words[i].text, kind), at, y, size, kind.glow);
       ctx.fillText(cased(words[i].text, kind), at, y);
       ctx.restore();
     }
@@ -240,7 +259,7 @@ function middle(ctx, words, lines, kind, size, x, align) {
  * The spoken words as a block: small, big, small. box: [left, top, width, height] in pixels.
  * from: "top" | "middle" | "bottom", where the block sits in its box. part: "big" or "small" to draw only those.
  */
-function block(ctx, text, kit, box, t, { align = "left", from = "top", top = Infinity, u, color, ink = kit.ink, part = "all", most = 3, smallSize = 0.066, slow = true, how, loose }) {
+function block(ctx, text, kit, box, t, { align = "left", from = "top", top = Infinity, u, color, ink = kit.ink, part = "all", most = 3, smallSize = 0.066, slow = true, how, loose, apart: wide = false }) {
   const [x0, y0, w, h] = box, s = smallSize * u * (kit.small.size || 1), x = align === "left" ? x0 : align === "right" ? x0 + w : x0 + w / 2, more = kit.big.more || 1;
   const { pre, big, post } = text, none = !big.length, size = none ? s * 1.35 : s;
   const a = pre.length ? wrapped(ctx, pre, kit.small, size, w) : [], c = post.length ? wrapped(ctx, post, kit.small, size, w) : [];
@@ -249,17 +268,23 @@ function block(ctx, text, kit, box, t, { align = "left", from = "top", top = Inf
   const tall = b ? b.lines.length * b.size * (kit.big.line || 1) * 0.86 : 0, all = (a.length + c.length) * step + tall + (b ? s * 0.35 : 0), hangs = loose && b && c.length && !kit.big.upper && b.lines.at(-1).some((i) => /[gjpqy]/.test(big[i].text)) ? b.size * 0.13 : 0; // a "g" would hang into the small line below
   let y = y0 + (from === "top" ? 0 : from === "bottom" ? h - all - hangs : (h - all - hangs) / 2);
   const bigColor = color || (kit.big.white ? ink : kit.accent), mid = (words, lines, kind, z, high) => how && lines.length && [middle(ctx, words, lines, kind, z, x, align), y + high / 2];
+  // apart: what is said before begins where the big words begin, and what comes after ends where they end
+  const span = (words, lines, kind, z) => { setType(ctx, kind, z); const gap = ctx.measureText(" ").width; return Math.max(0, ...lines.map((ids) => ids.reduce((sum, i) => sum + ctx.measureText(cased(words[i].text, kind)).width, gap * (ids.length - 1)))); };
+  const reach = wide && b && align === "center" ? span(big, b.lines, kit.big, b.size) : 0, edge = (words, lines, way) => (reach && lines.length && span(words, lines, kit.small, size) < reach * 0.92 ? [x + (way === "left" ? -reach / 2 : reach / 2), way] : [x, align]);
+  const [ax, away] = edge(pre, a, "left"), [cx, cway] = edge(post, c, "right");
   let at = mid(pre, a, kit.small, size, a.length * step);
-  for (const ids of a) { y += step; if (part !== "big") line(ctx, pre, ids, kit.small, size, x, y - step * 0.2, align, ink, t, false, how, at); }
+  for (const ids of a) { y += step; if (part !== "big") line(ctx, pre, ids, kit.small, size, ax, y - step * 0.2, away, ink, t, false, how, at); }
   if (b) {
     y += s * 0.12;
     at = mid(big, b.lines, kit.big, b.size, tall);
     const cap = b.size * (kit.big.line || 1) * 0.86;
+    if (kit.big.tilt) { ctx.save(); ctx.translate(x, y + tall / 2); ctx.rotate((kit.big.tilt * Math.PI) / 180); ctx.translate(-x, -y - tall / 2); }
     for (const ids of b.lines) { y += cap; if (part !== "small") line(ctx, big, ids, kit.big, b.size, x, y - cap * 0.06, align, (i) => (!color && kit.big.white && i === big.length - 1 ? kit.accent : bigColor), t, slow, how, at); }
+    if (kit.big.tilt) ctx.restore();
     y += s * 0.23 + hangs;
   }
   at = mid(post, c, kit.small, size, c.length * step);
-  for (const ids of c) { y += step; if (part !== "big") line(ctx, post, ids, kit.small, size, x, y - step * 0.2, align, ink, t, false, how, at); }
+  for (const ids of c) { y += step; if (part !== "big") line(ctx, post, ids, kit.small, size, cx, y - step * 0.2, cway, ink, t, false, how, at); }
   return y;
 }
 
@@ -379,6 +404,56 @@ function lay(ctx, o, age, cx, cy, W, H, draw) {
   ctx.save();
   ctx.globalAlpha *= a;
   ctx.drawImage(sheet, 0, 0);
+  ctx.restore();
+}
+
+// ---------- new angles ----------
+/** How often a shot of the real picture jumps to another angle, in seconds. */
+export const PACES = { 0: "One angle", 2.6: "Every 3 seconds", 1.8: "Every 2 seconds", 1.3: "Very often" };
+export const canCut = (g) => ["full", "product", "close", "chest"].includes(g.design) && !g.calm;
+const NEAR = [1, 1.2, 1.08, 1.32];
+/** The angles of a shot: [{ at, k }], each beginning with a word. The picture comes nearer or goes back at once, like another camera. */
+export function anglesOf(g, words) {
+  const first = Math.round(g.start * 10) % NEAR.length, out = [{ at: 0, k: g.pace && canCut(g) ? NEAR[first] : 1 }];
+  if (!g.pace || !canCut(g)) return out;
+  for (const w of words) {
+    const at = w.start - g.start - 0.04;
+    if (at - out.at(-1).at >= g.pace * 0.8 && g.end - g.start - at > 0.7) out.push({ at, k: NEAR[(first + out.length) % NEAR.length] });
+  }
+  return out;
+}
+/** The box of the picture at this moment, seen from the angle it has now. */
+function angled(g, words, age, box, W, H) {
+  const { at, k } = anglesOf(g, words).findLast((o) => age >= o.at - 0.001) || { at: 0, k: 1 }, [x0, y0, x1, y1] = g.face || [0.4, 0.36, 0.6, 0.48];
+  const much = Math.max(1, Math.min(k, (0.4 * H) / ((y1 - y0) * box[3]))) * (1 + 0.03 * (1 - land((age - at) / 0.4))), px = Math.min(W, Math.max(0, box[0] + ((x0 + x1) / 2) * box[2])), py = Math.min(H, Math.max(0, box[1] + ((y0 + y1) / 2) * box[3]));
+  return [px - (px - box[0]) * much, py - (py - box[1]) * much, box[2] * much, box[3] * much];
+}
+
+// ---------- many small things in the air ----------
+const dice = (n) => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); }; // the same at every look, so that nothing jumps
+function fly(ctx, o, W, H, u, age) {
+  const t = age - (o.at || 0), n = Math.min(40, Math.max(1, Math.round(o.count || 14))), speed = o.speed || 1;
+  if (o.off || t <= 0 || age > (o.until ?? Infinity) || !isPicture(o.icon)) return;
+  ctx.save();
+  ctx.globalAlpha *= clamp(t / 0.22) * going(o, age) * (o.opacity ?? 1);
+  place(ctx, o, W / 2, H / 2, u);
+  for (let i = 0; i < n; i++) {
+    const a = dice(i + 1), b = dice(i + 51), near = 0.55 + 0.75 * dice(i + 101), size = (o.size || 0.15) * u * near;
+    let x, y;
+    if (o.way === "out") {
+      const q = 1 - 2 ** (-3.2 * speed * Math.max(0, t - a * 0.2)), turn = ((i + b * 0.7) / n) * Math.PI * 2, far = (0.3 + 0.4 * near) * q;
+      x = W / 2 + Math.cos(turn) * far * W * 0.85; y = H * 0.42 + Math.sin(turn) * far * H * 0.6 + 0.05 * u * t * t;
+    } else {
+      const f = ((t * speed * near) / 2.6 + b) % 1;
+      x = ((i * 0.618 + a * 0.12) % 1) * W + Math.sin(t * 1.4 + a * 6) * 0.03 * u; y = o.way === "down" ? -size + f * (H + size * 2) : H + size - f * (H + size * 2);
+    }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.sin(t * (1 + a) + b * 6) * 0.45);
+    ctx.scale(0.72 + 0.28 * Math.cos(t * (1.6 + b) + a * 6), 1); // as if it turned in the air
+    drawArt(ctx, { icon: o.icon }, size);
+    ctx.restore();
+  }
   ctx.restore();
 }
 
@@ -532,7 +607,8 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
   // the layers of this shot, if somebody changed them
   const layer = (type) => { if (!g.layers) return undefined; const one = g.layers.find((q) => q.type === type); return one ? moved(one, age) : null; }, how = typist(g, age, u), says = !how || text.pre.concat(text.big, text.post).some((w) => how.of(w));
   const more = (g.layers || []).filter((q) => !Object.hasOwn(LAYERS, q.type)), extras = (c, back) => {
-    const items = more.filter((q) => !!q.behind === back);
+    for (const q of more) if (q.type === "flock" && !!q.behind === back) fly(c, moved(q, age), W, H, u, age);
+    const items = more.filter((q) => q.type !== "flock" && !!q.behind === back);
     if (!items.length) return;
     c.save();
     c.translate(W / 2, H / 2);
@@ -564,7 +640,7 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
     say(calls, false);
   } else if (LIVE.has(design)) {
     let s = stand({ ...g, design }, W, H), box = rect(g, s, W, H), dim = s.dim;
-    const e = clamp(age / 1.5), arrive = g.calm ? e * e * (3 - 2 * e) : land(age / 0.6), glide = before && !plain && !(g.calm && g.fresh) && LIVE.has(before.design) && arrive < 1;
+    const e = clamp(age / 1.5), arrive = g.calm ? e * e * (3 - 2 * e) : land(age / 0.6), glide = before && !plain && !(g.calm && g.fresh) && !g.pace && !before.pace && LIVE.has(before.design) && arrive < 1;
     if (g.calm) box = grown(box, push, design);
     if (glide) {
       const p = stand(before, W, H), from = g.calm ? grown(rect(before, p, W, H), pushOf(before, before.end - before.start), before.design) : rect(before, p, W, H);
@@ -572,6 +648,7 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
       dim = lerp(p.dim, dim, arrive);
     }
     if (!g.calm) box = grown(box, push, design);
+    if (g.pace && s.real) box = angled({ ...g, design }, words, age, box, W, H);
     const eased = (p) => { const q = clamp(p); return q * q * (3 - 2 * q); }, last = glide && layered(before) ? apart(before, 1) : null;
     let deep = plain ? null : apart(g, eased(age / Math.max(1.5, len)));
     if (last) deep = Object.fromEntries(Object.entries(deep || NONE).map(([k, v]) => [k, lerp(last[k], v, arrive)])); // nothing jumps between two shots
@@ -617,7 +694,10 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
       add(false, (c, how) => (tall ? block(c, text, kit, [m, H * 0.085, W - m * 2, H * 0.3], age, { ...o, how, align: g.side === "left" ? "right" : "left", from: "bottom", top: u * 0.24 })
         : block(c, text, kit, [g.side === "left" ? W * 0.52 : m, H * 0.14, W * 0.42, H * 0.72], age, { ...o, how, from: "middle", top: u * 0.2 })));
     } else if (design === "number") add(false, (c, how) => block(c, text, kit, [m, H * 0.2, W - m * 2, H * 0.52], age, { ...o, how, align: "center", from: "middle", top: u * 0.5, most: 2, smallSize: 0.07 }));
-    else if (design === "end") add(false, (c, how) => block(c, text, kit, [m, H * 0.22, W - m * 2, H * 0.46], age, { ...o, how, align: "center", from: "middle", top: u * 0.22 }));
+    else if (design === "chest") { // below the face, where the eye already is
+      const still = rect(g, s, W, H), chin = g.face ? (still[1] + g.face[3] * still[3]) / H : 0.42, y = Math.min(0.62, Math.max(0.42, chin + (tall ? 0.045 : 0.06)));
+      add(false, (c, how) => block(c, text, kit, [m, H * y, W - m * 2, H * (tall ? 0.27 : 0.34)], age, { ...o, how, align: "center", from: "top", top: u * 0.27, most: 2, smallSize: 0.064, apart: true }), (c) => { shade(c, W, H, y - 0.1, y + 0.16, 0.5, kit.base); shade(c, W, H, 1.02, y + 0.16, 0.5, kit.base); });
+    } else if (design === "end") add(false, (c, how) => block(c, text, kit, [m, H * 0.22, W - m * 2, H * 0.46], age, { ...o, how, align: "center", from: "middle", top: u * 0.22 }));
     else if (g.calm) { // one quiet headline, always in the same place; without one the picture is alone
       if (text.big.length) add(false, (c, how) => {
         c.save();
@@ -659,29 +739,37 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
       const who = person();
       if (who) lay(ctx, layer("person"), age, W / 2, H * 0.62, W, H, (c) => figure(c, who, rect(g, s, W, H), { W, H, filter: "grayscale(1) contrast(1.35) brightness(1.08)", outline: true }));
       say(calls, false);
-    } else if (design === "paper" || design === "frame") {
-      const paper = design === "paper", bg = "#f4f1ea";
+    } else if (design === "paper" || design === "frame" || design === "round") {
+      const paper = design === "paper", round = design === "round", bg = "#f4f1ea";
       back((c) => {
         if (paper) { c.fillStyle = bg; c.fillRect(-9, -9, W + 18, H + 18); }
         else if (g.room === "real") realRoom(c, frame, [-W * 0.04, -H * 0.04, W * 1.08, H * 1.08], 1, `${g.start}:${g.end}:${W}:frame`, kit, W, H, 0.12);
         else { soft(c, frame, W, H); c.fillStyle = alpha(kit.base, g.room === "dark" ? 1 : 0.72); c.fillRect(-9, -9, W + 18, H + 18); }
       });
-      const w = tall ? W * (paper ? 0.66 : 0.85) : H * (paper ? 0.62 : 0.9), h = tall ? H * (paper ? 0.42 : 0.5) : H * (paper ? 0.74 : 0.6), x = tall ? (W - w) / 2 : g.side === "left" ? m * 1.4 : W - w - m * 1.4, y = tall ? H * (paper ? 0.33 : 0.4) : (H - h) / 2;
+      const w = round ? (tall ? W * 0.74 : H * 0.7) : tall ? W * (paper ? 0.66 : 0.85) : H * (paper ? 0.62 : 0.9), h = round ? w : tall ? H * (paper ? 0.42 : 0.5) : H * (paper ? 0.74 : 0.6), x = tall ? (W - w) / 2 : g.side === "left" ? m * 1.4 : W - w - m * 1.4, y = tall ? H * (paper ? 0.33 : round ? 0.44 : 0.4) : (H - h) / 2;
       const ink = paper ? "#15161a" : kit.ink, strong = paper ? (isLight(a) ? ink : a) : null;
       if (tall) {
-        add(false, (c, how) => block(c, { pre: text.pre, big: text.big, post: [] }, kit, [m, H * 0.09, W - m * 2, H * (paper ? 0.225 : 0.28)], age, { ...o, how, align: "center", from: "bottom", ink, color: strong, top: u * 0.24, most: 2 }));
-        if (text.post.length) add(false, (c, how) => block(c, { pre: text.post, big: [], post: [] }, kit, [m, H * (paper ? 0.785 : 0.915), W - m * 2, H * 0.08], age, { ...o, how, align: "center", ink, smallSize: paper ? 0.054 : 0.045 }));
+        add(false, (c, how) => block(c, { pre: text.pre, big: text.big, post: [] }, kit, [m, H * 0.09, W - m * 2, H * (paper ? 0.225 : round ? 0.26 : 0.28)], age, { ...o, how, align: "center", from: "bottom", ink, color: strong, top: u * 0.24, most: 2 }));
+        if (text.post.length) add(false, (c, how) => block(c, { pre: text.post, big: [], post: [] }, kit, [m, H * (paper ? 0.785 : round ? 0.89 : 0.915), W - m * 2, H * 0.08], age, { ...o, how, align: "center", ink, smallSize: paper ? 0.054 : 0.045 }));
       } else add(false, (c, how) => block(c, text, kit, [g.side === "left" ? x + w + m : m, H * 0.14, W - w - m * 3.6, H * 0.72], age, { ...o, how, from: "middle", ink, color: strong, top: u * 0.2 }));
       say(calls, true);
       lay(ctx, layer("person"), age, x + w / 2, y + h / 2, W, H, (c) => {
         c.save();
         c.translate(x + w / 2, y + h / 2); c.rotate(paper ? (-1.6 * Math.PI) / 180 : 0); c.scale(push, push); c.translate(-w / 2, -h / 2);
         c.shadowColor = "rgba(0,0,0,0.32)"; c.shadowBlur = u * 0.07; c.shadowOffsetY = u * 0.025;
-        card(c, 0, 0, w, h, u * (paper ? 0.018 : 0.045)); c.fillStyle = "#222"; c.fill();
+        card(c, 0, 0, w, h, round ? w / 2 : u * (paper ? 0.018 : 0.045)); c.fillStyle = "#222"; c.fill();
         c.shadowColor = "transparent"; c.clip();
         if (paper) c.filter = "grayscale(1) contrast(1.15)";
-        c.drawImage(frame, ...around2(frame, g, w / h, plain ? 9 : 3.6), 0, 0, w, h);
+        c.drawImage(frame, ...around2(frame, g, w / h, plain ? 9 : round ? 3 : 3.6), 0, 0, w, h);
         c.restore();
+        if (round) { // a line that is drawn around it
+          const p = land((age - 0.1) / 0.8);
+          c.save();
+          c.translate(x + w / 2, y + h / 2); c.scale(push, push); c.rotate(-Math.PI / 2 + age * 0.12);
+          c.strokeStyle = a; c.lineWidth = u * 0.009; c.lineCap = "round";
+          c.beginPath(); c.arc(0, 0, w / 2 + u * 0.03, 0, Math.PI * 1.86 * p); c.stroke();
+          c.restore();
+        }
       });
       say(calls, false);
     } else if (design === "split") {

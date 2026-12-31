@@ -70,7 +70,7 @@ def make_look(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict]:
             names = [f"shots-{i}.jpg" for i in range(1, len(sheets) + 1)]
             for name, data in zip(names, sheets):
                 Path(folder, name).write_bytes(data)
-            beats = [{k: b[k] for k in ("words", "design", "side", "show", "big", "marks") if k in b} for b in edit["plan"]["beats"]]
+            beats = [{k: b[k] for k in ("words", "design", "side", "show", "big", "marks", "flying") if k in b} for b in edit["plan"]["beats"]]
             answer = ask_json(need_claude(), "\n\n".join([
                 LOOK_AGAIN % ", ".join(names), shape(["beats"]), details(["beats"]), seen["brief"], f"The beats as they are now:\n{json.dumps(beats)}", f"The clips that were found:\n{listed}" if clips else "", MATERIAL,
                 f"The user says: {edit['wish'].strip()}" if (edit.get("wish") or "").strip() else "",

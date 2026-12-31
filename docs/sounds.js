@@ -169,10 +169,10 @@ export async function addSoundFile(file, name = `file-${uid()}`) {
   return name;
 }
 
-/** Play a sound into dest, from a point in it and for at most len seconds. Returns a function that stops it. */
-export function playSound(name, dest, { vol = 0.5, from = 0, len = Infinity, loop = false, buf = ready.get(name) } = {}) {
+/** Play a sound into dest, from a point in it and for at most len seconds. at: when, in a sound that isn't played but made. Returns a function that stops it. */
+export function playSound(name, dest, { vol = 0.5, from = 0, len = Infinity, loop = false, buf = ready.get(name), at } = {}) {
   if (!buf || (from >= buf.duration && !loop)) return () => {};
-  const ac = audio(), n = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime, end = t + (loop ? Math.min(len, 36000) : Math.min(len, buf.duration - from));
+  const ac = dest.context, n = ac.createBufferSource(), g = ac.createGain(), t = at ?? ac.currentTime, end = t + (loop ? Math.min(len, 36000) : Math.min(len, buf.duration - from));
   n.buffer = buf;
   n.loop = loop;
   g.gain.setValueAtTime(from ? 0 : vol, t);

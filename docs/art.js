@@ -18,7 +18,7 @@ export const isPicture = (name = "") => name === "drawn" || (name.startsWith("em
 
 /** Fetch the coloured pictures that these graphics need. Resolves when all are there or have failed. */
 export function loadArt(graphics) {
-  const names = [...new Set(graphics.flatMap((g) => [g.icon, ...(g.recipe?.items || []).map((o) => o.art)]).filter((n) => n?.startsWith("emoji:") && isPicture(n)))];
+  const names = [...new Set(graphics.flatMap((g) => [g.icon, ...(g.recipe?.items || []).map((o) => o.art), ...(g.layers || []).map((o) => o.icon)]).filter((n) => n?.startsWith("emoji:") && isPicture(n)))];
   return Promise.all(names.map((name) => {
     if (!images.has(name)) {
       const o = { image: null };

@@ -9,7 +9,7 @@ import json
 import random
 import re
 
-from .plan import GRADES, CAPTION_DESIGNS, MATERIALS, SETS
+from .plan import GRADES, CAPTION_DESIGNS, LIVELY, MATERIALS, SETS
 from .speech_model import home
 
 KEPT = 60  # how many edits are remembered
@@ -53,17 +53,25 @@ def key_of(seen: dict) -> str:
     return f"{seen['length']:.1f}:{' '.join(w['word'] for w in seen['words'][:12])}"
 
 
+def talks(seen: dict) -> bool:
+    """Does somebody speak to the camera, and not slowly? That is known when the faces were looked for."""
+    rooms, words = seen.get("rooms") or [], seen["words"]
+    return bool(words) and sum(bool(r.get("faces")) for r in rooms) > 0.6 * max(1, len(rooms)) and len(words) / max(1.0, words[-1]["end"] - words[0]["start"]) > 1.8
+
+
 def pick(seen: dict, rand: random.Random | None = None) -> dict:
     """A direction: one choice of every kind, each among those that this video and the last edits have had least."""
     rand, made, key = rand or random.Random(), _read(), key_of(seen)
     same, last = [m for m in made if m.get("video") == key], made[-4:]
     taste = lambda kind, name: sum({True: -0.5, False: 4}.get(m.get("liked"), 0) for m in made[-30:] if m.get(kind) == name)  # noqa: E731, what the user liked comes again sooner, but never twice in a row
-    out = {}
+    out, creator = {}, talks(seen)
     for kind, names in CHOICES.items():
-        used = lambda name: 10 * sum(m.get(kind) == name for m in same[-len(names):]) + sum(m.get(kind) == name for m in last) + 5 * (made[-1:] and made[-1].get(kind) == name or 0) + max(-2, taste(kind, name))  # noqa: B023, E731
+        if kind == "set" and not creator:
+            names = [n for n in names if n not in LIVELY]
+        used = lambda name: 10 * sum(m.get(kind) == name for m in same[-len(names):]) + sum(m.get(kind) == name for m in last) + 5 * (made[-1:] and made[-1].get(kind) == name or 0) + max(-2, taste(kind, name)) - (3 if kind == "set" and name in LIVELY else 0)  # noqa: B023, E731
         least = min(map(used, names))
         out[kind] = rand.choice([n for n in names if used(n) == least])
-    out["others"] = rand.sample([s for s in SETS if s != out["set"]], 2)
+    out["others"] = rand.sample([s for s in SETS if s != out["set"] and (creator or s not in LIVELY)], 2)
     out["before"] = same[-3:]
     out["liked"], out["disliked"] = ([m for m in made if m.get("liked") is good][-3:] for good in (True, False))
     return out

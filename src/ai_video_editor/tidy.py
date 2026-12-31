@@ -7,7 +7,7 @@ import colorsys
 import re
 from functools import lru_cache
 
-from .plan import CALM, DESIGNS, CAPTION_DESIGNS, WEB, REAL3D
+from .plan import CALM, DESIGNS, CAPTION_DESIGNS, LIVELY, WEB, REAL3D
 from .room import View
 
 SHORT = set("a an the my now so and but or is are was were to of in on at it we he she me you our its not no yes ok too as by if do did has had can all any one get got let up out off hai ho ka ki ke ko se ye wo jo ek bhi na ji ab hi aur par tab jab".split())
@@ -425,7 +425,7 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
     return plan, notes
 
 
-CUT_OUT, REAL, SPICE = ("stack", "behind", "far", "poster"), ("full", "close", "frame", "split"), ("poster", "paper", "duo")
+CUT_OUT, REAL, SPICE = ("stack", "behind", "far", "poster"), ("full", "close", "chest", "frame", "round", "split"), ("poster", "paper", "duo")
 
 
 ACCENTS = ("frame", "split", "duo", "paper", "number")
@@ -547,7 +547,7 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
     view, keep = View(seen, plan["look"].get("focus", 0.5)), [s for s in shots or [] if s.get("keep") is True and isinstance(s.get("start"), (int, float)) and isinstance(s.get("end"), (int, float))]
     all_faces = view.faces(0, length)
     middle = lambda boxes: [round(sorted(q[i] for q in boxes)[len(boxes) // 2], 3) for i in range(4)]  # noqa: E731
-    last_design, last_accent = "", -99.0
+    last_design, last_accent, last_flight, lively = "", -99.0, -99.0, not calm and plan["look"].get("set") in LIVELY
     for n, b in enumerate(chain):
         boxes = [q for r in view.near(b["start"], b["end"]) for q in view.faces(r["t"], r["t"])[:1]]
         b["face"] = middle(boxes) if boxes else middle(all_faces) if all_faces and not b.get("show") else None
@@ -556,22 +556,26 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
             design = "split" if b["big"] else "full"
         if design in CUT_OUT and view.rooms and not alone:
             design = "split" if b["big"] else "full"
-        if design == "close" and not alone:
+        if design in ("close", "chest", "round") and not alone:
+            design = "full"
+        if design in ("chest", "round") and b.get("show"):
             design = "full"
         if design not in REAL and not (b.get("show") and design in ("paper", "duo")) and sum(max(0.0, min(b["end"], k["end"]) - max(b["start"], k["start"])) for k in keep) > 0.5 * (b["end"] - b["start"]):
             design = "full"
+        if design == "chest" and not b["big"]:
+            design = "close"
         if design in ("behind", "far", "number", "poster") and not b["big"]:
             design = "stack" if alone else "full"
         if design == "end" and n < len(chain) - 1:
             design = "number" if b["big"] else "full"
         new_picture = any(b["start"] - 0.3 < t < b["start"] + 0.3 for t in turns)
-        if design == last_design and not (design == "full" and b.get("show") and new_picture) or (design in SPICE and last_design in SPICE):
+        if design == last_design and not (design == "full" and b.get("show") and new_picture) and not (design == "chest" and lively) or (design in SPICE and last_design in SPICE):
             design = ("close" if last_design == "full" else "full") if alone and not b.get("show") else "frame" if last_design == "full" else "full"
         if calm:
             design = b["design"]
             inside = any(b["start"] + 0.6 < t < b["end"] - 0.6 for t in turns)
             plain = "product" if b.get("show") and not inside else "full"
-            if design in CUT_OUT or design == "number" or (design == "close" and (b.get("show") or not alone)) or (design == "product" and plain == "full") or (design == "end" and n < len(chain) - 1):
+            if design in (*CUT_OUT, "chest", "round") or design == "number" or (design == "close" and (b.get("show") or not alone)) or (design == "product" and plain == "full") or (design == "end" and n < len(chain) - 1):
                 design = plain
             if design in ACCENTS and (b["start"] - last_accent < 12 or not b["big"]):
                 design = plain
@@ -581,6 +585,12 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
             design = "full"
         b["design"] = last_design = design
         b.pop("top", None)
+        b.pop("pace", None)
+        if lively and design in ("full", "close", "chest") and not slow(b) and b["end"] - b["start"] >= 2:  # the user can change it in the shot
+            b["pace"] = 1.8
+        if fly := b.pop("flying", None):  # what is in the air belongs to one word, and never stands before a thing that is shown
+            if not calm and not b.get("show") and design in (*CUT_OUT, "full", "close", "chest") and b["words"][0] <= fly["word"] <= b["words"][1] and not gone(fly["word"]) and b["start"] - last_flight >= 8:
+                b["flying"], last_flight = {**fly, "t": round(max(b["start"], words[fly["word"]]["start"] - 0.1), 3)}, b["start"]
         if design == "product":
             boxes = [on_thing(q, b["show"]) for q in boxes]
         hides = lambda y0, y1: sum(max(0.0, min(q[3], y1) - max(q[1], y0)) for q in boxes) + (1.0 if b.get("show") and y0 - 0.05 < b["show"][1] < y1 + 0.05 else 0.0) * 0.1 * max(1, len(boxes))  # noqa: E731,B023

@@ -240,7 +240,7 @@ SHAPE = {  # what a plan consists of
     "camera": '[{"words": [0, 12], "move": one of MOVES, "dim": true darkens the background behind the person}]',
     "hook": '{"words": [40, 48]} or null',
     "caption": CAPTION,
-    "beats": '[{"words": [0, 6], "design": one of the designs, "side": "left" | "right" where the person stands, "show": [x, y] middle of the thing that has to be seen, 0 to 1 from the left and the top, or null, "big": [3, 5] first and last position of the words that are set huge, or null, "marks": [{"type": "ring" | "line" | "label", "word": 4, "at": [x, y], "text": "for a label only, 1 to 3 words"}] (rarely)}]',
+    "beats": '[{"words": [0, 6], "design": one of the designs, "side": "left" | "right" where the person stands, "show": [x, y] middle of the thing that has to be seen, 0 to 1 from the left and the top, or null, "big": [3, 5] first and last position of the words that are set huge, or null, "marks": [{"type": "ring" | "line" | "label", "word": 4, "at": [x, y], "text": "for a label only, 1 to 3 words"}] (rarely), "flying": {"word": 4, "icon": "💸", "way": "up" | "down" | "out"} (rarely)}]',
     "fixes": '[{"words": [3, 5], "was": "the words as they stand at these positions", "text": "what was really said"}]',
     "speakers": '[{"words": [12, 25], "who": 2}]',
     "second": '[{"words": [0, 7], "text": "the same in the other language"}]',
@@ -266,7 +266,10 @@ SETS = {  # one complete look for a video, see KITS in shots.js
     "tech": "technical sans from the left, mint on black, words are uncovered from the side: software, gadgets, facts",
     "soft": "round friendly sans, lilac, words come into focus: children, health, home, everyday products",
     "street": "tall narrow capitals from the left, orange, words slide in: fashion, travel, fitness, music",
+    "glow": "the key word as glowing neon-yellow handwriting, small white words around it, a new angle every 2 seconds: a creator or founder who speaks to the camera with energy, offers, tips, promos, reels",
+    "neon": "the key word in glowing heavy capitals, mint green, a new angle every 2 seconds: a creator who speaks fast and direct, money, growth, apps, challenges",
 }
+LIVELY = ("glow", "neon")  # the looks of a creator who speaks to the camera: a new angle every 2 seconds, see PACES in shots.js
 DESIGNS = {  # the whole shots of shots.js
     "full": "the real picture, the words low: for calm sentences, and where the picture itself matters",
     "product": "the real picture, the camera goes slowly towards the thing at show and rests on it: only with show, the main shot of a video that shows something",
@@ -281,6 +284,8 @@ DESIGNS = {  # the whole shots of shots.js
     "duo": "the whole picture in the accent colour, the words large on it: tension, a warning, a turning point",
     "frame": "the picture in a frame with the words above: showing how something works, a demonstration",
     "end": "the last line alone on a calm ground: only for the last sentence",
+    "chest": "the real picture, the key word large on the chest right below the face, the other words small before and after it: the working shot of a creator's reel, with 1 or 2 short words in big",
+    "round": "the speaker in a circle with a line drawn around it, the words above: who is speaking, a name, an aside",
 }
 BEATS = """HOW BEATS WORK
 {
@@ -299,10 +304,12 @@ BEATS = """HOW BEATS WORK
     "Read only the big words in order: they must tell the story of the video. If they don't, choose again."
   ],
   "marks": "a hand-drawn ring or line, or a small label, on a thing that can be seen in the real picture while the speech points at it ('look at this hinge'). at is the middle of that thing in the pictures you were shown, 0 to 1 from the left and the top. Only with the design full, and only where you see the thing clearly and it stays in its place. Most videos need none, others two or three.",
+  "flying": "many small pictures of one thing in the air behind the person, from the moment its word is said: money at a price or a saving, parcels at a delivery, hearts at love, stars at a rating. icon is an emoji that shows exactly what is said. Only in a talk with energy, once or twice in 30 seconds, on the word that matters most; never in a video that shows a product, or at a sad or serious sentence.",
+  "a_creators_reel": "when look.set is glow or neon: chest for about half of all beats, between them behind, far, stack, close and round. big is 1 or 2 short words, the ones a viewer remembers. The computer jumps to new angles by itself.",
   "clips_under_beats": "another agent may lay a video clip under some beats. The words are then set into that clip by themselves, so choose the design by the meaning, as always.",
   "rhythm": [
     "The first beat is the hook: behind, stack, far or poster; full only in a video that shows something.",
-    "In a talk about half of all beats show the real picture (full, close, frame, split), the other half the person cut out or type alone.",
+    "In a talk about half of all beats show the real picture (full, close, chest, frame, split), the other half the person cut out or type alone.",
     "Never the same design twice in a row. Go from close to far and from dark to light, so that the size changes.",
     "poster, paper, duo and split are strong spices: each at most twice in 30 seconds, and never two of them in a row.",
     "One quiet beat without big after two or three loud ones. The last sentence is end."
@@ -724,7 +731,10 @@ def check(plan: dict, words: list[dict], length: float, photos=(), typed: str = 
                     if strange := [d for d in _digits(text) if d not in said_numbers]:
                         wrong.append(f"{where}.marks[{n}]: {', '.join(strange)} is not spoken")
                     marks.append({"type": m["type"], "word": m["word"], "at": at, **({"text": text} if m["type"] == "label" else {})})
-            beats.append({"words": [a, b], "design": o["design"], "side": "left" if o.get("side") == "left" else "right", "big": big, **({"show": show} if (show := spot(o.get("show"))) else {}), **({"marks": marks[:3]} if marks else {})})
+            fly = o.get("flying") if isinstance(o.get("flying"), dict) else {}
+            name = picture(fly.get("icon")) or ""  # a line icon is too thin to fly
+            flying = {"word": fly["word"], "icon": name, "way": fly.get("way") if fly.get("way") in ("up", "down", "out") else "up"} if ":" in name and isinstance(fly.get("word"), int) and not isinstance(fly.get("word"), bool) and a <= fly["word"] <= b else None
+            beats.append({"words": [a, b], "design": o["design"], "side": "left" if o.get("side") == "left" else "right", "big": big, **({"show": show} if (show := spot(o.get("show"))) else {}), **({"marks": marks[:3]} if marks else {}), **({"flying": flying} if flying else {})})
 
     transitions = []
     for where, o in items("transitions"):

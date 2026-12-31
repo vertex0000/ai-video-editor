@@ -52,7 +52,8 @@ function chain(beats, full, clips) {
   return beats.sort((a, b) => a.start - b.start).map(({ bigAt: _b, words: _w, big: _g, ...b }, i, all) => {
     const next = all[i + 1], end = next && next.start - b.end < 0.4 ? next.start : b.end, at = times.get(b.from);
     const own = (marks.get(b.from) || []).map(({ t: _t, word: _n, start, end: _e, ...m }) => ({ ...m, from: Math.max(0, start - b.start) }));
-    return { ...b, ...(b.marks && { marks: own }), end, big: at ? [at.start - b.start, at.end - b.start] : null };
+    const flying = b.flying && (remapItems([{ ...b.flying, start: b.flying.t, end: b.flying.t + 0.05 }], full, clips)[0] || null);
+    return { ...b, ...(b.marks && { marks: own }), ...(b.flying && { flying: flying && { icon: flying.icon, way: flying.way, from: Math.max(0, flying.start - b.start) } }), end, big: at ? [at.start - b.start, at.end - b.start] : null };
   }).filter((b) => b.end - b.start > 0.1);
 }
 

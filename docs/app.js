@@ -5,7 +5,7 @@ import {
 import { FONTS, loadFonts, drawCaption, drawSecond, drawBigWord, drawCard, loadPerson, loadThing, personReady, fineReady, cutOutPerson, findPerson, headTop, isLight } from "./draw.js?v=33";
 import { TRANSITIONS, drawTransition } from "./transitions.js?v=33";
 import { ICONS } from "./icons.js?v=33";
-import { CAMERAS, KITS, MARKS, ROOMS, SHOTS, canDepth, depthOf, drawShot, kitFonts, cutFine, cutSubject, cutsOut, hasCut, isOwn, layersOf, markOf, nameOfLayer, standsOut, wordsOfLayer } from "./shots.js?v=33";
+import { CAMERAS, FLIGHTS, KITS, MARKS, PACES, ROOMS, SHOTS, canCut, canDepth, depthOf, drawShot, kitFonts, cutFine, cutSubject, cutsOut, hasCut, isOwn, layersOf, markOf, nameOfLayer, standsOut, wordsOfLayer } from "./shots.js?v=33";
 import { DEVICES, MATERIALS, MOVES3D, load3d, no3d, ready3d } from "./depth.js?v=33";
 import { THEMES, TEMPLATES, BACKS, colours, drawScene } from "./scenes.js?v=33";
 import { place as scenery } from "./place.js?v=33";
@@ -24,7 +24,7 @@ import { liveScreen } from "./live.js?v=33";
 import { JOBS } from "./templates.js?v=33";
 import { closeSites, credit, drawPhotos, openSites, searchPhotos, sitePhoto, sitesLine } from "./photosites.js?v=33";
 import { addRoll, addStock, hasRoll, isPhoto, rollFile, rollLength, rollPicture, rollAt, seekRoll, runRolls, stopRolls, drawRoll } from "./broll.js?v=33";
-import { follow, rise } from "./level.js?v=33";
+import { follow, levelAt, rise } from "./level.js?v=33";
 import { momentsOf, shotsOf, sheetsOf } from "./stills.js?v=33";
 import { review } from "./review.js?v=33";
 import { shortsPanel } from "./shorts.js?v=33";
@@ -44,6 +44,7 @@ const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move && !g.roll;
 
 import { allArt, artLabel, isPicture, loadArt } from "./art.js?v=33";
+import { FILM_FPS, filmKind, makeFilm, soundSheet } from "./film.js?v=33";
 import { MOODS, builtIn, creditLine, findSongs, gridOf, isSong, licenceText, loadSong, pickSong, placeSong, plainLoop, songBuffer, songInfo, songStudy } from "./music.js?v=33";
 import { cutsOnBeat } from "./song.js?v=33";
 import { SOUNDS, addMadeSound, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=33";
@@ -484,7 +485,7 @@ let shotNow = null; // what the shot on the canvas was made of, to find out wher
 function paintShot(g, t, roll, room, clip, src) {
   if (shotFrame.width !== view.width || shotFrame.height !== view.height) { shotFrame.width = view.width; shotFrame.height = view.height; }
   shotCtx.drawImage(view, 0, 0);
-  const before = P.graphics.find((o) => o.tpl === "shot" && !o.off && Math.abs(o.end - g.start) < 0.05) || null, one = !personReady() && cutsOut(g) ? { ...g, ...(cutsOut({ design: g.design }) && { design: "full" }), ...(g.layers && { layers: g.layers.map((o) => (o.type === "person" ? { type: "person", part: o.part, x: 0, y: 0, at: 0 } : { ...o, behind: false })) }) } : g; // until the AI is there
+  const before = P.graphics.find((o) => o.tpl === "shot" && !o.off && Math.abs(o.end - g.start) < 0.05) || null, one = !personReady() && cutsOut(g) ? { ...g, ...(cutsOut({ design: g.design }) && { design: "full" }), ...(g.layers && { layers: g.layers.map((o) => (o.type === "person" ? { type: "person", part: o.part, x: 0, y: 0, at: 0 } : { ...o, behind: false, ...(o.type === "flock" && o.behind && { off: true }) })) }) } : g; // until the AI is there
   const stands = !!roll?.way && !!roll.subject, key = stands && rollKey(roll, t);
   const parts = {
     frame: shotFrame, words: shotWords(g), before, plain: !!roll, inside: !!roll?.way, stands, clear: roll?.thing, room, size: [view.width, view.height],
@@ -494,14 +495,16 @@ function paintShot(g, t, roll, room, clip, src) {
   shotNow = { id: g.id, t, one, parts };
   drawShot(ctx, one, t, parts);
 }
+const CUTS_A_SECOND = 25;
+let grain = CUTS_A_SECOND; // how many moments of a second have a cut-out of their own; the film has one for each picture
 /** Which moment of a clip this is, for its cut-out. by: so many pictures later. */
 function rollKey(roll, t, by = 0) {
-  const n = isPhoto(roll.roll) ? 0 : Math.round((t - roll.start) * 25), key = (i) => `${roll.roll}:${roll.skip || 0}:${i}:${view.width}x${view.height}:${JSON.stringify([roll.focus, roll.x, roll.y, roll.scale, roll.rotate, roll.keys, roll.subject])}`;
+  const n = isPhoto(roll.roll) ? 0 : Math.round((t - roll.start) * grain), key = (i) => `${roll.roll}:${roll.skip || 0}:${grain}:${i}:${view.width}x${view.height}:${JSON.stringify([roll.focus, roll.x, roll.y, roll.scale, roll.rotate, roll.keys, roll.subject])}`;
   return (run && !by ? [0, -1, 1, -2, 2, -3, 3].map((d) => key(n + d)).find(hasCut) : "") || key(n + by);
 }
 /** The cut-out of a moment is kept, so that playing and exporting are smooth. */
 function cutKey(clip, src, by = 0) {
-  const n = Math.round(src * 25) + by, key = (i) => `${clip?.mediaId}:${i}:${view.width}x${view.height}:${P.focus}`;
+  const n = Math.round(src * grain) + by, key = (i) => `${clip?.mediaId}:${grain}:${i}:${view.width}x${view.height}:${P.focus}`;
   return (run && !by ? [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6].map((d) => key(n + d)).find(hasCut) : "") || key(n);
 }
 /** Cut the person out of every picture that needs it, before the video is recorded in real time. */
@@ -673,20 +676,21 @@ const repaint = () => { if (!run) show(T); };
 // ---------- playing (the preview and the export use the same loop) ----------
 let run = null; // the playback in progress
 
+/** Where the voice, the music and all other sounds come together. */
+function mixer(ac) {
+  const out = ac.createGain(), voice = ac.createGain(), music = ac.createGain(); // music goes down while somebody speaks
+  out.connect(ac.destination);
+  // catches the peaks when a quiet voice is brought to full loudness. The browser makes it louder by itself, which is taken back.
+  const limit = ac.createDynamicsCompressor(), back = ac.createGain(), most = -4, ratio = 20;
+  for (const [k, v] of Object.entries({ threshold: most, knee: 0, ratio, attack: 0.002, release: 0.12 })) limit[k].value = v;
+  back.gain.value = 10 ** (((most - most / ratio) / 20) * 0.6);
+  voice.connect(limit).connect(back).connect(out);
+  music.connect(out);
+  return { out, voice, music };
+}
 function connectSound() {
   const ac = audio();
-  if (!connectSound.out) {
-    connectSound.out = ac.createGain();
-    connectSound.out.connect(ac.destination);
-    connectSound.voice = ac.createGain();
-    // catches the peaks when a quiet voice is brought to full loudness. The browser makes it louder by itself, which is taken back.
-    const limit = ac.createDynamicsCompressor(), back = ac.createGain(), most = -4, ratio = 20;
-    for (const [k, v] of Object.entries({ threshold: most, knee: 0, ratio, attack: 0.002, release: 0.12 })) limit[k].value = v;
-    back.gain.value = 10 ** (((most - most / ratio) / 20) * 0.6);
-    connectSound.voice.connect(limit).connect(back).connect(connectSound.out);
-    connectSound.music = ac.createGain(); // goes down while somebody speaks
-    connectSound.music.connect(connectSound.out);
-  }
+  if (!connectSound.out) Object.assign(connectSound, mixer(ac));
   for (const m of media.values()) {
     if (m.node) continue;
     m.node = ac.createMediaElementSource(m.video);
@@ -706,14 +710,19 @@ function ring(t) {
   for (const s of P.graphics) {
     if (!s.sound || s.off || ringing.has(s.id) || t < s.start || t >= s.end - 0.02) continue;
     const from = t - s.start < 0.08 ? 0 : t - s.start;
-    ringing.set(s.id, playSound(s.sound, s.duck ? connectSound.music : connectSound.out, { vol: s.vol, from, len: s.end - s.start - from, loop: !isSong(s) && !!(s.loop || SOUNDS[s.sound]?.loop), ...(isSong(s) && { buf: songBuffer(s) }) }));
+    ringing.set(s.id, ringOne(s, connectSound, from));
   }
 }
+const ringOne = (s, mix, from, at) => playSound(s.sound, s.duck ? mix.music : mix.out, { vol: s.vol, from, at, len: s.end - s.start - from, loop: !isSong(s) && !!(s.loop || SOUNDS[s.sound]?.loop), ...(isSong(s) && { buf: songBuffer(s) }) });
 /** Music makes room for the voice, a little before it starts. */
 function makeRoom(t) {
+  const to = roomAt(t);
+  connectSound.music.gain.setTargetAtTime(to, audio().currentTime, to < 1 ? 0.12 : 0.4);
+}
+function roomAt(t) {
   const speaks = words.some((w) => t > w.start - 0.3 && t < w.end + 0.45);
   const strong = P.graphics.some((g) => g.hero && !g.off && t > g.start - 0.2 && t < g.end); // the moment it is all about
-  connectSound.music.gain.setTargetAtTime(speaks ? (strong ? 0.55 : 0.4) : 1, audio().currentTime, speaks ? 0.12 : 0.4);
+  return speaks ? (strong ? 0.55 : 0.4) : 1;
 }
 function hush() {
   restSlow();
@@ -722,9 +731,74 @@ function hush() {
   ringing.clear();
 }
 
-function cutSound(clip) {
+function cutSound(clip, mix = connectSound, at) {
   const name = clip.tr ? P.trSound : STYLES[P.style].whoosh && "whoosh";
-  if (name) playSound(name, connectSound.out, { vol: 0.35 });
+  if (name) playSound(name, mix.out, { vol: 0.35, at });
+}
+/** Everything that is heard, from the first to the last second, without playing it: the same as playFrom() lets sound. */
+async function wholeSound() {
+  const ac = soundSheet(total), mix = mixer(ac), heard = new Map();
+  mix.voice.gain.value = P.sound ? 1 : 0;
+  for (const m of usedMedia()) heard.set(m.id, await ac.decodeAudioData(await (m.isClean ? m.cleanFile : m.file).arrayBuffer()).catch(() => null)); // null: a video without sound
+  let at = 0;
+  P.clips.forEach((c, i) => {
+    const long = c.e - c.s, buf = heard.get(c.mediaId), before = P.clips[i - 1], after = P.clips[i + 1], level = P.evenVoice ? P.levels[c.mediaId] : null;
+    const joins = (a, b) => a && b && a.mediaId === b.mediaId && Math.abs(a.e - b.s) < 0.02;
+    if (i && (c.tr || !joins(before, c))) cutSound(c, mix, at);
+    if (buf && c.s < buf.duration) {
+      const n = ac.createBufferSource(), g = ac.createGain(), end = at + Math.min(long, buf.duration - c.s), fade = 0.012;
+      n.buffer = buf;
+      g.gain.setValueAtTime(joins(before, c) ? levelAt(level, c.s) : 0, at);
+      g.gain.linearRampToValueAtTime(levelAt(level, c.s + fade), at + fade);
+      for (const [t, v] of level || []) if (t > c.s + fade && t < c.e - fade) g.gain.linearRampToValueAtTime(v, at + t - c.s);
+      g.gain.linearRampToValueAtTime(levelAt(level, c.e - fade), Math.max(at + fade, end - fade));
+      if (!joins(c, after)) g.gain.linearRampToValueAtTime(0, end);
+      n.connect(g).connect(mix.voice);
+      n.start(at, c.s, long);
+    }
+    at += long;
+  });
+  if (P.showSounds) for (const s of P.graphics) if (s.sound && !s.off && s.start < total && s.end > 0.02) ringOne(s, mix, Math.max(0, -s.start), Math.max(0, s.start));
+  let room = roomAt(0);
+  mix.music.gain.setValueAtTime(room, 0);
+  for (let t = 0; t < total; t += 1 / FILM_FPS) {
+    const to = roomAt(t);
+    if (to !== room) mix.music.gain.setTargetAtTime(to, t, to < 1 ? 0.12 : 0.4);
+    room = to;
+  }
+  return ac.startRendering();
+}
+/** The exact picture of a moment, for the film. */
+async function drawExactly(t) {
+  const at = locate(P.clips, t), m = media.get(at.clip.mediaId), roll = P.showGraphics && rollAt(P.graphics, t);
+  await fetchStill(t);
+  await Promise.all([seek(m.video, Math.min(at.src, m.duration - 0.03)), seekSlow(at.clip, at.src), roll && seekRoll(roll, t)]);
+  T = t;
+  paint(m.video, t, at.clip);
+  movePlayhead();
+}
+/** The film, made picture by picture. Undefined when this browser or this computer can't, so that it is recorded while it plays. */
+async function filmExactly() {
+  const long = usedMedia().some((m) => m.duration > 1800); // its whole sound wouldn't fit in memory
+  const kind = !long && await filmKind(view.width, view.height).catch(() => null);
+  if (!kind) return undefined;
+  const began = performance.now(), name = $("exportTitle").textContent;
+  try {
+    grain = FILM_FPS;
+    const sound = await wholeSound();
+    while (showing) await new Promise((r) => setTimeout(r, 20));
+    return await makeFilm({ canvas: view, seconds: total, kind, sound, draw: drawExactly, going: () => exporting, on: (part) => {
+      $("exportBar").value = part;
+      const left = ((performance.now() - began) / 1000 / part) * (1 - part);
+      if (part > 0.04) $("exportTitle").textContent = `${name}, ${left > 75 ? `about ${Math.round(left / 60)} minutes` : "about a minute"} left`;
+    } });
+  } catch (err) {
+    console.warn("The video is recorded while it plays instead:", err);
+    return undefined;
+  } finally {
+    grain = CUTS_A_SECOND;
+    $("exportTitle").textContent = name;
+  }
 }
 async function playFrom(t, { onJump = () => {}, onRoll = () => {}, hold = false } = {}) {
   const me = (run = { video: null });
@@ -1675,7 +1749,7 @@ const PART_NUMBERS = [
   ["Position", [{ k: "x", by: 100, min: -1.5, max: 1.5 }, { k: "y", by: 100, min: -1.5, max: 1.5 }]],
   ["Scale", [{ k: "scale", by: 100, min: 0, max: 6, unit: "%" }]], TURN, CLEAR,
 ];
-const PART_NAMES = { picture: "Picture", path: "Drawing", cursor: "Cursor", box: "Box", circle: "Circle", line: "Line", icon: "Icon", image: "Picture", bar: "Bar", ring: "Ring" };
+const PART_NAMES = { picture: "Picture", path: "Drawing", cursor: "Cursor", box: "Box", circle: "Circle", line: "Line", icon: "Icon", image: "Picture", bar: "Bar", ring: "Ring", flock: "Flying things" };
 const FIELD_NAMES = { text: "Text", sub: "Small text", lines: "Lines", values: "Numbers", icon: "Icon", icons: "Icons", image: "Picture", photo: "Photo", graph: "Graph", device: "Device" };
 const partId = (id) => (/^\d+$/.test(id) ? +id : id);
 /** Which of the texts an item shows. */
@@ -1740,7 +1814,7 @@ function renderPartProps() {
   if (key === propsKey && box.contains(document.activeElement)) return;
   propsKey = key;
   const at = box.scrollTop, now = moved(g, nowIn(g));
-  if (g.tpl === "shot" && p && ["room", "person", "words"].includes(p.item.type)) shotLayerProps(box, g, p);
+  if (g.tpl === "shot" && p && ["room", "person", "words", "flock"].includes(p.item.type)) shotLayerProps(box, g, p);
   else if (!p?.item || p.item.type === "image") sceneProps(box, now, p ? (p.item ? "image" : p.id) : undefined);
   else {
     const id = `in:${p.id}`, o = moved(p.item, ownerOf(id).at), nth = textAt(g, p.id), th = colours(g), names = Object.fromEntries(Object.keys(ICONS).map((k) => [k, k[0].toUpperCase() + k.slice(1).replaceAll("-", " ")]));
@@ -2261,7 +2335,12 @@ function shotLayerProps(box, g, p) {
         field("Stands", choice({ "": "As the design has it", front: "In front of the person", back: "Behind the person" }, p.item.behind === undefined ? "" : p.item.behind ? "back" : "front", (v) => { put({ behind: v ? v === "back" : undefined }, "behind"); if (v === "back") { rollAt(P.graphics, T) && forgetSubject(rollAt(P.graphics, T)); findSubjects(); } })),
         ...(isOwn(p.item) ? [] : [field("Font", choice({ "": "As the look has it", ...listOf(FONTS) }, p.item.font || "", (v) => put({ font: v || undefined }, "font")))]),
         field("Colour", input("color", p.item.color || (p.item.part === "big" || wordsOfLayer(g, { type: "words", part: "big" }, shotWords(g)).includes(p.item.part) ? g.accent || KITS[g.kit].accent : KITS[g.kit].ink), (v) => put({ color: v }, "color")), true),
-        ...(single.length > 1 ? [button("Split into single words", split, "btn block")] : [])] : [])),
+        ...(single.length > 1 ? [button("Split into single words", split, "btn block")] : [])] : []),
+      ...(p.item.type === "flock" ? [
+        field("What flies", artField(p.item, (v) => { if (!isPicture(v.icon)) return say("Only the coloured pictures and logos can fly.", { bad: true }); put(v, "icon"); loadLooks().then(() => show(T)); })),
+        field("Direction", choice(FLIGHTS, p.item.way || "up", (v) => put({ way: v }, "way"))),
+        field("Stands", choice({ back: "Behind the person", front: "In front of the person" }, p.item.behind ? "back" : "front", (v) => put({ behind: v === "back" }, "behind"))),
+        slider("How many", p.item.count ?? 14, (v) => put({ count: Math.round(v) }, "count"), 1, 40, 1), slide("Size", "size", 0.04, 0.5, 0.01), slider("Speed", p.item.speed || 1, (v) => put({ speed: v }, "speed"), 0.3, 3, 0.05)] : [])),
     effect({ id: "when", name: "Timing" },
       slider("Comes after (seconds)", p.item.at || 0, (v) => put({ at: Math.min(v, (p.item.until ?? long) - 0.1) }, "at"), 0, long, 0.05),
       slider("Goes after (seconds)", p.item.until ?? long, (v) => put({ until: v > long - 0.02 ? undefined : Math.max(v, (p.item.at || 0) + 0.1) }, "until"), 0, long, 0.05)),
@@ -2280,6 +2359,7 @@ function addMark(g, kind) {
   });
   if (comp !== g.id) openComp(g.id);
   select({ type: "part", id: layersOf(openGraphic()).length - 1 });
+  if (kind === "flock") loadLooks().then(() => show(T));
 }
 /** A whole shot: its design, its huge words, and the look that all shots share. */
 function shotProps(box, s) {
@@ -2296,6 +2376,7 @@ function shotProps(box, s) {
         if (v) await task(findDepth);
         show(T);
       }))] : []),
+      ...(canCut(s) ? [field("New angles", choice(PACES, String(s.pace || 0), (v) => put({ pace: +v || null, auto: false }, "pace")))] : []),
       field("Person stands", choice({ left: "Left", right: "Right" }, s.side, (v) => put({ side: v, auto: false }, "side"))),
       field("Behind the person", choice(Object.fromEntries(Object.entries(ROOMS).map(([k, o]) => [k, o.label])), s.room || "soft", (v) => put({ room: v, auto: false }, "room"))),
       field("Huge words from", choice(names, String(first), (v) => pick(+v, Math.max(+v, last)))),
@@ -2305,7 +2386,7 @@ function shotProps(box, s) {
       field("Add on top", choice({ "": "Choose", ...MARKS }, "", (v) => v && addMark(s, v))))] : []),
     effect({ id: "colours", name: "Look of all shots", reset: () => all({ kit: "studio", accent: null }) },
       field("Look", choice(Object.fromEntries(Object.entries(KITS).map(([k, o]) => [k, o.label])), s.kit, (v) => all({ kit: v, accent: null }))),
-      colourRow("Colour", ["#ffd21f", "#ff4b2b", "#4f8dff", "#ffc9a3", "#3ddc97", "#c9a7ff"], s.accent || KITS[s.kit].accent, (v) => all({ accent: v }))),
+      colourRow("Colour", ["#ffd21f", "#e9ff4a", "#ff4b2b", "#4f8dff", "#ffc9a3", "#3ddc97", "#c9a7ff"], s.accent || KITS[s.kit].accent, (v) => all({ accent: v }))),
   );
 }
 /** only: one of its fields, for a layer inside it. */
@@ -3186,7 +3267,7 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
         .map((g) => ({ ...g, end: Math.min(g.end, g.start + Math.max(1, rollLength(g.roll) - 0.05)) })),
       ...items.icons.filter(wanted).map(({ film: _f, ...o }) => makeCard({ color, ...o })),
       ...items.scenes.filter(wanted).map((o) => (o.tpl === "design" ? designed(o) : o)).filter(Boolean).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...(o.tpl === "text3d" && FONTS[KITS[set]?.big.font] && { font: KITS[set].big.font }), ...o, ...(photo && { image: photoIds.get(photo) }) })), // the letters of the video's own look
-      ...items.beats.filter(wanted).map(({ film: _f, marks, ...o }) => makeScene({ tpl: "shot", room: "real", kit: KITS[set] ? set : "studio", ...(marks?.length && { layers: [...structuredClone(layersOf({})), ...marks.filter((k) => !items.broll.some((r) => r.start <= o.start + k.from && r.end > o.start + k.from)).map((k) => markOf(k.type, { ...k, at: inView(locate(P.clips, o.start + k.from)?.clip.mediaId, k.at), kit: set }, view.width, view.height))] }), accent: [accent, given.highlight].find(bright) || null, ...(brandLook().font && { font: brandLook().font }), ...o })),
+      ...items.beats.filter(wanted).map(({ film: _f, marks, flying, ...o }) => makeScene({ tpl: "shot", room: "real", kit: KITS[set] ? set : "studio", ...((marks?.length || flying) && { layers: [...structuredClone(layersOf({})), ...(flying ? [{ ...markOf("flock", { from: flying.from }, view.width, view.height), icon: flying.icon, way: flying.way }] : []), ...(marks || []).filter((k) => !items.broll.some((r) => r.start <= o.start + k.from && r.end > o.start + k.from)).map((k) => markOf(k.type, { ...k, at: inView(locate(P.clips, o.start + k.from)?.clip.mediaId, k.at), kit: set }, view.width, view.height))] }), accent: [accent, given.highlight].find(bright) || null, ...(brandLook().font && { font: brandLook().font }), ...o })),
       ...items.sounds.filter(wanted).map(({ film: _f, ...o }) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
       ...(music && !off.has("sounds") && !song?.mine && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ start: 0, end: total, duck: true, auto: true, from: "music", ...(song ? { sound: song.name, song: { from: song.from, mood: music }, vol: 0.5 } : { sound: plainLoop(music), vol: 0.12 }) })] : []),
     ].sort((a, b) => a.start - b.start);
@@ -3823,13 +3904,17 @@ async function film(title) {
     await sound;
     if (needsPerson()) await loadPerson(withCuts());
     await loadLooks();
-    if (exporting && withCuts()) {
+    exporting = $("exportDialog").open;
+    if (exporting) blob = await filmExactly();
+    const played = blob === undefined; // the older way
+    if (played) blob = null;
+    if (played && exporting && withCuts()) {
       $("exportTitle").textContent = "Cutting you out of the picture";
       await cutAhead();
       $("exportTitle").textContent = title;
     }
     exporting = $("exportDialog").open;
-    if (exporting) blob = await record();
+    if (played && exporting) blob = await record();
   } catch (err) {
     console.error(err);
     say(`Export stopped: ${err.message || err}`, { bad: true });
