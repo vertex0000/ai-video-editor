@@ -110,106 +110,11 @@ function bend(frame, depth, deep, ax, ay) {
 }
 const NONE = { back: 0, front: 0, x: 0, soft: 0 };
 export const kitFonts = (g) => [KITS[g.kit] || KITS.studio].flatMap((k) => [k.small.font, k.big.font]);
+export { cutFine, hasCut } from "./cut.js?v=33";
 const clamp = (v) => Math.min(1, Math.max(0, v)), lerp = (a, b, p) => a + (b - a) * p;
 const land = (p) => (p >= 1 ? 1 : 1 - 2 ** (-10 * clamp(p))); // quick start, long soft landing
 const canvas = () => { const c = document.createElement("canvas"); return [c, c.getContext("2d", { willReadFrequently: false })]; };
 const fit = (c, w, h) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } };
-
-// ---------- the person ----------
-const [guide, guideCtx] = [document.createElement("canvas")].flatMap((c) => [c, c.getContext("2d", { willReadFrequently: true })]);
-const [rough, roughCtx] = canvas(), [cut, cutCtx] = canvas(), [fine, fineCtx] = canvas();
-/** Mean over a square around every pixel, in two passes. */
-function around(a, w, h, r) {
-  const b = new Float32Array(a.length), out = new Float32Array(a.length);
-  for (let y = 0; y < h; y++) {
-    let s = 0;
-    for (let x = -r; x < w; x++) {
-      if (x + r < w) s += a[y * w + x + r];
-      if (x - r - 1 >= 0) s -= a[y * w + x - r - 1];
-      if (x >= 0) b[y * w + x] = s / (Math.min(w - 1, x + r) - Math.max(0, x - r) + 1);
-    }
-  }
-  for (let x = 0; x < w; x++) {
-    let s = 0;
-    for (let y = -r; y < h; y++) {
-      if (y + r < h) s += b[(y + r) * w + x];
-      if (y - r - 1 >= 0) s -= b[(y - r - 1) * w + x];
-      if (y >= 0) out[y * w + x] = s / (Math.min(h - 1, y + r) - Math.max(0, y - r) + 1);
-    }
-  }
-  return out;
-}
-/** The person cut out of a frame. The edge follows the picture (a guided filter), so hair and shoulders stay sharp. */
-const edges = new Map(), MOST = 1500; // the cut-outs that were worked out: key -> alpha
-/** Is the cut-out of this moment there already? */
-export const hasCut = (key) => edges.has(key);
-/** key: the moment, to remember the cut-out. quick: while playing; then a rough one is enough until the fine one is known. */
-export function cutFine(frame, key = "", quick = false) {
-  const k = 512 / Math.max(frame.width, frame.height), w = Math.round(frame.width * k), h = Math.round(frame.height * k), known = key && edges.get(key);
-  if (known) return laid(frame, known, w, h);
-  const found = quick ? findPerson(frame) : findFine(frame);
-  fit(rough, found.w, found.h);
-  const raw = roughCtx.createImageData(found.w, found.h);
-  for (let i = 0; i < found.data.length; i++) { raw.data[i * 4] = found.data[i] * 255; raw.data[i * 4 + 3] = 255; }
-  roughCtx.putImageData(raw, 0, 0);
-  fit(guide, w, h);
-  guideCtx.imageSmoothingQuality = "high";
-  guideCtx.drawImage(rough, 0, 0, w, h);
-  const p = new Float32Array(w * h), I = new Float32Array(w * h), m = guideCtx.getImageData(0, 0, w, h).data;
-  for (let i = 0; i < p.length; i++) p[i] = m[i * 4] / 255;
-  guideCtx.drawImage(frame, 0, 0, w, h);
-  const f = guideCtx.getImageData(0, 0, w, h).data;
-  // worked out at half the size and laid on the full one: four times as quick, and the edge is the same
-  const hw = w >> 1, hh = h >> 1, Is = new Float32Array(hw * hh), ps = new Float32Array(hw * hh);
-  for (let i = 0; i < I.length; i++) I[i] = (f[i * 4] * 0.3 + f[i * 4 + 1] * 0.59 + f[i * 4 + 2] * 0.11) / 255;
-  for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++) {
-    const i = y * 2 * w + x * 2, o = y * hw + x;
-    Is[o] = (I[i] + I[i + 1] + I[i + w] + I[i + w + 1]) / 4;
-    ps[o] = (p[i] + p[i + 1] + p[i + w] + p[i + w + 1]) / 4;
-  }
-  const r = 3, mul = (a, b) => a.map((v, i) => v * b[i]);
-  const mi = around(Is, hw, hh, r), mp = around(ps, hw, hh, r), cov = around(mul(Is, ps), hw, hh, r), va = around(mul(Is, Is), hw, hh, r);
-  const a = new Float32Array(ps.length), b = new Float32Array(ps.length);
-  for (let i = 0; i < a.length; i++) { a[i] = (cov[i] - mi[i] * mp[i]) / (va[i] - mi[i] * mi[i] + 0.0008); b[i] = mp[i] - a[i] * mi[i]; }
-  const ma = around(a, hw, hh, r), mb = around(b, hw, hh, r);
-  const at = (m, x, y) => { // between four neighbours
-    const fx = Math.min(hw - 1.001, Math.max(0, x / 2 - 0.25)), fy = Math.min(hh - 1.001, Math.max(0, y / 2 - 0.25)), x0 = fx | 0, y0 = fy | 0, u = fx - x0, v = fy - y0, i = y0 * hw + x0;
-    return (m[i] * (1 - u) + m[i + 1] * u) * (1 - v) + (m[i + hw] * (1 - u) + m[i + hw + 1] * u) * v;
-  };
-  const out = new Uint8ClampedArray(w * h);
-  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { const v = clamp((at(ma, x, y) * I[i] + at(mb, x, y) - 0.42) / 0.42); out[i] = v * v * (3 - 2 * v) * 255; }
-  if (key && !quick && fineReady()) {
-    if (edges.size >= MOST) edges.delete(edges.keys().next().value);
-    edges.set(key, out);
-  }
-  return laid(frame, out, w, h);
-}
-function laid(frame, edge, w, h) {
-  fit(fine, w, h);
-  const img = fineCtx.createImageData(w, h);
-  for (let i = 0; i < edge.length; i++) img.data[i * 4 + 3] = edge[i];
-  fineCtx.putImageData(img, 0, 0);
-  fit(cut, frame.width, frame.height);
-  cutCtx.globalCompositeOperation = "copy";
-  cutCtx.imageSmoothingQuality = "high";
-  cutCtx.drawImage(fine, 0, 0, cut.width, cut.height);
-  cutCtx.globalCompositeOperation = "source-in";
-  cutCtx.drawImage(frame, 0, 0);
-  cutCtx.globalCompositeOperation = "source-over";
-  cut.top = 0; // where the head begins, from 0 to 1
-  for (let y = 0; y < h; y += 2) {
-    let n = 0;
-    for (let x = 0; x < w; x += 2) n += edge[y * w + x] > 128;
-    if (n > w * 0.02) { cut.top = y / h; break; }
-  }
-  cut.low = 1; // and where the person ends: behind a table or a blanket that is before the edge of the picture
-  for (let y = h - 1; y > h / 2; y -= 2) {
-    let n = 0;
-    for (let x = 0; x < w; x += 2) n += edge[y * w + x] > 128;
-    if (n > w * 0.03) { cut.low = y / h; break; }
-  }
-  return cut;
-}
 
 // ---------- the type ----------
 const cased = (s, kind) => (kind.upper ? s.toUpperCase() : s);

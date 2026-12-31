@@ -781,6 +781,18 @@ export function findFine(frame) {
   return out;
 }
 
+const closeUp = document.createElement("canvas"), closeCtx = closeUp.getContext("2d", { willReadFrequently: true });
+closeUp.width = closeUp.height = 256; // what this AI works with
+/** Only a part of the frame, [left, top, width, height] in pixels, so that the edge is found much more exactly. Null without the finer AI. */
+export function findFineIn(frame, [x, y, w, h]) {
+  if (!better || w < 8 || h < 8) return null;
+  closeCtx.imageSmoothingQuality = "high";
+  closeCtx.drawImage(frame, x, y, w, h, 0, 0, 256, 256);
+  let out = null;
+  better.segment(closeUp, (r) => { const m = r.confidenceMasks[0]; out = { data: m.getAsFloat32Array().map((v) => 1 - v), w: m.width, h: m.height }; });
+  return out;
+}
+
 /** Find the person in a frame. Returns { data, w, h } with 0..1 per pixel. */
 // The thing at one point of a picture, such as a product
 const THING_MODEL = "https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite";
