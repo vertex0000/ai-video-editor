@@ -45,6 +45,12 @@ Claude Code needs a Pro plan or higher. Without it, the Claude app can still mak
 
 **A video with music:** Claude gets the beats of the song and can put cuts and effects on them. If nobody speaks in it, switch off *Somebody speaks in the video* in the settings (the gear in the chat); then the speech AI isn't needed at all.
 
+**The project folder:** every new video gets a folder of its own in your Videos folder: `AI Video Editor > Claude Edit > name of the video`, with `Raw` (the video), `Ref`, `B-Roll` and `Export`. Clips and photos you put into `B-Roll` come into the editor by themselves when you go back to it. A video in `Ref` is taken as the style for a new edit, pictures in it as the look. Finished videos are saved to `Export`. *Open project folder* opens it. Deleting a chat leaves the folder alone.
+
+**Skills:** a skill is your own guide on how a video should be made. Write one under *Skills* in the chat or add a `SKILL.md` or text file, with up to 4 reference pictures. Claude takes the one that fits your words and the video, in the same request, and says which one it followed; name or choose another if you like. A skill is text and pictures only, nothing in it is run. One is included: *Shot ideas*, written for this editor after the shot cards of [Video-Shotcraft](https://github.com/Vincentwei1021/video-shotcraft) (Apache License 2.0).
+
+**Noise:** *Take the noise out* in the Project panel removes a fan, traffic or hiss from the whole sound, on your computer and without Claude. It takes music out too, so leave it off for songs. Claude switches it on by itself when the noise is clearly heard, or when you ask. The AI is [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) (MIT or Apache 2.0).
+
 **The team:** in the editor a small team of Claude agents makes the edit. A director watches the video and plans every shot; then separate agents do the cuts, captions, motion, pictures (b-roll) and sounds, and a reviewer checks the whole. The chat shows what each one did. This asks Claude 7 times or a few more, so it uses more of your plan; switch off *Work as a team of agents* in the Claude panel to let one Claude do everything. Later changes in the chat are always made by one Claude, and so are edits from the Claude app.
 
 **The live screen:** while Claude works, a screen shows each agent with its own cursor, a log, what it is writing, and the timeline filling up. All of it is their real work: a cursor goes to what its agent has just written and stands still while the agent thinks. *Hide* brings back the editor while they go on; *Stop* ends the work at once. It asks Claude nothing extra.
@@ -84,8 +90,12 @@ How it works: the tool writes down the words with their times (Whisper, on your 
 - **Graphics:** one giant word behind the speaker's head, and icon cards (209 icons).
 - **Cuts:** 7 transitions (Zoom, Whip, Flash, Fade, Slide, Circle, Glitch) with length, colour and sound; pause cutting.
 - **Moving things:** drag any caption, word, icon or motion scene on the video, with the mouse or a finger. Captions move together, or one alone with "Move only this caption".
-- **Timeline:** tap a caption to fix its text, drag edges to trim, split, delete, undo.
-- **Keys:** Space play, S split, Delete remove, Ctrl+Z undo, Ctrl+Y redo.
+- **Timeline (on a computer):** one row for each layer, as in After Effects, with a switch to hide, mute or lock it. Drag a name up or down to bring the layer in front or behind. Unfold a layer to drag its position and scale. Select several with Ctrl and a click, Shift and a click on a name, or a box drawn on an empty place, then move, copy, duplicate, split or delete them together. The clips of the main video always play one after the other.
+- **Inside a motion graphic (on a computer):** double-click it to open it in a timeline tab of its own. Looks made by AI have a layer for every part, to move, time, recolour or hide; the built-in ones have a layer for each text. The speed is in Effect Controls.
+- **Menu bar, tools and settings:** File, Edit and the rest at the top, a Selection, Hand, Zoom, Cut and Type tool below, and all settings in Edit > Preferences. Every panel opens from the Window menu.
+- **Agents:** switch each agent of the team on or off in its panel or in the Preferences. The director always works, because the others follow its plan.
+- **Timeline (on a phone):** tap a caption to fix its text, drag edges to trim, split, delete, undo.
+- **Keys:** Space play, S split, Delete remove, Ctrl+Z undo, Ctrl+Y redo. All of them are under Help > Keyboard Shortcuts.
 - When Claude changes an edit, what you changed or deleted by hand stays that way, unless you ask for that same thing to change.
 - Chrome 126+ and Safari save MP4; older browsers save WebM.
 - Icons are from Lucide (ISC License). Finding the person uses MediaPipe (Apache 2.0), downloaded once (about 14 MB).

@@ -24,6 +24,7 @@ $ffmpeg = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe(
 & $ffmpeg -v error -y -f lavfi -i "testsrc2=s=640x360:r=25" -i "$out\talk.wav" -shortest -pix_fmt yuv420p "$out\talk.mp4"
 & $ffmpeg -v error -y -f lavfi -i "testsrc2=s=640x360:r=25" -i windows\hindi.ogg -shortest -pix_fmt yuv420p "$out\hindi.mp4"
 & $ffmpeg -v error -y -f lavfi -i "testsrc2=s=640x360:r=25" -f lavfi -i "aevalsrc='0.7*sin(2*PI*60*mod(t,0.5))*exp(-25*mod(t,0.5))+0.05*sin(2*PI*220*t)':d=12" -shortest -pix_fmt yuv420p "$out\music.mp4"
+& $ffmpeg -v error -y -f lavfi -i "testsrc2=s=640x360:r=25" -t 8 -pix_fmt yuv420p "$out\mute.mp4"
 
 Install dist\AI-Video-Editor-Setup.exe "install"
 if (-not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\AI Video Editor.lnk")) { throw "No icon on the desktop" }

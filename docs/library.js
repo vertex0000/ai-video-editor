@@ -1,13 +1,13 @@
 // The template library: a public table in Supabase, so that every browser offers the same looks (see library/templates.sql).
 // A row either changes the settings of a look the editor can draw itself (builtin), or holds a whole recipe.
-import { STYLES } from "./core.js?v=27";
-import { FONTS } from "./draw.js?v=27";
-import { ICONS } from "./icons.js?v=27";
-import { TRANSITIONS } from "./transitions.js?v=27";
-import { TEMPLATES, BACKS } from "./scenes.js?v=27";
-import { MOVES } from "./moves.js?v=27";
-import { GRADES } from "./grade.js?v=27";
-import { readRecipe, register } from "./recipe.js?v=27";
+import { STYLES } from "./core.js?v=34";
+import { FONTS } from "./draw.js?v=34";
+import { ICONS } from "./icons.js?v=34";
+import { TRANSITIONS } from "./transitions.js?v=34";
+import { TEMPLATES, BACKS } from "./scenes.js?v=34";
+import { MOVES } from "./moves.js?v=34";
+import { GRADES } from "./grade.js?v=34";
+import { readRecipe, register } from "./recipe.js?v=34";
 
 // This key is meant to be public: with it alone the table can be read, never changed. Changing takes the owner's login (library/owner.sql).
 const SITE = "https://fvvqwyjipqucqupwmqkz.supabase.co", TABLE = `${SITE}/rest/v1/templates`;
@@ -121,6 +121,14 @@ async function write(method, query, body) {
   if (!done.length) throw new Error("Nothing was changed. The look is gone from the library, or this login may not change it.");
   return done[0];
 }
+/** The owner's keys for the photo sites, as { name: value }, or null when nobody is signed in. Only the owner's login can read that table. */
+export async function photoKeys() {
+  if (!login) return null;
+  const res = await send(`${SITE}/rest/v1/photoshop_photo_keys?select=name,value&name=in.(PEXELS_API_KEY,PIXABAY_API_KEY,UNSPLASH_ACCESS_KEY)`, { headers: { apikey: KEY, Authorization: `Bearer ${await access()}` } });
+  if (!res.ok) throw new Error(`The keys for the photo sites can't be read (${res.status}).`);
+  return Object.fromEntries((await res.json()).map((r) => [r.name, r.value]));
+}
+
 /** Put a recipe in the library, new or over an old one. Returns its id. */
 export async function shareRecipe(recipe, id) {
   const { kind } = recipe, name = recipe.name.trim() || "My look", data = { ...recipe, name };

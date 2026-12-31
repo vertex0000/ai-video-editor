@@ -72,6 +72,8 @@ class Chats:
                 "photos": {k: base64.b64encode(v).decode() for k, v in edit["seen"].get("photos", {}).items()}}
         if ref := seen.get("reference"):  # a video that the user likes, see reference.py
             seen["reference"] = {**ref, "sheets": [base64.b64encode(s).decode() for s in ref["sheets"]], "colours": base64.b64encode(ref["colours"]).decode()}
+        for k in ("skill", "skills", "ref_pictures"):  # chosen anew with every request
+            seen.pop(k, None)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({**edit, "seen": seen}, ensure_ascii=False), encoding="utf-8")
 

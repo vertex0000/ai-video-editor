@@ -1,7 +1,10 @@
 // Motion scenes: full-screen animated graphics that cover the video for a moment while the voice goes on.
 // A scene is a graphic { tpl, bg, color, back, text, sub, lines, icon, values, graph, image, tilt, y, size, start, end, behind }.
-import { graphemes } from "./core.js?v=27";
-import { alpha, iconPath, isLight, setFont } from "./draw.js?v=27";
+import { moved } from "./keys.js?v=34";
+import { graphemes } from "./core.js?v=34";
+import { alpha, iconPath, isLight, setFont } from "./draw.js?v=34";
+import { draw3d } from "./depth.js?v=34";
+import { drawArt } from "./art.js?v=34";
 
 /** Looks that Claude can name; the editor turns them into the colours of the scene. */
 export const THEMES = {
@@ -19,9 +22,23 @@ export const BACKS = { glow: "Soft glow", grid: "Grid", dots: "Dots", rays: "Sun
  * captions: whether spoken captions stay on over the scene (in upright videos). thumb: shorter texts for the small picture in the panel.
  */
 export const TEMPLATES = {
+  shot: { label: "Shot", group: "Premium", hidden: true, fields: ["design", "side", "bigText"], captions: false, look: { bg: "#000000", color: "#ffd21f", back: "plain" }, start: { design: "full", side: "right", kit: "studio", big: null } }, // the whole picture, see shots.js
+  design: { label: "Designed by Claude", group: "Premium", hidden: true, fields: ["texts"], captions: false, recipe: { items: [] }, look: { bg: "#000000", color: "#7aa8ff", back: "plain" }, start: { y: 0.5 } }, // every one is different, see designed() in recipe.js
+  reveal: { label: "Soft reveal", group: "Premium", fields: ["text", "sub"], captions: false, look: { bg: "#000000", color: "#7aa8ff", back: "plain" }, start: { text: "Made simple.\nMade for you.", sub: "", y: 0.48 }, thumb: { y: 0.5 } },
+  words: { label: "One by one", group: "Premium", fields: ["text"], captions: false, look: { bg: "#f5f5f7", color: "#5b3df5", back: "plain" }, start: { text: "Lighter.\nFaster.\nYours.", y: 0.48 }, thumb: { y: 0.5 } },
+  product: { label: "Product card", group: "Premium", fields: ["text", "sub", "image"], captions: false, look: { bg: "#f5f5f7", color: "#5b3df5", back: "plain" }, start: { text: "Look closer.", sub: "", y: 0.48 }, thumb: { y: 0.5 } },
+  bento: { label: "Feature tiles", group: "Premium", fields: ["lines"], captions: false, look: { bg: "#f5f5f7", color: "#5b3df5", back: "plain" }, start: { lines: "Soft | all day\nLight | to carry\nCool | in summer", y: 0.48 }, thumb: { y: 0.5 } },
+  shapes: { label: "Friendly shapes", group: "Premium", fields: ["text", "sub"], captions: false, look: { bg: "#ffffff", color: "#3b6cf6", back: "plain" }, start: { text: "Here to help", sub: "", y: 0.48 }, thumb: { y: 0.5 } },
+  text3d: { label: "3D letters", group: "3D", real: true, fields: ["text", "sub"], captions: false, look: { bg: "#0d0b14", color: "#c9b6ff", back: "plain" }, start: { text: "Soft and stable", sub: "", material: "metal", cam3d: "orbit", font: "archivo", y: 0.5 }, thumb: { text: "Wow" } },
+  device3d: { label: "3D phone or laptop", group: "3D", real: true, fields: ["text", "sub", "device", "image"], captions: true, look: { bg: "#f1f2f6", color: "#4f8dff", back: "plain" }, start: { text: "See it work", sub: "", device: "phone", cam3d: "orbit", y: 0.5 }, thumb: { text: "" } },
+  card3d: { label: "3D product card", group: "3D", real: true, fields: ["text", "sub", "image"], captions: true, look: { bg: "#f4efe6", color: "#e8c98a", back: "plain" }, start: { text: "Look closer", sub: "", material: "gloss", cam3d: "push", y: 0.5 }, thumb: { text: "" } },
+  bars3d: { label: "3D chart", group: "3D", real: true, fields: ["text", "sub", "values"], captions: true, look: { bg: "#070b0b", color: "#6df2c1", back: "plain" }, start: { text: "Growth", sub: "", values: "12, 24, 38, 70", material: "gloss", cam3d: "orbit", y: 0.5 }, thumb: { text: "" } },
+  object3d: { label: "3D icon", group: "3D", real: true, fields: ["text", "sub", "icon"], captions: true, look: { bg: "#0a1220", color: "#8fd3ff", back: "plain" }, start: { text: "", sub: "", icon: "rocket", material: "metal", cam3d: "orbit", y: 0.5 } },
   title3d: { label: "3D title", group: "Text", fields: ["text", "sub", "photo"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#12c4c2", color: "#ff4fa6", back: "rays" }, start: { text: "Before\nlaunch", sub: "", y: 0.22, photoSize: 1 }, thumb: { y: 0.5 } },
   tiles: { label: "Day tiles", group: "Numbers", fields: ["lines", "text"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#ff86d2", color: "#14bdbb", back: "beach" }, start: { text: "Sold out", lines: "Day | 1\nDay | 2\nDay | 3", y: 0.24 }, thumb: { y: 0.5 } },
   ticket: { label: "Ticket", group: "Text", fields: ["text", "sub"], fonts: ["anton", "montserrat"], captions: true, look: { bg: "#ff86d2", color: "#ff3f9e", back: "beach" }, start: { text: "Admit one", sub: "Tonight only", y: 0.26 }, thumb: { y: 0.5 } },
+  paper: { label: "Paper page", group: "Text", fields: ["text", "sub", "image"], captions: false, look: { bg: "#f3f0ea", color: "#8a3df0", back: "plain" }, start: { text: "What nobody\ntells you", sub: "about this", y: 0.47 }, thumb: { y: 0.5 } },
+  ending: { label: "Ending", group: "Text", fields: ["text", "sub", "image"], captions: false, look: { bg: "#0d0e12", color: "#ffd21f", back: "plain" }, start: { text: "See you\nsoon", sub: "Follow for more", y: 0.47 }, thumb: { y: 0.5 } },
   kinetic: { label: "Bold lines", group: "Text", fields: ["text"], captions: false, look: { bg: "#f3f0ff", color: "#5b3df5", back: "glow" }, start: { text: "Attention\nis expensive" } },
   highlight: { label: "Marker", group: "Text", fields: ["text"], captions: false, look: { bg: "#fbf8f0", color: "#ffd93b", back: "plain" }, start: { text: "Read this\none more time" }, thumb: { text: "Read\nthis twice" } },
   swap: { label: "Old to new", group: "Text", fields: ["text"], captions: false, look: { bg: "#15171c", color: "#ff7a45", back: "plain" }, start: { text: "Guessing\nTesting" } },
@@ -53,6 +70,7 @@ export function colours({ bg, color }) {
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const out = (p) => 1 - (1 - clamp(p)) ** 3;
+const calm = (p) => 1 - (1 - clamp(p)) ** 5; // a long, soft landing
 const spring = (p) => { const q = clamp(p); return 1 + 2.2 * (q - 1) ** 3 + 1.2 * (q - 1) ** 2; };
 
 /** Shrink the font until the text fits, then return the size used. */
@@ -61,6 +79,56 @@ function fit(ctx, text, font, size, maxW, light) {
   const w = ctx.measureText(text).width;
   if (w > maxW) setFont(ctx, font, size *= maxW / w, light);
   return size;
+}
+const blur = (ctx, px) => { if (px > 0.4) ctx.filter = `blur(${px.toFixed(1)}px)`; };
+function shade(ctx, [a, b], from, to) {
+  const g = ctx.createLinearGradient(from, 0, to, 0);
+  g.addColorStop(0, a);
+  g.addColorStop(1, b);
+  return g;
+}
+/** The colour, turned round the colour circle. */
+function turned(hex, degrees) {
+  const [r, g, b] = rgb(hex).map((v) => v / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo || 1e-6;
+  const h = (hi === r ? (g - b) / d : hi === g ? 2 + (b - r) / d : 4 + (r - g) / d) * 60 + degrees, l = Math.min(0.62, Math.max(0.5, (hi + lo) / 2)), s = 0.8;
+  const f = (n) => { const k = (((n + h / 30) % 12) + 12) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0"); };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+const pair = (color) => [color, mix(color, turned(color, 40), 0.65)]; // the accent, running into its neighbour
+/** One centred line at y. Its words come out of a soft blur, one shortly after the other. */
+function softRow(ctx, text, y, size, fill, age, light = false, first = 0) {
+  setFont(ctx, "inter", size, light);
+  const list = text.split(/\s+/).filter(Boolean), space = ctx.measureText(" ").width, wide = list.map((w) => ctx.measureText(w).width);
+  let x = -(wide.reduce((a, b) => a + b, 0) + space * (list.length - 1)) / 2;
+  const paint = Array.isArray(fill) ? shade(ctx, fill, x, -x) : fill;
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.fillStyle = paint;
+  list.forEach((w, i) => {
+    const now = age - (first + i) * 0.08, p = calm(now / 0.95);
+    if (now > 0) {
+      ctx.save();
+      ctx.globalAlpha *= clamp(now / 0.4);
+      blur(ctx, size * 0.1 * (1 - p));
+      ctx.fillText(w, x, y + (1 - p) * size * 0.28);
+      ctx.restore();
+    }
+    x += wide[i] + space;
+  });
+  ctx.restore();
+  return list.length;
+}
+/** Lines of one size around the middle; last: two colours for the last line, sub: a quiet line under them. */
+function softLines(ctx, lines, { u, size, ink, last, age, sub, soft }) {
+  if (!lines.length) return;
+  size = Math.min(...lines.map((l) => fit(ctx, l, "inter", size, u * 0.88)));
+  const step = size * 1.12;
+  let y = (-step * (lines.length - 1)) / 2 - (sub ? size * 0.3 : 0), n = 0;
+  lines.forEach((l, i) => {
+    n += softRow(ctx, l, y, size, last && i === lines.length - 1 ? last : ink, age, false, n) + 1;
+    y += step;
+  });
+  if (sub) softRow(ctx, sub, y - step + size * 0.62 + u * 0.075, fit(ctx, sub, "inter", u * 0.055, u * 0.84, true), soft, age - n * 0.08 - 0.1, true);
 }
 const linesOf = (g) => (g.lines || "").split("\n").map((l) => l.trim()).filter(Boolean);
 function box(ctx, x, y, w, h, r) {
@@ -562,6 +630,183 @@ const DRAW = {
     });
   },
 
+  // ---------- premium: few words, much room, everything lands softly and then stands still ----------
+  reveal(ctx, g, th, u, age) {
+    const lines = g.text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 3), long = Math.max(1, g.end - g.start);
+    ctx.scale(1 + 0.04 * clamp(age / long), 1 + 0.04 * clamp(age / long));
+    softLines(ctx, lines, { u, size: u * 0.16, ink: th.ink, last: lines.length > 1 ? pair(g.color) : null, age, sub: g.sub, soft: th.soft });
+  },
+
+  words(ctx, g, th, u, age) { // one thought at a time, each in the same place
+    const lines = g.text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 8), each = Math.max(0.35, (g.end - g.start - 0.4) / Math.max(1, lines.length));
+    lines.forEach((l, i) => {
+      const from = i * each, end = i === lines.length - 1, p = calm((age - from) / Math.min(0.8, each)), q = end ? 0 : clamp((age - from - each + 0.12) / 0.16);
+      if (age < from || q >= 1) return;
+      const size = fit(ctx, l, "inter", u * 0.24, u * 0.86), s = 0.93 + 0.07 * p + 0.04 * q;
+      ctx.save();
+      ctx.globalAlpha *= clamp((age - from) / 0.18) * (1 - q);
+      ctx.scale(s, s);
+      blur(ctx, size * (0.09 * (1 - p) + 0.05 * q));
+      ctx.fillStyle = end ? shade(ctx, pair(g.color), -u * 0.4, u * 0.4) : th.ink;
+      ctx.fillText(l, 0, 0);
+      ctx.restore();
+    });
+  },
+
+  product(ctx, g, th, u, age, room, image) { // the picture on a rounded card that comes slowly closer
+    const long = Math.max(1, g.end - g.start), p = calm(age / 1.1);
+    const ratio = image ? Math.min(1.6, Math.max(0.8, image.width / image.height)) : 1, high = Math.min(room * 0.78, (u * 0.84) / ratio), wide = high * ratio;
+    const title = g.text.replace(/\s*\n\s*/g, " ").trim(), size = title ? fit(ctx, title, "inter", u * 0.1, u * 0.86) : 0, top = -high / 2 + size * 0.75;
+    ctx.save();
+    ctx.globalAlpha *= clamp(age / 0.4);
+    ctx.translate(0, top + high / 2 + (1 - p) * u * 0.12);
+    ctx.scale(0.94 + 0.06 * p, 0.94 + 0.06 * p);
+    ctx.shadowColor = th.light ? "rgba(20,24,50,0.22)" : "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = u * 0.09;
+    ctx.shadowOffsetY = u * 0.035;
+    ctx.fillStyle = th.panel;
+    box(ctx, -wide / 2, -high / 2, wide, high, u * 0.07);
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+    if (image) {
+      const k = Math.max(wide / image.width, high / image.height) * (1 + 0.07 * clamp(age / long));
+      ctx.clip();
+      ctx.drawImage(image, (-image.width * k) / 2, (-image.height * k) / 2, image.width * k, image.height * k);
+    }
+    ctx.restore();
+    if (title) softRow(ctx, title, top - size * 0.95, size, th.ink, age - 0.25);
+    if (g.sub) softRow(ctx, g.sub, top + high + u * 0.09, fit(ctx, g.sub, "inter", u * 0.052, u * 0.84, true), th.soft, age - 0.55, true);
+  },
+
+  bento(ctx, g, th, u, age, room) { // rounded tiles, one feature on each
+    const list = linesOf(g).slice(0, 6).map(pairOf), gap = u * 0.03, wide = u * 0.86, odd = list.length % 2, rows = Math.ceil((list.length + odd) / 2);
+    const high = Math.min(u * 0.4, (room * 1.05 - gap * (rows - 1)) / Math.max(1, rows)), top = -(rows * high + (rows - 1) * gap) / 2;
+    list.forEach(([big, small], i) => {
+      const n = i + (odd && i > 0 ? 1 : 0), full = (odd && i === 0), w = full ? wide : (wide - gap) / 2, p = calm((age - i * 0.13) / 0.9);
+      if (age < i * 0.13) return;
+      const x = -wide / 2 + (full || n % 2 === 0 ? 0 : w + gap), y = top + Math.floor(n / 2) * (high + gap), strong = i === 0, pad = u * 0.05;
+      ctx.save();
+      ctx.globalAlpha *= clamp((age - i * 0.13) / 0.35);
+      ctx.translate(x + w / 2, y + high / 2 + (1 - p) * u * 0.1);
+      ctx.scale(0.95 + 0.05 * p, 0.95 + 0.05 * p);
+      ctx.fillStyle = strong ? shade(ctx, pair(g.color), -w / 2, w / 2) : th.light ? "#ffffff" : mix(th.base, "#ffffff", 0.11);
+      box(ctx, -w / 2, -high / 2, w, high, u * 0.06);
+      ctx.fill();
+      ctx.textAlign = "left";
+      const size = fit(ctx, big, "inter", Math.min(u * (full ? 0.13 : 0.095), high * 0.36), w - pad * 2);
+      ctx.fillStyle = strong ? th.on : th.ink;
+      ctx.fillText(big, -w / 2 + pad, high / 2 - pad - (small ? u * 0.062 : 0) - size * 0.42);
+      if (small) {
+        fit(ctx, small, "inter", u * 0.043, w - pad * 2, true);
+        ctx.fillStyle = strong ? alpha(th.on, 0.8) : th.soft;
+        ctx.fillText(small, -w / 2 + pad, high / 2 - pad - u * 0.02);
+      }
+      ctx.restore();
+    });
+  },
+
+  shapes(ctx, g, th, u, age) { // plain coloured shapes meet in a row on round paths, and the words follow
+    const lines = g.text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 2), r = u * 0.062, colors = [0, 45, 150, 215].map((d) => turned(g.color, d));
+    [[-1.1, -0.9], [0.9, -1.2], [-0.8, 1.2], [1.2, 0.8]].forEach(([sx, sy], i) => {
+      const p = calm((age - i * 0.07) / 1.2), far = (1 - p) * u * 0.6, a = Math.atan2(sy, sx) + (1 - p) * 1.6;
+      ctx.save();
+      ctx.globalAlpha *= clamp((age - i * 0.07) / 0.25);
+      ctx.translate((i - 1.5) * r * 2.5 + Math.cos(a) * far, -u * 0.2 + Math.sin(a) * far);
+      ctx.rotate((1 - p) * (i % 2 ? 2.4 : -2.4));
+      ctx.fillStyle = colors[i];
+      ctx.beginPath();
+      if (i === 0) ctx.arc(0, 0, r, 0, Math.PI * 2);
+      else if (i === 1) ctx.roundRect(-r, -r, r * 2, r * 2, r * 0.5);
+      else if (i === 2) { ctx.moveTo(-r, r); ctx.arc(-r, r, r * 2, -Math.PI / 2, 0); ctx.closePath(); } else ctx.roundRect(-r, -r * 0.5, r * 2, r, r * 0.5);
+      ctx.fill();
+      ctx.restore();
+    });
+    ctx.translate(0, u * 0.08);
+    softLines(ctx, lines, { u, size: u * 0.13, ink: th.ink, last: null, age: age - 0.55, sub: g.sub, soft: th.soft });
+  },
+
+  paper(ctx, g, th, u, age, room, image) { // a tilted black and white photo, capitals over its edge, handwriting under it
+    const lines = g.text.toUpperCase().split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 3);
+    const high = image ? Math.min(u * 0.92, room * 1.02) : 0, wide = image ? Math.min(u * 0.74, high * 1.3) : 0;
+    if (image) {
+      const p = out(age / 0.45), grow = 1.02 + Math.min(0.08, age * 0.018), k = Math.max(wide / image.width, high / image.height) * grow;
+      ctx.save();
+      ctx.globalAlpha *= p;
+      ctx.translate(0, (1 - p) * u * 0.08);
+      ctx.rotate(-0.045 + age * 0.004);
+      ctx.shadowColor = "rgba(20,16,10,0.3)";
+      ctx.shadowBlur = u * 0.05;
+      ctx.shadowOffsetY = u * 0.02;
+      ctx.fillStyle = "#ddd";
+      box(ctx, -wide / 2, -high / 2, wide, high, u * 0.045);
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.clip();
+      ctx.filter = "grayscale(1) contrast(1.12)";
+      ctx.drawImage(image, (-image.width * k) / 2, (-image.height * k) / 2, image.width * k, image.height * k);
+      ctx.restore();
+    }
+    const sizes = lines.map((l) => fit(ctx, l, "anton", u * (image ? 0.17 : 0.25), u * 0.86)), all = sizes.reduce((a, s) => a + s * 1.12, 0);
+    let y = image ? -high / 2 - all * 0.78 : -all / 2;
+    lines.forEach((l, i) => {
+      const p = out((age - 0.18 - i * 0.14) / 0.4);
+      setFont(ctx, "anton", sizes[i]);
+      y += sizes[i] * 0.56;
+      ctx.save();
+      ctx.globalAlpha *= p;
+      ctx.fillStyle = i === lines.length - 1 ? g.color : th.ink;
+      ctx.fillText(l, 0, y + (1 - p) * sizes[i] * 0.4);
+      ctx.restore();
+      y += sizes[i] * 0.56;
+    });
+    if (g.sub) {
+      const p = clamp((age - 0.5) / 0.5), size = fit(ctx, g.sub, "hand", u * 0.15, u * 0.8), at = image ? high / 2 + size * 0.55 : all / 2 + size * 0.7, w = ctx.measureText(g.sub).width;
+      ctx.save(); // it is written from the left to the right
+      ctx.beginPath();
+      ctx.rect(-w / 2 - size * 0.3, at - size, (w + size * 0.6) * p, size * 2);
+      ctx.clip();
+      ctx.fillStyle = image ? g.color : th.ink;
+      ctx.fillText(g.sub, 0, at);
+      ctx.restore();
+    }
+    [[-0.41, -0.5, 1], [0.42, -0.36, 0.7], [0.4, 0.5, 0.85]].forEach(([sx, sy, k], i) => { // small stars
+      const p = spring((age - 0.35 - i * 0.12) / 0.4), r = u * 0.03 * k * Math.max(0, p), cx = sx * u, cy = sy * Math.max(high, all * 1.2);
+      ctx.fillStyle = g.color;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      for (const [ax, ay] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) ctx.quadraticCurveTo(cx, cy, cx + ax * r, cy + ay * r);
+      ctx.fill();
+    });
+  },
+
+  ending(ctx, g, th, u, age, room, image) { // the last line, and one thing to do
+    const lines = g.text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 3), logo = image ? u * 0.24 : 0;
+    const sizes = lines.map((l) => fit(ctx, l, "inter", u * 0.15, u * 0.84)), all = sizes.reduce((a, s) => a + s * 1.1, 0);
+    let y = -(all + logo * 1.3 + (g.sub ? u * 0.2 : 0)) / 2;
+    if (image) {
+      const p = spring(age / 0.5), k = Math.min(logo / image.height, (u * 0.5) / image.width);
+      ctx.save();
+      ctx.translate(0, y + logo / 2);
+      ctx.scale(0.8 + 0.2 * p, 0.8 + 0.2 * p);
+      ctx.globalAlpha *= clamp(age / 0.2);
+      ctx.drawImage(image, (-image.width * k) / 2, (-image.height * k) / 2, image.width * k, image.height * k);
+      ctx.restore();
+      y += logo * 1.3;
+    }
+    lines.forEach((l, i) => {
+      const p = out((age - 0.12 - i * 0.12) / 0.4);
+      setFont(ctx, "inter", sizes[i]);
+      y += sizes[i] * 0.55;
+      ctx.save();
+      ctx.globalAlpha *= p;
+      ctx.fillStyle = th.ink;
+      ctx.fillText(l, 0, y + (1 - p) * sizes[i] * 0.5);
+      ctx.restore();
+      y += sizes[i] * 0.55;
+    });
+    if (g.sub) label(ctx, g.sub, y + u * 0.13, u * 0.062, g.color, th.on, spring((age - 0.45) / 0.4), u * 0.8);
+  },
+
   kinetic(ctx, g, th, u, age, room) {
     const lines = g.text.split("\n").filter((l) => l.trim());
     const count = lines.join(" ").split(/\s+/).length, pace = Math.min(0.13, (g.end - g.start) * 0.5 / Math.max(1, count));
@@ -934,20 +1179,44 @@ const DRAW = {
   },
 };
 
-/** A scene made from pasted code (see recipe.js). */
-function drawItems(ctx, { items }, g, th, u, age, image) {
+/**
+ * A scene made from pasted code (see recipe.js). In the editor an item can also have keyframes, scale, off, and until: when it goes.
+ * g.only: draw just this one.
+ */
+const drawn = new Map(); // a path -> { path, length }
+function lineOf(d) {
+  if (!drawn.has(d)) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    node.setAttribute("d", d);
+    drawn.set(d, { path: new Path2D(d), length: node.getTotalLength() + 1 });
+  }
+  return drawn.get(d);
+}
+/** Where the camera of a designed scene stands: it glides from one place to the next. */
+function camera(cam, age) {
+  let now = { x: 0, y: 0, zoom: 1 };
+  for (const c of cam) {
+    const p = calm((age - c.at) / 1.1);
+    now = { x: now.x + (c.x - now.x) * p, y: now.y + (c.y - now.y) * p, zoom: now.zoom + (c.zoom - now.zoom) * p };
+  }
+  return now;
+}
+export function drawItems(ctx, { items }, g, th, u, age, image) {
   const paint = (c, other = "ink") => { const v = c || other; return v[0] === "#" ? v : { main: g.color, ink: th.ink, soft: th.soft, panel: th.panel, bg: th.base, on: th.on }[v]; };
   let nth = 0;
-  for (const o of items) {
-    const text = o.type === "text" ? g.texts?.[nth++] ?? o.text : "";
+  for (const [i, item] of items.entries()) {
+    const text = item.type === "text" ? g.texts?.[nth++] ?? item.text : "", o = moved(item, age);
+    if (o.off || age > (o.until ?? Infinity) || (g.only ?? i) !== i) continue;
+    const going = o.until !== undefined ? clamp((o.until - age) / 0.22) : 1;
     const p = o.enter === "none" ? 1 : (age - o.at) / o.time;
     if (p <= 0) continue;
-    const q = out(p), s = spring(p), beat = age * 2.2 + o.x * 7 + o.y * 5, size = (o.size || (o.type === "text" ? 0.1 : 0.2)) * u, w = (o.w || (o.type === "text" ? 0.9 : 0.3)) * u, h = (o.h || (o.type === "bar" ? 0.03 : 0.3)) * u;
+    const q = out(p), s = spring(p), beat = age * 2.2 + item.x * 7 + item.y * 5, size = (o.size || (o.type === "text" ? 0.1 : 0.2)) * u, w = (o.w || (o.type === "text" ? 0.9 : 0.3)) * u, h = (o.h || (o.type === "bar" ? 0.03 : 0.3)) * u;
     ctx.save();
-    ctx.globalAlpha *= o.opacity * (["none", "type", "grow"].includes(o.enter) ? 1 : clamp(p * 1.6));
+    ctx.globalAlpha *= going * (o.opacity ?? 1) * (["none", "type", "grow"].includes(o.enter) ? 1 : clamp(p * 1.6));
     ctx.translate(o.x * u, o.y * u);
     if (o.enter === "rise" || o.enter === "drop") ctx.translate(0, (1 - q) * u * (o.enter === "rise" ? 0.18 : -0.18));
     else if (o.enter === "left" || o.enter === "right") ctx.translate((1 - q) * u * (o.enter === "left" ? -0.5 : 0.5), 0);
+    else if (o.enter === "blur") { ctx.translate(0, (1 - calm(p)) * u * 0.03); blur(ctx, size * 0.12 * (1 - calm(p))); }
     else if (o.enter === "pop") ctx.scale(0.4 + 0.6 * s, 0.4 + 0.6 * s);
     else if (o.enter === "spin") { ctx.rotate((1 - q) * -Math.PI); ctx.scale(q, q); }
     if (o.loop === "float") ctx.translate(0, Math.sin(beat) * u * 0.012);
@@ -955,6 +1224,7 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
     else if (o.loop === "pulse") { const k = 1 + Math.sin(beat * 1.6) * 0.035; ctx.scale(k, k); } else if (o.loop === "spin") ctx.rotate(age * 1.2);
     else if (o.loop === "blink") ctx.globalAlpha *= Math.sin(beat * 2) > -0.2 ? 1 : 0.15;
     ctx.rotate((o.rotate * Math.PI) / 180);
+    if (o.scale !== undefined) ctx.scale(o.scale, o.scale);
     const main = paint(o.color, ["box", "image"].includes(o.type) ? "panel" : ["bar", "ring", "line", "circle"].includes(o.type) ? "main" : "ink");
     const high = o.type === "text" ? size : o.type === "box" || o.type === "bar" || o.type === "image" ? h : size;
     ctx.fillStyle = ctx.strokeStyle = main;
@@ -982,9 +1252,11 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
       });
     } else if (o.type === "box") {
       const k = o.enter === "grow" ? q : 1;
-      box(ctx, -w / 2, -h / 2, w * k, h, (Math.min(w * k, h) / 2) * o.radius);
+      const corner = (Math.min(w * k, h) / 2) * o.radius; // a pill that grows into a card gets the corners of a card
+      box(ctx, -w / 2, -h / 2, w * k, h, g.tpl === "design" ? Math.min(corner, u * 0.075) : corner);
       ctx.fill();
       edge();
+      if (g.tpl === "design" && !o.border && (o.color || "panel") === "panel") { ctx.shadowColor = "transparent"; ctx.strokeStyle = alpha(th.ink, 0.12); ctx.lineWidth = u * 0.003; ctx.stroke(); }
     } else if (o.type === "circle") {
       ctx.beginPath();
       ctx.arc(0, 0, (size / 2) * (o.enter === "grow" ? q : 1), 0, 7);
@@ -996,8 +1268,47 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo((o.x2 - o.x) * u * k, (o.y2 - o.y) * u * k);
+      ctx.lineTo((item.x2 - item.x) * u * k, (item.y2 - item.y) * u * k);
       ctx.stroke();
+    } else if (o.type === "picture") {
+      const k = o.enter === "grow" ? Math.max(0.01, q) : 1;
+      if (o.art) drawArt(ctx, { icon: o.art }, size * k);
+    } else if (o.type === "path") {
+      if (o.d) {
+        const line = lineOf(o.d), k = size / 100;
+        ctx.scale(k, k);
+        ctx.translate(-50, -50);
+        ctx.lineWidth = (o.thick * u) / k;
+        ctx.lineCap = ctx.lineJoin = "round";
+        if (o.enter === "grow" && q < 1) { ctx.setLineDash([line.length * q, line.length]); }
+        if (o.filled) ctx.fill(line.path); else ctx.stroke(line.path);
+      }
+    } else if (o.type === "cursor") {
+      const s = (o.size || 0.09) * u, near = Math.min(9, ...(o.clicks || []).map((c) => Math.abs(age - c)));
+      for (const c of o.clicks || []) {
+        const d = (age - c) / 0.5;
+        if (d <= 0 || d >= 1) continue;
+        ctx.save();
+        ctx.shadowColor = "transparent";
+        ctx.globalAlpha *= 1 - d;
+        ctx.strokeStyle = g.color;
+        ctx.lineWidth = s * 0.07;
+        ctx.beginPath(); ctx.arc(0, 0, s * (0.15 + 0.75 * out(d)), 0, 7); ctx.stroke();
+        ctx.restore();
+      }
+      const k = (s / 16) * (1 - 0.18 * clamp(1 - near / 0.12));
+      ctx.scale(k, k);
+      ctx.shadowColor = "rgba(0,0,0,0.35)";
+      ctx.shadowBlur = s * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(0, 15); ctx.lineTo(3.7, 11.5); ctx.lineTo(6.2, 17); ctx.lineTo(8.8, 15.8); ctx.lineTo(6.3, 10.5); ctx.lineTo(11.3, 10.5); ctx.closePath();
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = "#111318";
+      ctx.fill();
     } else if (o.type === "icon") icon(ctx, o.icon, 0, 0, size * (o.enter === "grow" ? q : 1), ctx.strokeStyle);
     else if (o.type === "image") {
       box(ctx, -w / 2, -h / 2, w, h, (Math.min(w, h) / 2) * o.radius);
@@ -1036,7 +1347,9 @@ function drawItems(ctx, { items }, g, th, u, age, image) {
  * bare: without its background, to find out where its contents are.
  */
 export function drawScene(ctx, g, t, W, H, image, bare = false) {
-  const age = t - g.start, th = colours(g), u = Math.min(W, H), rise = out(age / 0.38), left = clamp((g.end - t) / 0.2);
+  if (TEMPLATES[g.tpl]?.real) return draw3d(ctx, g, t, W, H, image, bare);
+  const age = (t - g.start) * (g.speed || 1), th = colours(g), u = Math.min(W, H), soft = g.soft || TEMPLATES[g.tpl]?.group === "Premium";
+  const rise = soft || g.cut ? 1 : out(age / 0.38), left = g.cut ? 1 : soft ? clamp(age / 0.35) * clamp((g.end - t) / 0.35) : clamp((g.end - t) / 0.2);
   ctx.save();
   ctx.globalAlpha = left;
   if (rise < 1) {
@@ -1045,14 +1358,31 @@ export function drawScene(ctx, g, t, W, H, image, bare = false) {
     ctx.clip();
     ctx.translate(0, H * (1 - rise) * 0.5);
   }
-  if (!bare) background(ctx, th, g.back, age, W, H * 1.5, g.bg2);
+  const over = g.recipe?.over; // it lies on the video instead of taking its place
+  if (over && g.recipe.dim && !bare) { ctx.fillStyle = `rgba(0,0,0,${g.recipe.dim})`; ctx.fillRect(0, 0, W, H); }
+  if (g.tpl === "design" && !th.light) th.panel = mix(th.base, "#ffffff", 0.11);
+  if (!bare && !over) background(ctx, th, g.back, age, W, H * 1.5, g.bg2);
+  if (g.tpl === "design" && !bare && !over && g.back === "plain") { // a soft light behind it, so that black isn't flat
+    const f = ctx.createRadialGradient(W / 2, H * 0.46, 0, W / 2, H * 0.46, Math.max(W, H) * 0.6);
+    f.addColorStop(0, alpha(g.color, th.light ? 0.14 : 0.2));
+    f.addColorStop(1, alpha(g.color, 0));
+    ctx.fillStyle = f;
+    ctx.fillRect(0, 0, W, H);
+  }
   ctx.save();
   ctx.translate(W * g.x, H * g.y);
   ctx.scale(g.size, g.size);
+  if (g.rotate) ctx.rotate((g.rotate * Math.PI) / 180);
   if (g.tilt) { // leans as if seen from the side, and drifts a little
     const a = g.tilt * (1 + 0.15 * Math.sin(age * 0.9));
     ctx.transform(1 - 0.1 * Math.abs(a), -0.13 * a, 0.05 * a, 1, 0, 0);
   }
+  if (g.recipe?.cam) {
+    const c = camera(g.recipe.cam, age);
+    ctx.scale(c.zoom, c.zoom);
+    ctx.translate(-c.x * u, -c.y * u);
+  }
+  if (g.tpl === "design" && !over) { const k = 1 + 0.03 * clamp(age / Math.max(1, g.end - g.start)); ctx.scale(k, k); }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   if (DRAW[g.tpl]) DRAW[g.tpl](ctx, g, th, u, age, H * 0.62, image);

@@ -44,7 +44,7 @@ def _open_window() -> None:
         background_color="#141414", text_select=True,
     )
     webview.start(
-        gui="edgechromium", private_mode=False, storage_path=str(HOME / "window"), icon=str(Path(sys.executable).with_name("icon.ico")),
+        gui="edgechromium", private_mode=False, storage_path=str(HOME / "window"), icon=str(Path(sys.executable).with_name("plane.ico")),
     )
 
 

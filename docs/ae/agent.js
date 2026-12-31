@@ -1,9 +1,9 @@
 // The Claude section of the panel: a request goes to the Windows app, which asks Claude for a plan; compose.js makes steps of it, and
 // After Effects builds them one after the other. The live view only shows what really happens: what Claude has just written, and the
 // step that After Effects is building at this moment.
-import { loadFonts } from "../draw.js?v=27";
-import { soundFile } from "../sounds.js?v=27";
-import { compose, SAY } from "./compose.js?v=27";
+import { loadFonts } from "../draw.js?v=34";
+import { soundFile } from "../sounds.js?v=34";
+import { compose, SAY } from "./compose.js?v=34";
 
 const COLOUR = { Listener: "#6bb8ff", Director: "#ffd35c", Cuts: "#ff7a6b", Camera: "#ffa24d", Motion: "#b59bff", Captions: "#4fd1b8", Sound: "#7ddc6f" };
 const LANES = ["Cuts", "Camera", "Motion", "Captions", "Sound"];

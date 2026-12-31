@@ -1,20 +1,21 @@
 // The panel inside After Effects. It shows the editor's looks, makes a plan of the chosen one and hands it to the installed part
 // (after-effects/shell.js), which builds the layers.
-import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=27";
-import { drawCaption, isLight, loadFonts } from "../draw.js?v=27";
-import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=27";
-import { TRANSITIONS, drawTransition } from "../transitions.js?v=27";
-import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=27";
-import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=27";
-import { ICONS } from "../icons.js?v=27";
-import { hinglishWords } from "../hinglish.js?v=27";
-import { transcribe, hindiTip } from "../media.js?v=27";
-import { place } from "../place.js?v=27";
-import { MOVES, drawMove } from "../moves.js?v=27";
-import { drawTry } from "../tryout.js?v=27";
-import { findBeats } from "./beats.js?v=27";
-import { agentSheet } from "./agent.js?v=27";
-import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=27";
+import { STYLES, chunkWords, captionAt, retimeText } from "../core.js?v=34";
+import { drawCaption, isLight, loadFonts } from "../draw.js?v=34";
+import { TEMPLATES, BACKS, drawScene } from "../scenes.js?v=34";
+import { TRANSITIONS, drawTransition } from "../transitions.js?v=34";
+import "../captions.js?v=34";
+import { KINDS as ALL_KINDS, mine, promptFor, readRecipe, recipeFonts } from "../recipe.js?v=34";
+import { loadLibrary, offered, shared, shareRecipe, signedInAs, signIn, signOut } from "../library.js?v=34";
+import { ICONS } from "../icons.js?v=34";
+import { hinglishWords } from "../hinglish.js?v=34";
+import { transcribe, hindiTip } from "../media.js?v=34";
+import { place } from "../place.js?v=34";
+import { MOVES, drawMove } from "../moves.js?v=34";
+import { drawTry } from "../tryout.js?v=34";
+import { findBeats } from "./beats.js?v=34";
+import { agentSheet } from "./agent.js?v=34";
+import { captionLook, captionPlan, scenePlan, sceneSettings, spread, transitionPlan } from "./plan.js?v=34";
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -160,7 +161,7 @@ function card(k, id) {
 function renderGrid() {
   const find = $("search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const all = Object.entries(TYPES).filter(([k]) => find.length || k === type)
-    .flatMap(([k, o]) => offered(o.looks).map(([id]) => [k, id, `${o.name(id)} ${o.label} ${o.words(id)}`.toLowerCase()]))
+    .flatMap(([k, o]) => offered(o.looks).filter(([, one]) => !one.hidden && !one.real).map(([id]) => [k, id, `${o.name(id)} ${o.label} ${o.words(id)}`.toLowerCase()]))
     .filter(([,, text]) => find.every((w) => text.includes(w)));
   const starred = ([k, id]) => stars.has(`${k}:${id}`);
   const list = [...all.filter(starred), ...all.filter((o) => !starred(o))];

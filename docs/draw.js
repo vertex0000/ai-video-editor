@@ -1,6 +1,7 @@
 // Everything that is painted on top of a video frame: captions, big words, and the person cut-out.
-import { strongest, isStrong, graphemes } from "./core.js?v=27";
-import { ICONS } from "./icons.js?v=27";
+import { strongest, isStrong, graphemes } from "./core.js?v=34";
+import { ICONS } from "./icons.js?v=34";
+import { drawArt, isPicture } from "./art.js?v=34";
 
 const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
 const PERSON_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
@@ -32,6 +33,7 @@ export function loadFonts(text = "Aa", keys = Object.keys(FONTS)) {
   for (const k of keys) {
     const f = FONTS[k];
     for (const w of [f.weight, f.light]) want.push(`${f.italic ? "italic " : ""}${w} 40px ${f.css}`);
+    if (k === "serif") want.push(`italic 400 40px ${f.css}`); // it has an italic of its own
   }
   return Promise.all([...new Set(want)].map((f) => document.fonts.load(f, text).catch(() => {})));
 }
@@ -77,6 +79,30 @@ function wrap(words, measure, space, maxW) {
  * Paint one caption. part is "all", or for a stack behind the person: "back" for the big word and what
  * comes before it (at look.behindY), then "front" for the words after it, over the body.
  */
+/** The same in another language: a quiet line. y: its middle. plate: how dark the ground under it is, 0 to 1. */
+export function drawSecond(ctx, text, W, H, y, plate) {
+  const size = Math.min(W, H) * 0.041;
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  setFont(ctx, "inter", size, true);
+  const all = text.split(/\s+/), space = ctx.measureText(" ").width, lines = wrap(all, (i) => ctx.measureText(all[i]).width, space, W * 0.8).map((l) => ({ w: l.w, s: l.idx.map((i) => all[i]).join(" ") })), h = size * 1.32;
+  lines.forEach((l, i) => {
+    const at = y + (i - (lines.length - 1) / 2) * h;
+    if (plate) {
+      ctx.fillStyle = `rgba(8,9,14,${plate})`;
+      ctx.beginPath();
+      ctx.roundRect(W / 2 - l.w / 2 - size * 0.6, at - h / 2, l.w + size * 1.2, h, size * 0.3);
+      ctx.fill();
+    }
+    ctx.shadowColor = "rgba(0,0,0,.75)";
+    ctx.shadowBlur = size * 0.3;
+    ctx.fillStyle = "#f4f4f6";
+    ctx.fillText(l.s, W / 2, at);
+    ctx.shadowColor = "transparent";
+  });
+  ctx.restore();
+}
 export function drawCaption(ctx, cap, look, W, H, t, part = "all") {
   ctx.save();
   ctx.textAlign = "left";
@@ -84,7 +110,7 @@ export function drawCaption(ctx, cap, look, W, H, t, part = "all") {
   const at = part === "front" ? null : cap.chunk.words.find((w) => w.at)?.at; // this caption was moved by itself
   if (at) look = { ...look, x: at[0], y: at[1], behindY: at[1] };
   ctx.translate(W * ((part === "front" ? look.frontX : look.x) - 0.5), 0);
-  const draw = { line: drawLine, stack: drawStack, flow: drawFlow, duo: drawDuo, curve: drawCurve, pill: drawPill, count: drawCount, custom: drawCustom }[look.layout];
+  const draw = { line: drawLine, stack: drawStack, flow: drawFlow, duo: drawDuo, curve: drawCurve, pill: drawPill, count: drawCount, note: drawNote, custom: drawCustom }[look.layout];
   draw(ctx, cap, look, W, H, t, part);
   ctx.restore();
 }
@@ -165,8 +191,8 @@ function drawPill(ctx, cap, look, W, H, t) {
 /** One big word with the small words tucked around it. */
 function drawStack(ctx, cap, look, W, H, t, part) {
   const words = cap.chunk.words, short = Math.min(W, H), maxW = W * 0.86;
-  let k = strongest(words);
-  if (k < 0) k = words.reduce((a, w, i) => (w.word.length > words[a].word.length ? i : a), 0);
+  let k = look.quiet ? -1 : strongest(words);
+  const little = look.smallFont || look.font, grow = little === "hand" ? 1.45 : 1; // handwriting looks smaller than print
   ctx.textBaseline = "alphabetic";
 
   const line = (list, font, light, upper, size) => {
@@ -189,22 +215,28 @@ function drawStack(ctx, cap, look, W, H, t, part) {
     }
   };
 
+  if (k < 0) { // nothing but small words: they stay small
+    if (part === "back") return;
+    const l = line(words, little, false, look.upper, short * 0.08 * grow * look.scale);
+    return paint(l, (W - l.w) / 2, H * (part === "front" ? look.frontY : look.y) + (l.up - l.down) / 2);
+  }
   const before = words.slice(0, k), after = words.slice(k + 1);
   if (part === "front") {
     if (after.length) {
-      const l = line(after, look.font, false, look.upper, short * 0.12 * look.scale);
+      const l = line(after, little, false, look.upper, short * (grow > 1 ? 0.15 : 0.12) * look.scale);
       paint(l, (W - l.w) / 2, H * look.frontY);
     }
     return;
   }
   const upper = look.upper || !!look.keyUpper;
   const key = line([words[k]], look.keyFont || look.font, false, upper, short * (look.keyMax || 0.24) * look.scale);
-  const smallSize = Math.max(short * 0.062 * look.scale, Math.min(key.size * 0.4, short * 0.09));
-  const top = before.length ? line(before, look.font, true, look.upper, smallSize) : null;
-  const low = after.length && part === "all" ? line(after, look.font, true, look.upper, smallSize) : null;
+  const smallSize = Math.max(short * 0.062 * look.scale, Math.min(key.size * 0.4, short * 0.09)) * grow;
+  const top = before.length ? line(before, little, true, look.upper, smallSize) : null;
+  const low = after.length && part === "all" ? line(after, little, true, look.upper, smallSize) : null;
   const gap = Math.max(key.size * 0.07, smallSize * 0.2), left = (W - key.w) / 2;
   const inside = (x, w) => Math.max(W * 0.05, Math.min(W * 0.95 - w, x));
-  const base = H * (part === "back" ? look.behindY : look.y) + (key.up - key.down) / 2;
+  // what stands above the big word stays inside the picture
+  const base = Math.max(H * (part === "back" ? look.behindY : look.y) + (key.up - key.down) / 2, H * 0.05 + key.up + (top ? gap + top.up + top.down : 0));
   if (top) paint(top, inside(left + key.size * 0.05, top.w), base - key.up - gap - top.down);
   if (low) paint(low, inside(left + key.w - low.w - key.size * 0.04, low.w), base + key.down + gap + low.up);
 
@@ -237,6 +269,30 @@ function drawStack(ctx, cap, look, W, H, t, part) {
       ctx.fill();
     }
   }
+}
+
+/** One or two white words, and the rest under them in handwriting. */
+function drawNote(ctx, cap, look, W, H, t) {
+  const words = cap.chunk.words, short = Math.min(W, H), cut = words.length > 2 ? Math.min(2, words.length - 1) : words.length;
+  const rows = [[words.slice(0, cut), look.font, short * 0.088, look.color], [words.slice(cut), "hand", short * 0.135, look.highlight]].filter(([list]) => list.length);
+  ctx.textBaseline = "alphabetic";
+  rows.forEach(([list, font, high, color], n) => {
+    const text = list.map((w) => wordText(w, look.upper));
+    let size = high * look.scale;
+    setFont(ctx, font, size);
+    const wide = ctx.measureText(text.join(" ")).width;
+    if (wide > W * 0.84) setFont(ctx, font, size *= (W * 0.84) / wide);
+    let x = (W - Math.min(wide, W * 0.84)) / 2;
+    const y = H * look.y + short * look.scale * (rows.length > 1 ? (n ? 0.115 : 0) : 0.03);
+    ctx.fillStyle = color;
+    lightUp(ctx, size, color, n ? look.glow : 0);
+    text.forEach((s, i) => {
+      const a = fadeIn(t, list[i].start);
+      ctx.globalAlpha = a;
+      ctx.fillText(s, x, y + (1 - a) * size * 0.2);
+      x += ctx.measureText(`${s} `).width;
+    });
+  });
 }
 
 /** Words in a row: quiet ones small and slanted, strong ones big and glowing. */
@@ -408,17 +464,25 @@ function customLetters(look) {
   const { recipe: r, start } = look, own = { ...r.text }, key = { ...r.key }, active = { ...r.active };
   if (look.font !== start.font) { own.font = look.font; delete key.font; }
   if (look.color !== start.color) { own.color = look.color; delete own.gradient; }
-  if (look.highlight !== start.highlight) {
+  let { mark } = r;
+  if (look.highlight !== start.highlight && look.paints) { // the colour lies behind the word, so the word has to be readable on it
+    const ink = isLight(look.highlight) ? "#101114" : "#ffffff";
+    if (look.paints === "mark") mark = { ...mark, color: look.highlight };
+    for (const o of [key, active]) {
+      if (look.paints === "box" && o.box) { o.box = { ...o.box, color: look.highlight }; o.color = ink; }
+      if (look.paints === "mark" && mark.type === "marker" && o.color) o.color = ink;
+    }
+  } else if (look.highlight !== start.highlight) {
     for (const o of [key, active]) if (o.color || o.gradient) { o.color = look.highlight; delete o.gradient; }
   }
   if (look.upper !== start.upper) { own.upper = look.upper; delete key.upper; }
   if (look.glow !== start.glow) for (const o of [own, key, active]) if (o.glow || o === own) o.glow = { ...o.glow, strength: look.glow * (start.glow ? (o.glow?.strength || 0) / start.glow : 1) };
-  return { own, key: { ...own, ...(key.color && !key.gradient ? { gradient: undefined } : {}), ...key }, active };
+  return { own, key: { ...own, ...(key.color && !key.gradient ? { gradient: undefined } : {}), ...key }, active, mark };
 }
 
 function drawCustom(ctx, cap, look, W, H, t, part) {
   if (part === "front") return; // behind the person all of it is at the back
-  const { recipe: r } = look, { own, key, active } = customLetters(look), list = cap.chunk.words, short = Math.min(W, H), maxW = W * r.width;
+  const { own, key, active, mark } = customLetters(look), r = { ...look.recipe, mark }, list = cap.chunk.words, short = Math.min(W, H), maxW = W * r.width;
   let k = strongest(list);
   if (k < 0) k = list.reduce((a, w, i) => (w.word.length > list[a].word.length ? i : a), 0);
   const font = (st, size) => {
@@ -472,7 +536,8 @@ function drawWord(ctx, o, x, y, r, font, t, k, now) {
   ctx.globalAlpha *= (st.opacity ?? 1) * (r.enter === "none" || r.enter === "type" ? 1 : q);
   ctx.translate(x, y + mid);
   if (st.tilt) ctx.rotate((st.tilt * Math.PI) / 180);
-  if (r.enter === "rise") ctx.translate(0, (1 - q) * size * 0.6);
+  if (r.enter === "blur" && p < 1) { ctx.translate(0, (1 - q) * size * 0.12); ctx.filter = `blur(${((1 - q) * size * 0.14).toFixed(1)}px)`; }
+  else if (r.enter === "rise") ctx.translate(0, (1 - q) * size * 0.6);
   else if (r.enter === "drop") ctx.translate(0, (q - 1) * size * 0.8);
   else if (r.enter === "slide") ctx.translate((q - 1) * size, 0);
   else if (r.enter === "pop") ctx.scale(0.5 + 0.5 * spring(p), 0.5 + 0.5 * spring(p));
@@ -543,14 +608,20 @@ export function iconPath(name) {
 }
 /** A small tilted glass card with an icon and a label. g.x and g.y are its centre. */
 export function drawCard(ctx, g, t, W, H) {
+  if (isPicture(g.icon)) return drawPicture(ctx, g, t, W, H);
   const u = Math.min(W, H) * 0.27 * g.size, into = Math.min(1, Math.max(0, (t - g.start) / 0.35)), left = Math.min(1, Math.max(0, (g.end - t) / 0.2));
-  const back = 1 + 2.2 * (into - 1) ** 3 + 1.2 * (into - 1) ** 2; // overshoots a little
+  const back = g.soft ? 1 - (1 - into) ** 3 : 1 + 2.2 * (into - 1) ** 3 + 1.2 * (into - 1) ** 2; // overshoots a little
   const side = g.x < 0.5 ? -1 : 1;
   ctx.save();
   ctx.globalAlpha = Math.min(into * 2, left);
-  ctx.translate(W * g.x + side * (1 - back) * u, H * g.y + Math.sin((t - g.start) * 1.8) * u * 0.03);
-  ctx.rotate(side * 0.11);
-  ctx.scale(0.6 + 0.4 * back, 0.6 + 0.4 * back);
+  if (g.soft) { // arrives quietly and stands straight
+    ctx.translate(W * g.x, H * g.y + (1 - back) * u * 0.2);
+    ctx.scale(0.92 + 0.08 * back, 0.92 + 0.08 * back);
+  } else {
+    ctx.translate(W * g.x + side * (1 - back) * u, H * g.y + Math.sin((t - g.start) * 1.8) * u * 0.03);
+    ctx.rotate(side * 0.11);
+    ctx.scale(0.6 + 0.4 * back, 0.6 + 0.4 * back);
+  }
   ctx.shadowColor = alpha(g.color, 0.45);
   ctx.shadowBlur = u * 0.18;
   const fill = ctx.createLinearGradient(0, -u / 2, 0, u / 2);
@@ -586,26 +657,73 @@ export function drawCard(ctx, g, t, W, H) {
   ctx.restore();
 }
 
+/** A coloured picture that lands by itself, with a short label under it. It settles once and then stands still. */
+function drawPicture(ctx, g, t, W, H) {
+  const u = Math.min(W, H) * 0.27 * g.size, into = Math.min(1, Math.max(0, (t - g.start) / (g.soft ? 0.8 : 0.4))), left = Math.min(1, Math.max(0, (g.end - t) / (g.soft ? 0.35 : 0.18)));
+  const back = g.soft ? 1 - (1 - into) ** 5 : 1 + 2.4 * (into - 1) ** 3 + 1.4 * (into - 1) ** 2, high = g.text ? u * 0.74 : u * 0.9; // overshoots a little
+  ctx.save();
+  ctx.globalAlpha = Math.min(into * 3, left);
+  ctx.translate(W * g.x, H * g.y);
+  ctx.save();
+  ctx.translate(0, g.text ? -u * 0.13 : 0);
+  if (g.soft) ctx.translate(0, (1 - back) * u * 0.18);
+  else ctx.rotate((1 - back) * (g.x < 0.5 ? -0.5 : 0.5));
+  const small = g.soft ? 0.88 : 0.35, now = Math.max(0.01, small + (1 - small) * back) * (0.85 + 0.15 * left);
+  ctx.scale(now, now);
+  ctx.shadowColor = "rgba(0,0,0,0.38)";
+  ctx.shadowBlur = g.icon === "drawn" ? 0 : u * 0.12; // a drawing has many shapes, and each would throw a shadow on the others
+  ctx.shadowOffsetY = g.icon === "drawn" ? 0 : u * 0.045;
+  drawArt(ctx, g, high);
+  ctx.restore();
+  if (g.text) {
+    const a = Math.min(1, Math.max(0, (t - g.start - 0.14) / 0.2));
+    let size = u * 0.17;
+    setFont(ctx, "inter", size);
+    size *= Math.min(1, (u * 1.15) / ctx.measureText(g.text).width);
+    setFont(ctx, "inter", size);
+    ctx.globalAlpha = Math.min(a, left);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = size * 0.35;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(g.text, 0, u * 0.39 + (1 - a) * size * 0.4);
+  }
+  ctx.restore();
+}
+
 // ---------- big word ----------
 export function drawBigWord(ctx, g, t, W, H) {
-  const text = g.text.toUpperCase();
+  const text = g.soft ? g.text : g.text.toUpperCase(), big = (px) => (g.soft ? setFont(ctx, "inter", px) : (ctx.font = `400 ${px}px ${BIG_FONT}`));
   if (!text.trim()) return;
   ctx.save();
-  ctx.font = `400 100px ${BIG_FONT}`;
-  const size = Math.min(((W * 0.94) / ctx.measureText(text).width) * 100, H * 0.5) * g.size;
-  ctx.font = `400 ${size}px ${BIG_FONT}`;
+  big(100);
+  const size = Math.min(((W * (g.soft ? 0.86 : 0.94)) / ctx.measureText(text).width) * 100, H * (g.soft ? 0.2 : 0.5)) * g.size;
+  big(size);
   ctx.textAlign = "center";
   ctx.textBaseline = "alphabetic";
   const m = ctx.measureText(text);
-  const into = Math.min(1, Math.max(0, (t - g.start) / 0.22));
-  const left = Math.min(1, Math.max(0, (g.end - t) / 0.12));
-  const ease = 1 - (1 - into) ** 3;
+  const into = Math.min(1, Math.max(0, (t - g.start) / (g.soft ? 0.9 : 0.22)));
+  const left = Math.min(1, Math.max(0, (g.end - t) / (g.soft ? 0.35 : 0.12)));
+  const ease = 1 - (1 - into) ** (g.soft ? 5 : 3), from = g.soft ? 0.94 : 1.18;
   ctx.globalAlpha = Math.min(ease, left);
-  ctx.translate(W * g.x, H * g.y);
-  ctx.scale(1.18 - 0.18 * ease, 1.18 - 0.18 * ease);
+  const over = g.sub ? Math.min(Math.max(size * 0.3, Math.min(W, H) * 0.1), Math.min(W, H) * 0.15) * 1.1 : 0; // room for the words above it
+  ctx.translate(W * g.x, over ? Math.max(H * g.y, H * 0.05 + over + (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) / 2) : H * g.y);
+  ctx.scale(from + (1 - from) * ease, from + (1 - from) * ease);
+  if (into < 1) ctx.filter = `blur(${((1 - ease) * size * 0.05).toFixed(1)}px)`;
   ctx.fillStyle = g.color;
   const base = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
   ctx.fillText(text, 0, base);
+  if (g.sub) { // a few handwritten words on top of it
+    const font = ctx.font, high = Math.min(Math.max(size * 0.3, Math.min(W, H) * 0.1), Math.min(W, H) * 0.15);
+    setFont(ctx, g.soft ? "inter" : "hand", g.soft ? high * 0.6 : high, g.soft);
+    ctx.shadowColor = "rgba(0,0,0,0.45)";
+    ctx.shadowBlur = high * 0.2;
+    ctx.fillText(g.sub, 0, base - m.actualBoundingBoxAscent - high * 0.22, W * 0.9);
+    ctx.shadowColor = "transparent";
+    ctx.font = font;
+    ctx.letterSpacing = "0px";
+  }
   if (g.echo) { // outlined repeats that fade away below
     const solid = ctx.globalAlpha, step = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) * 1.08;
     ctx.strokeStyle = g.color;
@@ -626,24 +744,76 @@ const mask = document.createElement("canvas"), maskCtx = mask.getContext("2d");
 const person = document.createElement("canvas"), personCtx = person.getContext("2d");
 
 export const personReady = () => !!segmenter;
+let better = null, betterLoading = null, tried = false; // a slower one with much cleaner edges, for whole shots
+const BETTER_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite"; // Google, Apache-2.0
 
-export function loadPerson() {
-  loading ||= (async () => {
-    const { FilesetResolver, ImageSegmenter } = await import(`${VISION}/vision_bundle.mjs`);
-    const files = await FilesetResolver.forVisionTasks(`${VISION}/wasm`);
-    const make = (delegate) => ImageSegmenter.createFromOptions(files, {
-      baseOptions: { modelAssetPath: PERSON_MODEL, delegate },
-      runningMode: "IMAGE", outputConfidenceMasks: true, outputCategoryMask: false,
-    });
-    segmenter = await make("GPU").catch(() => make("CPU"));
-  })().catch((err) => {
+/** Is it decided which one whole shots get? */
+export const fineReady = () => tried;
+/** fine: also the one for whole shots. Without it they get the quick one. */
+export function loadPerson(fine = false) {
+  if (fine) return loadPerson().then(() => (betterLoading ||= makeSegmenter(BETTER_MODEL).then((s) => { better = s; }, (err) => { console.warn(err); betterLoading = null; }).then(() => { tried = true; })));
+  loading ||= makeSegmenter(PERSON_MODEL).then((s) => { segmenter = s; }).catch((err) => {
     loading = null; // allow another try
     throw err;
   });
   return loading;
 }
+async function makeSegmenter(model) {
+  const { FilesetResolver, ImageSegmenter } = await import(`${VISION}/vision_bundle.mjs`);
+  const files = await FilesetResolver.forVisionTasks(`${VISION}/wasm`);
+  const make = (delegate) => ImageSegmenter.createFromOptions(files, {
+    baseOptions: { modelAssetPath: model, delegate },
+    runningMode: "IMAGE", outputConfidenceMasks: true, outputCategoryMask: false,
+  });
+  return make("GPU").catch(() => make("CPU"));
+}
+/** Like findPerson, with the finer AI if it is there. */
+export function findFine(frame) {
+  if (!better) return findPerson(frame);
+  const k = 512 / Math.max(frame.width, frame.height), w = Math.round(frame.width * k), h = Math.round(frame.height * k);
+  if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }
+  smallCtx.drawImage(frame, 0, 0, w, h);
+  let out = null;
+  better.segment(small, (r) => {
+    const m = r.confidenceMasks[0]; // the background; everything else is the person
+    out = { data: m.getAsFloat32Array().map((v) => 1 - v), w: m.width, h: m.height };
+  });
+  return out;
+}
+
+const closeUp = document.createElement("canvas"), closeCtx = closeUp.getContext("2d", { willReadFrequently: true });
+closeUp.width = closeUp.height = 256; // what this AI works with
+/** Only a part of the frame, [left, top, width, height] in pixels, so that the edge is found much more exactly. Null without the finer AI. */
+export function findFineIn(frame, [x, y, w, h]) {
+  if (!better || w < 8 || h < 8) return null;
+  closeCtx.imageSmoothingQuality = "high";
+  closeCtx.drawImage(frame, x, y, w, h, 0, 0, 256, 256);
+  let out = null;
+  better.segment(closeUp, (r) => { const m = r.confidenceMasks[0]; out = { data: m.getAsFloat32Array().map((v) => 1 - v), w: m.width, h: m.height }; });
+  return out;
+}
 
 /** Find the person in a frame. Returns { data, w, h } with 0..1 per pixel. */
+// The thing at one point of a picture, such as a product
+const THING_MODEL = "https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite";
+let thingAI = null, thingLoading = null;
+export const thingReady = () => !!thingAI;
+/** Never fails: without it the camera moves the whole picture. */
+export function loadThing() {
+  thingLoading ||= (async () => {
+    const { FilesetResolver, InteractiveSegmenterLegacy: Tap } = await import(`${VISION}/vision_bundle.mjs`), files = await FilesetResolver.forVisionTasks(`${VISION}/wasm`);
+    thingAI = await Tap.createFromOptions(files, { baseOptions: { modelAssetPath: THING_MODEL, delegate: "CPU" }, outputConfidenceMasks: true, outputCategoryMask: false });
+  })().catch((err) => { console.warn(err); thingLoading = null; });
+  return thingLoading;
+}
+export function findThing(frame, [x, y]) {
+  const k = 512 / Math.max(frame.width, frame.height), w = Math.round(frame.width * k), h = Math.round(frame.height * k);
+  if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }
+  smallCtx.drawImage(frame, 0, 0, w, h);
+  let out = null;
+  thingAI.segment(small, { keypoint: { x, y } }, (r) => { const m = r.confidenceMasks.at(-1); out = { data: m.getAsFloat32Array().slice(), w: m.width, h: m.height }; });
+  return out;
+}
 export function findPerson(frame) {
   const k = 256 / Math.max(frame.width, frame.height);
   const w = Math.round(frame.width * k), h = Math.round(frame.height * k);

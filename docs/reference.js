@@ -1,7 +1,7 @@
 // "Make it like a video you liked": the box in the Claude panel, and what of that video is taken over without asking Claude.
 // The desktop tool studies the video on this computer (reference.py). Claude sees the result in the same request that makes the edit.
-import { studyLiked, likedInfo, likedFile } from "./claude.js?v=27";
-import { matchTo, measure } from "./grade.js?v=27";
+import { studyLiked, likedInfo, likedFile } from "./claude.js?v=34";
+import { matchTo, measure } from "./grade.js?v=34";
 
 const LINK = /https?:\/\/[^\s<>"']+/i;
 const VIDEO = /\.(mp4|mov|m4v|webm|mkv)(\?|$)|\/(reels?|p|shorts|watch|pin|video|tv|status)\b|\/\/(youtu\.be|pin\.it|vm\.tiktok\.com|fb\.watch)\//i;
@@ -13,7 +13,7 @@ export function linkIn(text) {
 }
 
 /**
- * box: a <details> in the chat. h, what the editor offers: task(fn), say(text, options), begin() before something that can be stopped, edit() makes the edit or asks for a video, ready(): is there a video to edit.
+ * box: a <details> in the chat. h, what the editor offers: task(fn), say(text, options), chat: whose project folder keeps a copy, begin() before something that can be stopped, edit() makes the edit or asks for a video, ready(): is there a video to edit.
  * Returns { id() of the liked video or "", use(file or link), restore(id) }.
  */
 export function likedBox(box, h) {
@@ -29,7 +29,7 @@ export function likedBox(box, h) {
   /** Study a video, a file or a link to one. An error says how else to get it here. */
   async function use(from) {
     h.begin();
-    await put(await studyLiked(from, (text, value = null) => h.say(text, { value, canStop: true })));
+    await put(await studyLiked(from, (text, value = null) => h.say(text, { value, canStop: true }), h.chat));
     box.open = h.ready();
   }
   function draw() {
@@ -40,7 +40,7 @@ export function likedBox(box, h) {
       go.onclick = () => h.task(h.edit);
       off.onclick = () => { URL.revokeObjectURL(liked.url); liked = null; draw(); };
       row.append(go, off);
-      card.append(img, el("small", "", `${liked.short}. The whole edit takes one request to Claude, without the team.`), row);
+      card.append(img, el("small", "", `${liked.short}. The team of agents follows it. With the team switched off, one Claude does it all in one request.`), row);
       return box.replaceChildren(head, card);
     }
     const pick = el("label", "btn block", "Choose its file or a screen recording"), input = Object.assign(el("input", "sr"), { type: "file", accept: "video/*", id: "likedFile" });

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tempfile
 
+from . import skills
 from .brain import MATERIAL, asker, ask_json, lay_out, name_of
 from .live import Agent, Live
 from .plan import TIMES, PlanError, check, details, parts, shape
@@ -65,7 +66,7 @@ def split_shorts(answer: dict, seen: dict, most: int) -> list[dict]:
         where = f"shorts[{i}]"
         try:
             raw, begin, end = _whole(answer, one, seen)
-            plan = check(raw, seen["words"], seen["length"], list(seen.get("photos") or {}))
+            plan = check(raw, seen["words"], seen["length"], list(seen.get("photos") or {}), seen.get("typed", ""))
         except PlanError as err:
             wrong += [f"{where}: {line.removeprefix('- ')}" for line in str(err).split("\n") if not line.startswith("The plan needs")]
             continue
@@ -94,12 +95,15 @@ def make_shorts(seen: dict, count: int, most: int, wish: str = "", on_status=lam
     with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
         prompt = "\n\n".join([
             PICK % (count, most, TIMES, bare("look"), bare("fixes"), shape([k for k in keys if k != "look"]).strip("{}\n"), details(["fixes", *keys], photos, stock)),
-            lay_out(seen, folder), seen["brief"], MATERIAL,
+            lay_out(seen, folder), seen["brief"], MATERIAL, skills.brief(seen, folder, ai=ai),
             f"The user says: {wish.strip()}" if wish.strip() else "", "Answer with the JSON only.",
         ])
         on_status(f"{name} is picking the best moments and editing the Shorts")
         agent = Agent(live, name)
         answer = ask_json("", prompt, folder, lambda a: split_shorts(a, seen, most), on_retry=lambda: on_status(f"{name} is correcting the Shorts"), agent=agent, ask=asker(ai, agent))
         shorts = split_shorts(answer, seen, most)[:count]
+        if skill := skills.picked(seen, answer):
+            for one in shorts:
+                one["raw"]["skill"] = skill["id"]
         agent.done(f"{len(shorts)} Short{'s' if len(shorts) != 1 else ''} ready")
     return str(answer.get("about") or ""), shorts

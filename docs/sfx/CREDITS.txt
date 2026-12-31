@@ -1,0 +1,21 @@
+Recorded sounds from the default kit of github.com/Barty-Bart/motion-graphics (skills/sound-effects), all CC0 1.0 according to its manifest:
+whoosh.ogg  "Whoosh" by qubodup
+click.ogg   "Classic Click" by adh.dreaming
+pop.ogg     "POP SFX Neutral" by ethernel0
+riser.ogg   "Cinematic Riser #3 subtle"
+More from the same library, all CC0 1.0 according to its manifest:
+swoosh.ogg  MeanRaccoon via Freesound (CC0; credit given voluntarily), https://freesound.org/people/MeanRaccoon/sounds/830856/
+impact.ogg  deleted_user_3277771 via Freesound (CC0; credit optional), https://freesound.org/people/deleted_user_3277771/sounds/177242/
+thud.ogg  Kenney (kenney.nl), CC0; credit optional, https://kenney.nl/assets/impact-sounds
+drum.ogg  DeVern via Freesound (CC0; credit given voluntarily), https://freesound.org/people/DeVern/sounds/524817/
+tick.ogg  malle99 via Freesound (CC0; credit given voluntarily), https://freesound.org/people/malle99/sounds/384187/
+glass.ogg  Kenney (kenney.nl), CC0; credit optional, https://kenney.nl/assets/interface-sounds
+chime.ogg  Kenney (kenney.nl), CC0; credit optional, https://kenney.nl/assets/interface-sounds
+softbell.ogg  LegitCheese via Freesound (CC0; credit optional), https://freesound.org/people/LegitCheese/sounds/571513/
+triangle.ogg  cabled_mess via Freesound (CC0; credit optional), https://freesound.org/people/cabled_mess/sounds/349504/
+plop.ogg  Breviceps via Freesound (CC0; credit optional), https://freesound.org/people/Breviceps/sounds/447910/
+blip.ogg  Kenney (kenney.nl), CC0; credit optional, https://kenney.nl/assets/ui-audio
+glitch.ogg  brktkrgll via Freesound (CC0; credit optional), https://freesound.org/people/brktkrgll/sounds/856168/
+powerup.ogg  Kenney (kenney.nl), CC0; credit optional, https://kenney.nl/assets/digital-audio
+keyboard.ogg  Breviceps via Freesound (CC0; credit optional), https://freesound.org/people/Breviceps/sounds/447909/
+The rules for motion graphics in src/ai_video_editor/plan.py follow the ideas of the same project (MIT), in our own words.

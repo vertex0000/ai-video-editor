@@ -1,11 +1,11 @@
 // The Colour page: a page of its own with the video, its nodes, the tools and the scopes, as in a colour grading program. grade.js does the colours,
 // nodes.js says how the nodes are connected, nodeview.js draws them. On a phone it is a section under the video like the others.
-import { GRADES, LOGS, SLICES, ZONES, SLIDERS, FINISH, balance, curve, grader, hueOf, isActive, luts, masked, matchTo, measure, outline, readCube, toCube, val } from "./grade.js?v=27";
-import { KEYS, MODES, MOST, PENS, TYPES, WINDOWS, addBranch, addFirst, addKeyMixer, addOutside, addSerial, addSplit, remove, settle, wire } from "./nodes.js?v=27";
-import { EFFECTS, FX_MOST, argOf } from "./gradefx.js?v=27";
-import { nodeView } from "./nodeview.js?v=27";
-import { place as scenery } from "./place.js?v=27";
-import { uid } from "./core.js?v=27";
+import { GRADES, LOGS, SLICES, ZONES, SLIDERS, FINISH, balance, curve, grader, hueOf, isActive, luts, masked, matchTo, measure, outline, readCube, toCube, val } from "./grade.js?v=34";
+import { KEYS, MODES, MOST, PENS, TYPES, WINDOWS, addBranch, addFirst, addKeyMixer, addOutside, addSerial, addSplit, remove, settle, wire } from "./nodes.js?v=34";
+import { EFFECTS, FX_MOST, argOf } from "./gradefx.js?v=34";
+import { nodeView } from "./nodeview.js?v=34";
+import { place as scenery } from "./place.js?v=34";
+import { uid } from "./core.js?v=34";
 
 const LEFT = { wheels: "Wheels", bars: "Bars", log: "Log", zones: "Zones", mixer: "RGB mixer", detail: "Detail", camera: "Camera" };
 const MIDDLE = { curves: "Curves", hue: "Hue curves", slices: "Colour slice", warper: "Warper", effects: "Effects", finish: "Finish", lut: "LUT" };
@@ -25,7 +25,7 @@ export const gradeFrom = (id) => {
   return { look: id, strength: 1, ...rest, nodes };
 };
 /** Where a window is at one moment: moved, turned and sized along with what was tracked, and with the zoom of the video. */
-export function windowAt(w, { mediaId, src, zoom = 1 }) {
+export function windowAt(w, { mediaId, src, zoom = 1, mid = [0.5, 0.5] }) {
   let { x, y } = w, k = zoom, turn = 0;
   const path = w.track?.[mediaId];
   if (path?.length) {
@@ -37,7 +37,7 @@ export function windowAt(w, { mediaId, src, zoom = 1 }) {
     k *= mix(3, 1);
     turn = mix(4, 0);
   }
-  return { ...w, x: 0.5 + (x - 0.5) * zoom, y: 0.5 + (y - 0.5) * zoom, w: w.w * k, h: w.h * k, rotate: (w.rotate || 0) + turn };
+  return { ...w, x: mid[0] + (x - mid[0]) * zoom, y: mid[1] + (y - mid[1]) * zoom, w: w.w * k, h: w.h * k, rotate: (w.rotate || 0) + turn };
 }
 
 // Every round picture of colours is turned as on a vectorscope: red at the top left, yellow at the left, blue at the right.

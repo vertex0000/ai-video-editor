@@ -2,6 +2,7 @@
 
 export const TRANSITIONS = {
   zoom: "Zoom", whip: "Whip", flash: "Flash", fade: "Fade", slide: "Slide", circle: "Circle", glitch: "Glitch",
+  blur: "Soft blur", push: "Slow push", // the calm ones
 };
 
 const next = document.createElement("canvas"), nextCtx = next.getContext("2d");
@@ -44,6 +45,19 @@ export function drawTransition(ctx, type, still, p, W, H, color, recipe) {
   } else if (type === "fade") {
     ctx.globalAlpha = 1 - e;
     ctx.drawImage(still, 0, 0);
+  } else if (type === "blur") { // both pictures out of focus in the middle
+    const far = Math.sin(Math.PI * p) * Math.min(W, H) * 0.022;
+    ctx.filter = `blur(${far.toFixed(1)}px)`;
+    scaled(next, 1.03 + 0.02 * (1 - e));
+    scaled(still, 1.03 + 0.02 * e, 1 - e);
+    ctx.filter = "none";
+    if (p > 0.85) scaled(next, 1, (p - 0.85) / 0.15);
+    else if (p < 0.15) scaled(still, 1, 1 - p / 0.15);
+  } else if (type === "push") { // the old picture goes slower than the new one, which lies over it
+    ctx.drawImage(still, -W * 0.3 * e, 0, W, H);
+    ctx.fillStyle = `rgba(0,0,0,${0.45 * e})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(next, W * (1 - e), 0);
   } else if (type === "circle") {
     ctx.drawImage(still, 0, 0);
     const r = Math.hypot(W, H) / 2 * e;

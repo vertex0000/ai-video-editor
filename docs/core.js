@@ -9,6 +9,8 @@ const style = (label, layout, font, highlight, maxWords, more = {}) => ({
 export const STYLES = {
   stack: style("Stack", "stack", "inter", "#d4f53c", 5),
   tall: style("Tall", "stack", "inter", "#ffffff", 5, { keyFont: "anton", keyUpper: true, keyMax: 0.42, glow: 0.5 }),
+  headline: style("Headline", "stack", "inter", "#ffffff", 5, { keyFont: "anton", keyUpper: true, keyMax: 0.5, smallFont: "hand", glow: 0.1 }),
+  note: style("Note", "note", "inter", "#e85bd0", 4, { glow: 0.1 }),
   strike: style("Strike", "stack", "inter", "#f03a35", 4, { strike: true, glow: 0.1 }),
   steel: style("Steel", "stack", "inter", "#e4e6e9", 4, { keyUpper: true, metal: true, glow: 0.1 }),
   neon: style("Neon", "flow", "inter", "#2fe07a", 5, { glow: 1 }),
@@ -203,7 +205,7 @@ export function timelineWords(clips, wordsByMedia) {
       if (mid < c.s || mid >= c.e) return;
       const start = Math.max(w.start, c.s) - c.s + offset;
       const end = Math.min(w.end, c.e) - c.s + offset;
-      out.push({ word: w.word, start, end: Math.max(end, start + 0.05), mediaId: c.mediaId, index, ...(w.key && { key: true }), ...(w.at && { at: w.at }) });
+      out.push({ word: w.word, start, end: Math.max(end, start + 0.05), mediaId: c.mediaId, index, ...(w.key && { key: true }), ...(w.at && { at: w.at }), ...(w.who && { who: w.who }), ...(w.tl && { tl: w.tl }) });
     });
     offset += c.e - c.s;
   }
@@ -219,7 +221,7 @@ export function retimeText(words, text) {
   let t = start;
   return toks.map((word) => {
     const d = ((word.length + 1) / total) * span;
-    const w = { word, start: t, end: t + d };
+    const w = { word, start: t, end: t + d, ...(words[0].who && { who: words[0].who }), ...(words[0].tl && { tl: words[0].tl }) };
     t += d;
     return w;
   });
@@ -242,7 +244,7 @@ export const bare = (word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}%]+
 /** Does this word carry meaning, rather than being filler? */
 export function isStrong(word) {
   const text = bare(word);
-  return text.length >= 4 && !SMALL_WORDS.has(text.toLowerCase().replace(/['’]/g, ""));
+  return /\p{N}/u.test(text) || text.length >= 4 && !SMALL_WORDS.has(text.toLowerCase().replace(/['’]/g, ""));
 }
 
 /** Index of the word that carries the phrase: the one Claude marked, else the longest that isn't filler, or -1. */
@@ -300,7 +302,7 @@ export function chunkWords(words, maxWords, maxGap = 0.6) {
   let cur = [];
   for (const w of words) {
     if (w.cap) continue; // a caption changed by hand keeps its own words, see below
-    if (cur.length && (cur.length >= maxWords || w.start - cur[cur.length - 1].end > maxGap)) {
+    if (cur.length && (cur.length >= maxWords || w.start - cur[cur.length - 1].end > maxGap || (w.who || 1) !== (cur[0].who || 1))) {
       chunks.push(cur);
       cur = [];
     }

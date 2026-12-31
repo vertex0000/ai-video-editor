@@ -1,6 +1,6 @@
 // Loading videos: sound samples, thumbnails, and speech-to-text.
-import { chunksToWords, uid } from "./core.js?v=27";
-import { hinglishWords } from "./hinglish.js?v=27";
+import { chunksToWords, uid } from "./core.js?v=34";
+import { hinglishWords } from "./hinglish.js?v=34";
 
 export const once = (el, ev) => new Promise((r) => el.addEventListener(ev, r, { once: true }));
 
@@ -8,7 +8,7 @@ export async function seek(v, t) {
   if (Math.abs(v.currentTime - t) < 0.001 && v.readyState >= 2 && !v.seeking) return;
   const done = once(v, "seeked");
   v.currentTime = t;
-  await done;
+  await Promise.race([done, new Promise((r) => setTimeout(r, 6000))]); // a video that was swapped meanwhile never says that it is there
 }
 
 let audioCtx = null;
@@ -106,7 +106,7 @@ export let hindiTip = "";
 const noLoops = (words) => words.filter((w, i) => i < 3 || [1, 2, 3].some((k) => words[i - k].word !== w.word));
 /** Speech to words. onStatus(text, 0..1 or null). */
 export function transcribe(m, model, language, onStatus) {
-  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=27" : "./whisper-worker.js?v=27", import.meta.url), { type: "module" });
+  worker ||= new Worker(new URL(OLD ? "./whisper-old.js?v=34" : "./whisper-worker.js?v=34", import.meta.url), { type: "module" });
   const files = {};
   return new Promise((resolve, reject) => {
     worker.onmessage = ({ data }) => {

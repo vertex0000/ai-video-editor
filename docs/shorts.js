@@ -49,7 +49,7 @@ export function shortsPanel(h) {
     h.show(films);
   }
 
-  $("shortsBtn").onclick = () => { $("shortsForm").hidden = !$("shortsForm").hidden; };
+  $("shortsCancel").onclick = () => { $("shortsForm").hidden = true; };
   $("shortsForm").onsubmit = (e) => {
     e.preventDefault();
     h.task(async () => {
@@ -63,6 +63,7 @@ export function shortsPanel(h) {
     });
   };
   return {
+    ask: () => { $("shortsForm").hidden = false; },
     isOpen: () => on >= 0,
     clear() { list = []; on = -1; main = null; draw(); },
     /** For the kept chat. While a Short is open, its own state is what the chat keeps as the project. */

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-video-editor"
-version = "0.7.1"
+version = "0.13.0"
 description = "Local, Claude-connected video editor: Claude watches a video and makes the whole edit"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,4 +31,4 @@ ai_video_editor = "src/ai_video_editor"
 "ai_video_editor.web" = "docs"
 
 [tool.setuptools.package-data]
-"ai_video_editor.web" = ["*.html", "*.js", "*.css"]
+"ai_video_editor.web" = ["*.html", "*.js", "*.css", "*.svg", "skills/*.md", "sfx/*", "emoji/*", "music/*", "ae/beats.js"]
