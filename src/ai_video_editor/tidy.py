@@ -499,13 +499,16 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
             chain[-1]["big"] = chain[-1]["big"] or b["big"]
             continue
         begin = max(0.0, first["start"] - 0.06)
+        if chain:  # a very short word before it stays with its own shot
+            begin = min(first["start"], max(begin, words[chain[-1]["words"][1]]["start"] + 0.06))
         said = words[chain[-1]["words"][1]]["end"] if chain else 0.0
         if turn := [c["end"] for c in plan["cuts"] if c["start"] > said - 0.1 and c["end"] <= first["start"] + 0.05]:
             begin = turn[-1]  # with the cut before it, so that the last shot doesn't flash up again
         chain.append({**b, "words": list(b["words"]), "start": begin})
     if not chain:
         return {**plan, "beats": []}
-    parts_of = paces(shots)
+    lively = not calm and plan["look"].get("set") in LIVELY
+    parts_of = [(a, z, "normal" if lively else pace, hero) for a, z, pace, hero in paces(shots)]  # a creator's reel never slows down
     slow = lambda b: calm or any(a <= b["start"] + 0.1 < z and pace == "slow" for a, z, pace, _ in parts_of)  # noqa: E731
     if calm or any(p[2] == "slow" for p in parts_of):  # too short to look at: it goes with its neighbour
         n = 0
@@ -525,7 +528,8 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
                 break
             one, two = chain[first], chain[first + 1]
             main = max((one, two), key=lambda o: (o["big"] is not None, o["words"][1] - o["words"][0]))
-            chain[first:first + 2] = [{**main, "words": [one["words"][0], two["words"][1]], "start": one["start"]}]
+            fly = one.get("flying") or two.get("flying")
+            chain[first:first + 2] = [{**main, **({"flying": fly} if fly else {}), "words": [one["words"][0], two["words"][1]], "start": one["start"]}]
             n = max(0, first)
     if chain[0]["start"] < 1.5:
         chain[0]["start"] = 0.0
@@ -547,7 +551,7 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
     view, keep = View(seen, plan["look"].get("focus", 0.5)), [s for s in shots or [] if s.get("keep") is True and isinstance(s.get("start"), (int, float)) and isinstance(s.get("end"), (int, float))]
     all_faces = view.faces(0, length)
     middle = lambda boxes: [round(sorted(q[i] for q in boxes)[len(boxes) // 2], 3) for i in range(4)]  # noqa: E731
-    last_design, last_accent, last_flight, lively = "", -99.0, -99.0, not calm and plan["look"].get("set") in LIVELY
+    last_design, last_accent, last_flight = "", -99.0, -99.0
     for n, b in enumerate(chain):
         boxes = [q for r in view.near(b["start"], b["end"]) for q in view.faces(r["t"], r["t"])[:1]]
         b["face"] = middle(boxes) if boxes else middle(all_faces) if all_faces and not b.get("show") else None
@@ -586,7 +590,7 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
         b["design"] = last_design = design
         b.pop("top", None)
         b.pop("pace", None)
-        if lively and design in ("full", "close", "chest") and not slow(b) and b["end"] - b["start"] >= 2:  # the user can change it in the shot
+        if lively and design in ("full", "close", "chest"):  # the user can change it in the shot
             b["pace"] = 1.8
         if fly := b.pop("flying", None):  # what is in the air belongs to one word, and never stands before a thing that is shown
             if not calm and not b.get("show") and design in (*CUT_OUT, "full", "close", "chest") and b["words"][0] <= fly["word"] <= b["words"][1] and not gone(fly["word"]) and b["start"] - last_flight >= 8:

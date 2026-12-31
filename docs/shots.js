@@ -16,7 +16,7 @@ export const KITS = {
   tech: { label: "Tech", accent: "#6df2c1", ink: "#f2f7f5", base: "#070b0b", enter: "wipe", align: "left", small: { font: "grotesk", weight: 500, tight: -0.01 }, big: { font: "grotesk", weight: 700, tight: -0.05, line: 0.98 } },
   soft: { label: "Soft", accent: "#c9b6ff", ink: "#ffffff", base: "#0d0b14", enter: "blur", small: { font: "poppins", weight: 500, tight: -0.02 }, big: { font: "poppins", weight: 800, tight: -0.045, line: 1, white: true } },
   street: { label: "Street", accent: "#ff8a3c", ink: "#ffffff", base: "#0c0806", enter: "slide", align: "left", small: { font: "oswald", weight: 500, tight: 0 }, big: { font: "bebas", tight: 0.005, line: 0.98, more: 1.18 } },
-  glow: { label: "Creator glow", accent: "#e9ff4a", ink: "#ffffff", base: "#090a07", enter: "zoom", small: { font: "inter", weight: 700, tight: -0.03 }, big: { font: "script", line: 1.12, more: 1.12, glow: 1, tilt: -4 } },
+  glow: { label: "Creator glow", accent: "#e9ff4a", ink: "#ffffff", base: "#090a07", enter: "zoom", small: { font: "inter", weight: 700, tight: -0.03 }, big: { font: "script", line: 1.12, more: 1.12, glow: 1, tilt: -4, first: true, lift: 0.03 } },
   neon: { label: "Creator bold", accent: "#4dffa6", ink: "#ffffff", base: "#060a09", enter: "zoom", small: { font: "montserrat", weight: 700, tight: -0.03 }, big: { font: "montserrat", weight: 900, upper: true, tight: -0.05, line: 0.94, glow: 0.7 } },
 };
 for (const k of Object.values(KITS)) k.small.enter = k.big.enter = k.enter || "rise"; // how the words of this look come in
@@ -448,6 +448,7 @@ function fly(ctx, o, W, H, u, age) {
       x = ((i * 0.618 + a * 0.12) % 1) * W + Math.sin(t * 1.4 + a * 6) * 0.03 * u; y = o.way === "down" ? -size + f * (H + size * 2) : H + size - f * (H + size * 2);
     }
     ctx.save();
+    if (o.behind) ctx.globalAlpha *= clamp((H * 0.76 - y) / (H * 0.14)); // down there the person fades away, and it would be seen through them
     ctx.translate(x, y);
     ctx.rotate(Math.sin(t * (1 + a) + b * 6) * 0.45);
     ctx.scale(0.72 + 0.28 * Math.cos(t * (1.6 + b) + a * 6), 1); // as if it turned in the air
@@ -601,13 +602,12 @@ function inClip(g, design, text, kit, spot, { W, H, u, m, tall, age, o }) {
 export function drawShot(ctx, g, t, { frame, person, words, before = null, plain = false, inside = false, stands = false, subject = () => null, clear = null, room = null, bare = false, size = [ctx.canvas.width, ctx.canvas.height] }) {
   const [W, H] = size, u = Math.min(W, H), tall = H > W, age = t - g.start, len = g.end - g.start, base = KITS[g.kit] || KITS.studio, own = (part) => g.layers?.find((o) => o.type === "words" && o.part === part);
   const face = (kind, ...from) => { const f = from.find(Boolean); return f ? { ...kind, font: f } : kind; };
-  const kit = { ...base, ...(g.accent && { accent: g.accent }), small: face(base.small, own("pre")?.font, own("post")?.font), big: face(base.big, own("big")?.font, g.font) }, text = g.calm ? headline(g, words) : textOf(g, words), m = tall ? 0.075 * W : 0.06 * W, within = plain && inside && LIVE.has(g.design), design = plain && LIVE.has(g.design) && !within ? "full" : g.design, o = { u, loose: !!g.room, ...(g.calm ? { slow: 1.9 } : {}) };
+  const kit = { ...base, ...(g.accent && { accent: g.accent }), small: face(base.small, own("pre")?.font, own("post")?.font), big: face(base.big, own("big")?.font, g.font) }, text = capital(g.calm ? headline(g, words) : textOf(g, words), kit), m = tall ? 0.075 * W : 0.06 * W, within = plain && inside && LIVE.has(g.design), design = plain && LIVE.has(g.design) && !within ? "full" : g.design, o = { u, loose: !!g.room, ...(g.calm ? { slow: 1.9 } : {}) };
   const pushOf = (one, a) => 1 + (one.calm ? (one.design === "product" ? 0.07 : 0.045) : 0.035) * clamp(a / Math.max(1.5, one.end - one.start)), push = pushOf(g, age);
   const grown = (b, p, d) => [b[0] - (b[2] * (p - 1)) / 2, b[1] - b[3] * (p - 1) * (d === "product" ? 0.56 : 0.35), b[2] * p, b[3] * p];
   // the layers of this shot, if somebody changed them
   const layer = (type) => { if (!g.layers) return undefined; const one = g.layers.find((q) => q.type === type); return one ? moved(one, age) : null; }, how = typist(g, age, u), says = !how || text.pre.concat(text.big, text.post).some((w) => how.of(w));
   const more = (g.layers || []).filter((q) => !Object.hasOwn(LAYERS, q.type)), extras = (c, back) => {
-    for (const q of more) if (q.type === "flock" && !!q.behind === back) fly(c, moved(q, age), W, H, u, age);
     const items = more.filter((q) => q.type !== "flock" && !!q.behind === back);
     if (!items.length) return;
     c.save();
@@ -618,6 +618,7 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
   };
   /** calls: { back, draw(ctx, how), shade(ctx) }; back: the design has these words behind the person. */
   const say = (calls, back) => {
+    for (const q of more) if (q.type === "flock" && !!q.behind === back) fly(ctx, moved(q, age), W, H, u, age); // farther away than the words
     for (const c of calls) {
       if (c.back === back && c.shade && says && !bare) c.shade(ctx);
       ctx.save();
@@ -685,7 +686,7 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
     });
     const calls = [], add = (back, draw, shadeIt) => calls.push({ back, draw, shade: shadeIt });
     if (design === "behind" || design === "far") {
-      const over = headTop({ ...g, design }, s, who, W, H) * H + H * (design === "far" && text.big.length > 1 ? 0.03 : 0.045), y = H * 0.09, words = { pre: [], big: text.big.length ? text.big : text.pre, post: [] }; // only the feet of the letters go behind the head
+      const over = headTop({ ...g, design }, s, who, W, H) * H + H * ((design === "far" && text.big.length > 1 ? 0.03 : 0.045) - (kit.big.lift || 0)), y = H * 0.09, words = { pre: [], big: text.big.length ? text.big : text.pre, post: [] }; // only the feet of the letters go behind the head
       add(true, (c, how) => (tall ? block(c, words, kit, [m * 0.6, y, W - m * 1.2, over - y], t - g.start, { ...o, how, align: "center", from: "bottom", part: "big", top: u * 0.42, most: design === "far" ? 3 : 2 })
         : block(c, words, kit, [m, H * 0.06, W - m * 2, over + H * 0.02], age, { ...o, how, align: "center", from: "bottom", part: "big", top: u * 0.5, most: 1 })));
       const rest = leftOver(text, age);
@@ -799,6 +800,8 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
   }
   ctx.restore();
 }
+/** Handwriting begins with a capital letter. */
+const capital = (text, kit) => (kit.big.first && text.big.length ? { ...text, big: text.big.map((o, i) => (i ? o : { ...o, text: o.text[0].toUpperCase() + o.text.slice(1) })) } : text);
 /** The small words where the huge ones stand apart: what is said before them, then what comes after. Together they would make no sense. */
 const leftOver = ({ pre, big, post }, age) => (!big.length ? [] : post.length && age >= post[0].at - 0.05 ? post : pre.length > 1 || pre[0]?.text.length > 5 ? pre : []);
 /** A strip with the small words, as a label on a poster. */
