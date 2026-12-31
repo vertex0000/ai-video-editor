@@ -134,7 +134,7 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         edges = [e for b in beats for e in (b["start"], b["end"])]
         for i, s in enumerate(full):  # a scene comes and goes with a cut, never in the middle of a shot
             start, end = (min(edges, key=lambda e: abs(e - s[k])) for k in ("start", "end"))
-            if end - start >= 1.2:
+            if end - start >= 1.2 and all(end <= o["start"] + 0.01 or start >= o["end"] - 0.01 for o in full if o is not s):  # and never into another scene
                 moved = lambda o, by=s["start"] - start: {**o, **{k: round(max(0, o[k] + by), 3) for k in ("at", "until") if k in o}, **({"clicks": [round(max(0, t + by), 3) for t in o["clicks"]]} if o.get("clicks") else {})}  # noqa: E731
                 full[i] = {**s, "start": start, "end": end, **({"items": [{**moved(o), **({"to": [moved(p) for p in o["to"]]} if o.get("to") else {})} for o in s["items"]]} if s["tpl"] == "design" else {}), **({"camera": [moved(c) for c in s["camera"]]} if s["tpl"] == "design" and s.get("camera") else {})}
         plan["scenes"], plan["big_words"], look["zoom"] = full, [], 1

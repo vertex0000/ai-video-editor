@@ -24,7 +24,7 @@ from .chats import Chats
 from .projects import Projects
 from .skills import Skills
 from .live import Live, Stopped
-from .plan import WEB, check
+from .plan import WEB, PlanError, check
 from .review import make_look, make_review
 from .shorts import make_shorts
 from .speech_model import home, is_here
@@ -198,7 +198,12 @@ class Studio:
         def work(say):
             say("Motion: looking at its own shots" if own else "Reviewer: looking at the finished edit")
             raw, note = (make_look if own else make_review)(edit, sheets, live)
-            key = self.add_edit(edit["path"], seen, raw, edit["name"], [*(a for a in edit["team"] if a["who"] != note["who"]), note], say, edit.get("shots"))
+            try:
+                key = self.add_edit(edit["path"], seen, raw, edit["name"], [*(a for a in edit["team"] if a["who"] != note["who"]), note], say, edit.get("shots"))
+            except PlanError as err:  # the edit is there already: a second look must never cost it
+                print(f"{note['who']}: {err}", file=sys.stderr)
+                live.final(edit["plan"])
+                return next(k for k, v in self.edits.items() if v is edit)
             self.edits[key] |= {k: edit[k] for k in ("looks", "wish", "origin", *(("shots", "began") if own else ())) if k in edit}
             live.final(self.edits[key]["plan"])
             return key
