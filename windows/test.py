@@ -463,11 +463,22 @@ def clips_and_layers(page: Page, data: Path) -> None:
     assert all(g["room"] == "real" for g in shots) and [o for o in shots[0].get("layers", []) if o["type"] == "ring"], "the ring is not in the first shot"
     picture("3-clips")
 
-    page.locator("#gfxHeads .row", has=page.locator(".a-name")).filter(has_text=re.compile("shot|Full|picture", re.I)).last.locator(".a-name").dblclick()
+    page.locator("#gfxHeads .row", has=page.locator(".a-name")).filter(has_text=re.compile("Full picture")).last.locator(".a-name").dblclick()
     page.locator(".comp-open").wait_for()
     names = page.locator("#gfxHeads .row .a-name, #vidHeads .row .a-name").all_inner_texts()
     print("layers:", names)
+    assert {"Ring", "Person", "Background"} < set(names), "the layers of the shot are missing"
+    page.locator("#gfxHeads .row .a-name").nth(names.index("Person") - 1).click()
+    page.get_by_role("button", name="Split into single words").click()
+    page.wait_for_function("(n) => document.querySelectorAll('#gfxHeads .row .a-name, #vidHeads .row .a-name').length > n", arg=len(names))
+    page.locator("#gfxHeads .row .a-name").nth(names.index("Person")).click()  # the last of the new words
+    slide = page.locator("#props label", has_text="Up and down").locator("input").first
+    slide.evaluate("(i) => { i.value = -0.3; for (const e of ['input', 'change']) i.dispatchEvent(new Event(e, { bubbles: true })); }")
+    page.wait_for_timeout(2000)
+    layers = next(g for g in graphics() if g.get("tpl") == "shot")["layers"]
+    assert [o["y"] for o in layers if o["type"] == "words"].count(-0.3) == 1, "only the chosen word may move"
     picture("3-shot-open")
+    page.click(".comp-open .dock-x")
 
 
 def after_effects() -> None:

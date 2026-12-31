@@ -64,6 +64,7 @@ def make_look(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict]:
             kept.append({**o, "thing": one["thing"]} if one and isinstance(one.get("thing"), list) else o)
         return kept
 
+    more = ', "clips": [{"clip": 1, "fits": true or false, "thing": [x, y] the middle of what it is about in its picture, 0 to 1 from the left and the top}, ...]' if clips else ""
     try:
         with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
             names = [f"shots-{i}.jpg" for i in range(1, len(sheets) + 1)]
@@ -73,7 +74,7 @@ def make_look(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict]:
             answer = ask_json(need_claude(), "\n\n".join([
                 LOOK_AGAIN % ", ".join(names), shape(["beats"]), details(["beats"]), seen["brief"], f"The beats as they are now:\n{json.dumps(beats)}", f"The clips that were found:\n{listed}" if clips else "", MATERIAL,
                 f"The user says: {edit['wish'].strip()}" if (edit.get("wish") or "").strip() else "",
-                f'Answer with JSON only: {{"note": "one short sentence for the user: what you made better, in the language of this text: {json.dumps(str(plan.get("about", ""))[:200], ensure_ascii=False)[1:-1]}", "beats": [the whole list as it should be]{', "clips": [{"clip": 1, "fits": true or false, "thing": [x, y] the middle of what it is about in its picture, 0 to 1 from the left and the top}, ...]' if clips else ""}}}. Leave "beats" out when all of them are good.',
+                f'Answer with JSON only: {{"note": "one short sentence for the user: what you made better, in the language of this text: {json.dumps(str(plan.get("about", ""))[:200], ensure_ascii=False)[1:-1]}", "beats": [the whole list as it should be]{more}}}. Leave "beats" out when all of them are good.',
             ]), folder, test, agent=agent)
     except STOPPED as err:
         print(f"Motion: {type(err).__name__}: {err}")
