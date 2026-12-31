@@ -1,0 +1,19 @@
+Songs from FreePD.com, a library of public domain music that closed in 2025. Copies: https://archive.org/details/freepd
+Each file taken here names FreePD or a dedication to the public domain in its own tags (read on 2026-12-31). Songs whose tags named another licence or a shop were left out.
+Nobody has to be named; the makers are listed out of thanks. The files were made smaller (Opus), nothing else was changed.
+
+meditating-beat.ogg  "Meditating Beat" by Kevin MacLeod, electronic/Meditating Beat.mp3
+emotional-piano.ogg  "Emotional Piano" by Rafael Krux, Page2/Emotional Piano.mp3
+slice-of-life.ogg  "Slice of Life" by Bryan Teoh, scoring/Slice of Life.mp3
+i-guess-what-im-trying-to-say.ogg  "I Guess What I'm Trying to Say" by Bryan Teoh, misc/I Guess What I'm Trying to Say.mp3
+piano-etude.ogg  "Piano Etude" by Rafael Krux, Page2/Piano Etude.mp3
+magic-in-the-garden.ogg  "Magic in the Garden" by Rafael Krux, scoring/Magic in the Garden.mp3
+finally-see-the-light.ogg  "Finally See The Light" by Bryan Teoh, misc/Finally See The Light.mp3
+from-page-to-practice.ogg  "From Page to Practice" by Bryan Teoh, upbeat/From Page to Practice.mp3
+walking-stars.ogg  "Walking Stars" by Rafael Krux, Page2/Walking Stars.mp3
+and-just-like-that.ogg  "And Just Like That" by Bryan Teoh, upbeat/And Just Like That.mp3
+funshine.ogg  "Funshine" by Kevin MacLeod, upbeat/Funshine.mp3
+arpent.ogg  "Arpent" by Kevin MacLeod, electronic/Arpent.mp3
+gotta-keep-on-movin.ogg  "Gotta Keep On Movin" by Bryan Teoh, misc/Gotta Keep On Movin.mp3
+funky-energy-loop.ogg  "Funky Energy Loop" by Kevin MacLeod, scoring/Funky Energy Loop.mp3
+driving-concern.ogg  "Driving Concern" by Kevin MacLeod, scoring/Driving Concern.mp3

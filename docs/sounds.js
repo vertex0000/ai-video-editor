@@ -119,6 +119,12 @@ export function addMadeSound(name, made) {
 const ready = new Map(); // name -> AudioBuffer
 const loading = new Map();
 export const isReady = (name) => ready.has(name);
+export const bufferOf = (name) => ready.get(name);
+/** Take in a song (see music.js). It is not in the list of effects. */
+export function keepSound(name, label, buf) {
+  SOUNDS[name] = { label, len: buf.duration, song: true };
+  ready.set(name, buf);
+}
 /** Make a built-in sound. It is kept, so this is only slow once. */
 export function loadSound(name) {
   if (!SOUNDS[name]?.make) return Promise.resolve();
@@ -164,8 +170,7 @@ export async function addSoundFile(file, name = `file-${uid()}`) {
 }
 
 /** Play a sound into dest, from a point in it and for at most len seconds. Returns a function that stops it. */
-export function playSound(name, dest, { vol = 0.5, from = 0, len = Infinity, loop = false } = {}) {
-  const buf = ready.get(name);
+export function playSound(name, dest, { vol = 0.5, from = 0, len = Infinity, loop = false, buf = ready.get(name) } = {}) {
   if (!buf || (from >= buf.duration && !loop)) return () => {};
   const ac = audio(), n = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime, end = t + (loop ? Math.min(len, 36000) : Math.min(len, buf.duration - from));
   n.buffer = buf;

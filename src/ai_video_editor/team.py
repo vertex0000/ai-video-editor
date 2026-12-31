@@ -38,10 +38,10 @@ Answer with this JSON:
   "look": %s,
   "camera": %s,
   "hook": %s,
-  "shots": [{"start": 0, "end": 3.2, "seen": "what is in the picture, in a few words", "never_cover": "what the viewer has to see here: the face, the product, a text in the picture", "keep": true when the picture itself matters so much that no full-screen scene, clip or icon may take its place (the product, food, hands at work, a place). A person who only talks is not a reason}]
+  "shots": [{"start": 0, "end": 3.2, "seen": "what is in the picture, in a few words", "feel": "what the viewer should feel here, one or two words", "pace": "slow" | "normal" | "fast", "never_cover": "what the viewer has to see here: the face, the product, a text in the picture", "keep": true when the picture itself matters so much that no full-screen scene, clip or icon may take its place (the product, food, hands at work, a place). A person who only talks is not a reason, "hero": true for the ONE moment that the whole video is about: the product at its best, the result, the strongest claim; false for all others}]
 }
 
-"shots" cover the whole video in order, a new one for every new thought or change of picture, usually 2 to 6 seconds. Always give "set" and "highlight" in "look": the shots, captions and scenes all take them. The highlight is light and strong enough to be read on black. When the user asks for a style, bring it into the look."""
+"shots" cover the whole video in order, a new one for every new thought or change of picture, usually 2 to 6 seconds. Decide first how each part should feel, then its pace: a good edit breathes, so after a fast part comes a slow one, and the hero moment is slow and stays. The music rises at the hero moment. Always give "set" and "highlight" in "look": the shots, captions and scenes all take them. The highlight is light and strong enough to be read on black. When the user asks for a style, bring it into the look."""
 
 
 SMALL = """When the user asks only for one or two small things, such as just captions or just cutting the pauses, most of the team is not needed. Then leave "shots" out and name the agents whose work was asked for: "only": ["Captions"]. They are at it already; the others are stopped. You can name %s. "only": [] when the look and the camera are all that was asked for. In "look" give a "style" and then only what was asked for. For anything bigger give "shots" and no "only"."""

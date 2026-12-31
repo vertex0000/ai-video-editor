@@ -177,6 +177,7 @@ export function startMenus(can) {
         { label: "Big Word Behind You", off: video(), run: click("wordAddBtn") },
         { label: "Motion Scene…", off: video(), run: tab("motion") },
         { label: "Icon…", off: video(), run: tab("word") },
+        { label: "Music…", off: video(), run: tab("music") },
         { label: "Sound…", off: video(), run: tab("sounds") },
         null,
         ...items.slice(items.indexOf(null) + 1),

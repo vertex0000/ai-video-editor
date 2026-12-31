@@ -136,7 +136,15 @@ def use(page: Page, data: Path) -> None:
     assert len(shots) > 2 and shots[0]["big"] and all(abs(a["end"] - b["start"]) < 0.05 for a, b in zip(shots, shots[1:])), "the shots don't follow each other"
     assert all(a["design"] != b["design"] for a, b in zip(shots, shots[1:])), "the same shot comes twice in a row"
     assert (now.get("grade") or {}).get("look") == "colour-cinema", "the video has no colours"
-    assert [g for g in now["graphics"] if g.get("sound") == "music-calm" and g.get("duck")], "there is no music under the voice"
+    songs = [g for g in now["graphics"] if g.get("song")]
+    assert len(songs) == 1 and songs[0]["sound"].startswith("song-") and songs[0]["duck"] and songs[0]["song"]["from"] >= 0, "there is no song under the voice"
+    assert [g for g in shots if g.get("hero")], "the most important moment is not marked"
+    panel(page, "Music", "#songNow b")
+    first = page.locator("#songNow b").inner_text()
+    page.locator("#nextSong").click()
+    page.wait_for_function("was => { const b = document.querySelector('#songNow b'); return b && b.textContent !== was; }", arg=first)
+    print("songs:", first, "then", page.locator("#songNow b").inner_text())
+    page.locator("#undoBtn").click()
     texts = {p: p.read_text(encoding="utf-8") for p in (FAKE / "prompts").glob("*.txt")}
     assert [t for t in texts.values() if "You directed the shots" in t and "shots-1.jpg" in t], "the motion agent did not see its own shots"
     team = [p for p, text in texts.items() if "You are the director" in text or "You are one of a team of agents" in text]
@@ -482,6 +490,8 @@ def export(page: Page) -> None:
     assert kind == "hindi_edited.mp4", "the app must make an MP4"
     page.locator("#resultNote", has_text="Saved: ").wait_for(timeout=30_000)
     print(page.locator("#resultNote").inner_text())
+    proof = list((PROJECTS / "hindi" / "Export").glob("*music-licence*.txt"))
+    print("licence of the music:", proof and proof[0].read_text(encoding="utf-8").splitlines()[:3])
     made = list((PROJECTS / "hindi" / "Export").glob("hindi_edited*.mp4"))
     assert made and made[0].stat().st_size > 50_000, "the video is not in the project folder"
 

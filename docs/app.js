@@ -44,6 +44,8 @@ const photos = []; // what Claude may use: { name, id, preview }
 const isWord = (g) => !g.icon && !g.tpl && !g.sound && !g.move && !g.roll;
 
 import { allArt, artLabel, isPicture, loadArt } from "./art.js?v=32";
+import { MOODS, builtIn, creditLine, findSongs, gridOf, isSong, licenceText, loadSong, pickSong, placeSong, plainLoop, songBuffer, songInfo, songStudy } from "./music.js?v=32";
+import { cutsOnBeat } from "./song.js?v=32";
 import { SOUNDS, addMadeSound, loadSound, loadSounds, playSound, addSoundFile, soundFiles } from "./sounds.js?v=32";
 import { KINDS, designed, mine, readRecipe, saveRecipe, dropRecipe, register, styleOf, promptFor, recipeFonts } from "./recipe.js?v=32";
 import "./captions.js?v=32";
@@ -69,6 +71,7 @@ function keepMade(from = P) {
     if (recipe) register(from.style, recipe);
   }
   for (const g of from.graphics) if (g.made && !SOUNDS[g.sound]) { addMadeSound(g.sound, g.made); loadSound(g.sound); }
+  for (const g of from.graphics) if (isSong(g)) loadSong(g.sound).then((ok) => { if (ok) renderSongs(); else say(`The song could not be opened: ${loadSong.why}`, { bad: true }); });
 }
 /** The caption style that comes with a plan: { id, recipe }, or null. */
 function captionOf(plan) {
@@ -144,6 +147,7 @@ function findCaptions() {
   captions = chunkWords(words, parseInt(P.maxWords, 10) || STYLES[P.style].maxWords);
 }
 function refresh() {
+  if (renderSongs.last !== songNow()?.sound) renderSongs();
   saveSoon();
   matchSound();
   total = clipsLength(P.clips);
@@ -628,7 +632,7 @@ function connectSound() {
     m.video.play().then(() => { if (!run || run.video !== m.video) m.video.pause(); }, () => {});
   }
   connectSound.voice.gain.value = P.sound ? 1 : 0;
-  return Promise.all([ac.resume(), loadSounds()]);
+  return Promise.all([ac.resume(), loadSounds(), ...P.graphics.filter(isSong).map((g) => loadSong(g.sound).then((ok) => ok && songBuffer(g)))]);
 }
 
 const ringing = new Map(); // id of a sound on the timeline -> what stops it
@@ -638,13 +642,14 @@ function ring(t) {
   for (const s of P.graphics) {
     if (!s.sound || s.off || ringing.has(s.id) || t < s.start || t >= s.end - 0.02) continue;
     const from = t - s.start < 0.08 ? 0 : t - s.start;
-    ringing.set(s.id, playSound(s.sound, s.duck ? connectSound.music : connectSound.out, { vol: s.vol, from, len: s.end - s.start - from, loop: !!(s.loop || SOUNDS[s.sound]?.loop) }));
+    ringing.set(s.id, playSound(s.sound, s.duck ? connectSound.music : connectSound.out, { vol: s.vol, from, len: s.end - s.start - from, loop: !isSong(s) && !!(s.loop || SOUNDS[s.sound]?.loop), ...(isSong(s) && { buf: songBuffer(s) }) }));
   }
 }
 /** Music makes room for the voice, a little before it starts. */
 function makeRoom(t) {
   const speaks = words.some((w) => t > w.start - 0.3 && t < w.end + 0.45);
-  connectSound.music.gain.setTargetAtTime(speaks ? 0.4 : 1, audio().currentTime, speaks ? 0.12 : 0.4);
+  const strong = P.graphics.some((g) => g.hero && !g.off && t > g.start - 0.2 && t < g.end); // the moment it is all about
+  connectSound.music.gain.setTargetAtTime(speaks ? (strong ? 0.55 : 0.4) : 1, audio().currentTime, speaks ? 0.12 : 0.4);
 }
 function hush() {
   restSlow();
@@ -2086,7 +2091,21 @@ function rollProps(box, s) {
   }
 }
 const soundName = (k) => SOUNDS[k]?.label || "Sound";
+function songProps(box, s) {
+  const { put, redo } = putOn(s.id), i = songInfo(s.sound), study = songStudy(s.sound);
+  box.replaceChildren(
+    el("h2", "", "Music"),
+    effect({ id: "main", name: i.title, on: !s.off, toggle: (on) => redo({ off: !on }), reset: () => redo({ vol: 0.5 }), remove: removeSelected, removes: "Delete the music" },
+      el("p", "hint", [i.by && `By ${i.by}.`, `Licence: ${i.licence}.`, study && (study.pulse ? `${study.bpm} beats a minute.` : "No clear beat.")].filter(Boolean).join(" ")),
+      slider("Volume", s.vol, (v) => put({ vol: v }, "vol"), 0.02, 1, 0.02),
+      ...(study ? [slider("Starts at (second of the song)", s.song.from, (v) => put({ song: { ...s.song, from: v } }, "from"), 0, Math.max(0.5, Math.floor(study.end - 5)), 0.1)] : []),
+      tick("Quieter while somebody speaks", !!s.duck, (v) => redo({ duck: v })),
+      button("Try another song", () => anotherSong(), "btn block"),
+      el("p", "hint", "It ends together with the video by itself, however long you make it.")),
+  );
+}
 function soundProps(box, s) {
+  if (isSong(s)) return songProps(box, s);
   const { put, redo } = putOn(s.id), now = () => P.graphics.find((g) => g.id === s.id);
   const vol = slider("Volume", s.vol, (v) => put({ vol: v }, "vol"), 0.02, 1, 0.02);
   vol.querySelector("input").onchange = () => tryOut(s.sound, now().vol);
@@ -2462,6 +2481,7 @@ const makeScene = (o) => {
 const makeSound = (o) => ({ id: uid(), vol: 0.5, ...o });
 function addSound(sound) {
   if (!P.clips.length || busy) return;
+  if (soundFiles.has(sound) && SOUNDS[sound].len > 20) return void useSong(sound);
   const start = Math.min(T, Math.max(0, total - 0.3)), song = SOUNDS[sound].len > 15, g = makeSound({ sound, start, end: song ? total : Math.min(total, start + Math.max(0.2, SOUNDS[sound].len)), ...(song && { duck: true, loop: true, vol: 0.3 }) });
   change(() => { P.graphics.push(g); P.showSounds = true; });
   select({ type: "graphic", id: g.id });
@@ -2474,8 +2494,132 @@ async function tryOut(sound, vol = 0.5) {
   await loadSound(sound);
   tryOut.end = playSound(sound, audio().destination, { vol, len: 8 });
 }
+// ---------- music (see music.js) ----------
+/** What in the video should fall on a main beat, and when the most important thing is shown. */
+function beatPoints(clips, shots, others) {
+  const at = [];
+  let t = 0;
+  for (const c of clips) { if (t) at.push({ t, w: 1 }); t += clipsLength([c]); }
+  for (const g of shots) if (g.start > 0.2) at.push({ t: g.start, w: g.hero ? 1 : 0.7 });
+  for (const g of others) if (g.start > 0.2) at.push({ t: g.start, w: 0.6 });
+  const hero = shots.find((g) => g.hero && g.start > 1);
+  return { moments: at.slice(0, 40), hero: hero ? hero.start : null, long: t };
+}
+/** The song for a new edit: the user's own if there is one, the one that is there already, or a new one for this mood. Null without one. */
+async function songFor(built, mood, last) {
+  const mine = P.graphics.find((g) => isSong(g) && !g.auto && !g.off), there = P.graphics.find((g) => isSong(g) && g.auto);
+  if (!mine && (!mood || P.gone.includes("music") || P.graphics.some((g) => !g.auto && g.sound && g.end - g.start > 15))) return null;
+  const { moments, hero, long } = beatPoints(built.flatMap((e) => e.clips), built.length === 1 ? built[0].beats : [], built.length === 1 ? [...built[0].big, ...built[0].scenes] : []);
+  if (long < 4) return null;
+  if (mine) return (await loadSong(mine.sound)) ? { name: mine.sound, from: mine.song.from, long, mine } : null;
+  const same = last && there && there.song.mood === mood, name = same ? there.sound : await pickSong(mood);
+  if (!name || !(await loadSong(name))) return null;
+  return { name, from: same ? there.song.from : placeSong(name, moments, long, hero), long };
+}
+/** What appears comes in on a main beat when one is near. A shot moves only inside a pause, so no word changes its picture. */
+function landOnBeats({ bars }) {
+  if (!bars.length) return;
+  const near = (t, most) => { const b = bars.reduce((a, v) => (Math.abs(v - t) < Math.abs(a - t) ? v : a), -9); return Math.abs(b - t) <= most ? b : null; };
+  const said = words, edges = P.clips.reduce((a, c) => [...a, a.at(-1) + clipsLength([c])], [0]), moved = new Map(), times = new Map();
+  for (const g of P.graphics) {
+    if (!g.auto || g.song || g.start < 0.2) continue;
+    const b = near(g.start, 0.14);
+    if (b == null || b >= g.end - 0.5) continue;
+    if (g.tpl === "shot") {
+      const quiet = !said.some((w) => w.end > Math.min(b, g.start) + 0.02 && w.start < Math.max(b, g.start) - 0.02);
+      if (quiet && !g.lead && !edges.some((e) => Math.abs(e - g.start) < 0.05)) times.set(g.start, b);
+    } else if (!g.sound && !g.tpl) moved.set(g.id, b);
+  }
+  const old = new Map(P.graphics.map((g) => [g.id, g.start]));
+  P.graphics = P.graphics.map((g) => {
+    if (g.tpl === "shot") {
+      const start = times.get(g.start) ?? g.start, end = times.get(g.end) ?? g.end, by = start - g.start;
+      return start === g.start && end === g.end ? g : { ...g, start, end, ...(g.big && by && { big: g.big.map((v) => v - by) }) };
+    }
+    if (moved.has(g.id)) return { ...g, start: moved.get(g.id) };
+    if (g.auto && g.sound && !g.song) { // its sound goes with it
+      const with_ = [...moved].find(([id]) => Math.abs(old.get(id) - g.start) < 0.03);
+      if (with_) return { ...g, start: with_[1], end: g.end + with_[1] - g.start };
+    }
+    return g;
+  });
+}
+const songNow = () => P.graphics.find((g) => isSong(g));
+/** Put a song under the whole video, instead of the one that is there. */
+async function useSong(name, mood = "") {
+  if (busy) return;
+  if (!P.clips.length) return void say("Add a video first.", { bad: true });
+  tryOut.end?.();
+  say("Finding the beats of the song", { value: null });
+  if (!(await loadSong(name))) return void say(`The song could not be opened: ${loadSong.why}`, { bad: true });
+  const shots = P.graphics.filter((g) => g.tpl === "shot"), { moments, hero } = beatPoints(P.clips, shots, P.graphics.filter((g) => !g.sound && g.tpl !== "shot" && !g.move)), was = songNow(), s = songStudy(name);
+  const g = makeSound({ sound: name, start: 0, end: total, duck: true, vol: was?.vol ?? 0.5, song: { from: placeSong(name, moments, total, hero), mood }, ...(mood && { auto: true, from: "music" }) });
+  change(() => {
+    P.graphics = [...P.graphics.filter((o) => !isSong(o) && !(o.sound && o.from === "music")), g];
+    P.gone = P.gone.filter((k) => k !== "music");
+    P.showSounds = true;
+    landOnBeats(gridOf(name, g.song.from, total));
+  });
+  renderSongs();
+  say(s.pulse ? `"${songInfo(name).title}" is under the video, ${s.bpm} beats a minute. It ends together with the video.` : `"${songInfo(name).title}" is under the video. It has no clear beat, so nothing was moved to one.`);
+}
+async function anotherSong() {
+  const now = songNow(), mood = now?.song.mood || "calm";
+  anotherSong.tried = [...(anotherSong.tried || []), ...(now ? [now.sound] : [])];
+  let name = await pickSong(mood, anotherSong.tried);
+  if (!name) { anotherSong.tried = now ? [now.sound] : []; name = await pickSong(mood, anotherSong.tried); }
+  if (name) await useSong(name, mood); else say("There is no other song yet. Search for one, or add your own.", { bad: true });
+}
+/** Hear a song where it is strongest. */
+async function hearSong(name) {
+  tryOut.end?.();
+  audio().resume();
+  if (!(await loadSong(name))) return void say(`The song could not be opened: ${loadSong.why}`, { bad: true });
+  const s = songStudy(name), top = s.loud.indexOf(Math.max(...s.loud)) / 2;
+  tryOut.end = playSound(name, audio().destination, { vol: 0.4, from: Math.max(0, Math.min(top - 2, s.end - 12)), len: 12 });
+}
+const mins = (n) => `${Math.floor(n / 60)}:${String(Math.round(n % 60)).padStart(2, "0")}`;
+function songRow(name, i) {
+  const row = el("div", "sound song"), hear = el("button", "hear"), add = el("button", "round"), text = el("span", "");
+  text.append(el("b", "", i.title), el("small", "", [i.by, i.licence, i.len && mins(i.len)].filter(Boolean).join(" · ")));
+  hear.append(use("play"), text);
+  hear.title = "Hear it";
+  hear.onclick = () => hearSong(name);
+  add.append(use("plus"));
+  add.title = "Put it under the video";
+  add.setAttribute("aria-label", `Put ${i.title} under the video`);
+  add.onclick = () => useSong(name, i.mood || "");
+  row.append(hear, add);
+  return row;
+}
+async function renderSongs() {
+  renderSongs.last = songNow()?.sound;
+  const all = await builtIn(), now = songNow(), i = now && songInfo(now.sound), line = i && creditLine(i);
+  $("songNow").hidden = !now;
+  if (now) {
+    const page = i.page && Object.assign(el("a", "", "Its page"), { href: i.page, target: "_blank", rel: "noopener" });
+    $("songNow").replaceChildren(el("b", "", i.title), el("small", "", [i.by, i.licence, songStudy(now.sound)?.bpm && `${songStudy(now.sound).bpm} beats a minute`].filter(Boolean).join(" · ")), ...(page ? [page] : []),
+      ...(line ? [button("Copy the line for your post", () => navigator.clipboard.writeText(line).then(() => say("Copied. Paste it under your post: this song's licence asks for it."), () => say(line)), "btn block")] : []));
+  }
+  $("nextSong").hidden = all.length < 2;
+  const moods = Object.keys(MOODS).filter((m) => all.some((s) => s.mood === m));
+  if (!moods.includes(renderSongs.mood)) renderSongs.mood = moods[0];
+  $("songMoods").replaceChildren(...moods.map((m) => { const b = button(MOODS[m], () => { renderSongs.mood = m; renderSongs(); }, m === renderSongs.mood ? "on" : ""); b.setAttribute("aria-pressed", m === renderSongs.mood); return b; }));
+  $("songs").replaceChildren(...all.filter((s) => s.mood === renderSongs.mood).map((s) => songRow(`song-${s.id}`, s)));
+}
+$("nextSong").onclick = () => anotherSong();
+$("songForm").onsubmit = (e) => {
+  e.preventDefault();
+  const words_ = $("songWords").value.trim();
+  if (words_) task(async () => {
+    say("Looking for songs", { value: null });
+    const found = await findSongs(words_);
+    $("songsFound").replaceChildren(...found.map((s) => songRow(`song-${s.id}`, s)));
+    return found.length ? `${found.length} free song${found.length > 1 ? "s" : ""} found. Listen first, then tap + to use one.` : "No song found. Try other words, in English.";
+  });
+};
 function renderSounds() {
-  $("sounds").replaceChildren(...Object.entries(SOUNDS).map(([k, o]) => {
+  $("sounds").replaceChildren(...Object.entries(SOUNDS).filter(([, o]) => !o.song).map(([k, o]) => {
     const row = el("div", "sound"), hear = el("button", "hear", o.label), add = el("button", "round");
     hear.prepend(use("play"));
     hear.title = "Hear it";
@@ -2487,7 +2631,7 @@ function renderSounds() {
     row.append(hear, add);
     return row;
   }));
-  $("trSound").replaceChildren(new Option("None", ""), ...Object.entries(SOUNDS).map(([k, o]) => new Option(o.label, k)));
+  $("trSound").replaceChildren(new Option("None", ""), ...Object.entries(SOUNDS).filter(([, o]) => !o.song).map(([k, o]) => new Option(o.label, k)));
   $("trSound").value = P.trSound;
 }
 function use(name) {
@@ -2848,7 +2992,10 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
   if (hooked) firstOpening();
   const { grade: colours, music, set, accent, ...given } = edits[0].plan.look, own = captionOf(edits[0].plan), wasOwn = last && captionOf(last);
   const look = { ...given, maxWords: String(edits[0].plan.look.maxWords || "") };
-  const built = edits.map(({ m, plan, words: heard, jumps, levels }) => ({ m, heard, levels, ...buildEdit(off.has("cuts") ? { ...plan, cuts: [], transitions: [] } : plan, heard, m.id, m.duration, keepClips && P.clips, jumps) }));
+  const build = (cuts = null) => edits.map(({ m, plan, words: heard, jumps, levels }) => ({ m, heard, levels, ...buildEdit(off.has("cuts") ? { ...plan, cuts: [], transitions: [] } : cuts ? { ...plan, cuts } : plan, heard, m.id, m.duration, keepClips && P.clips, jumps) }));
+  let built = build();
+  const song = off.has("sounds") ? null : await songFor(built, music, last);
+  if (song && edits.length === 1 && !keepClips && !off.has("cuts") && edits[0].plan.cuts?.length) built = build(cutsOnBeat(edits[0].plan.cuts, edits[0].words || [], gridOf(song.name, song.from, song.long)));
   look.style = own?.id || look.style;
   const newStyle = !last || (wasOwn?.id || last.look.style) !== look.style;
   for (const { plan } of edits) for (const s of plan.sounds || []) if (s.made) addMadeSound(s.sound, s.made);
@@ -2932,8 +3079,10 @@ async function putEdits(edits, { off = new Set(), aspect } = {}) {
       ...items.scenes.filter(wanted).map((o) => (o.tpl === "design" ? designed(o) : o)).filter(Boolean).map(({ photo, film: _f, at: _at, said: _s, ...o }) => makeScene({ ...o, ...(photo && { image: photoIds.get(photo) }) })),
       ...items.beats.filter(wanted).map(({ film: _f, ...o }) => makeScene({ tpl: "shot", kit: KITS[set] ? set : "studio", accent: [accent, given.highlight].find(bright) || null, ...(brandLook().font && { font: brandLook().font }), ...o })),
       ...items.sounds.filter(wanted).map(({ film: _f, ...o }) => makeSound({ ...o, end: Math.min(total, o.start + Math.max(0.2, SOUNDS[o.sound].len)) })),
-      ...(SOUNDS[`music-${music}`] && !off.has("sounds") && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ sound: `music-${music}`, start: 0, end: total, vol: 0.12, duck: true, auto: true, from: "music" })] : []),
+      ...(music && !off.has("sounds") && !song?.mine && !P.gone.includes("music") && !P.graphics.some((g) => g.sound && g.end - g.start > 15) ? [makeSound({ start: 0, end: total, duck: true, auto: true, from: "music", ...(song ? { sound: song.name, song: { from: song.from, mood: music }, vol: 0.5 } : { sound: plainLoop(music), vol: 0.12 }) })] : []),
     ].sort((a, b) => a.start - b.start);
+    if (song) P.graphics = P.graphics.map((g) => (g === song.mine || g.id === song.mine?.id ? { ...g, end: total } : g));
+    if (song) landOnBeats(gridOf(song.name, song.from, total));
   });
   await loadLooks();
   await findDepth();
@@ -3377,6 +3526,7 @@ $("siteForm").onsubmit = (e) => {
 async function lookForClaude() {
   const connected = await hello(), claude = chosenAi() === "claude";
   canClean = !!connected.noise;
+  $("songForm").hidden = false; // only the desktop version can ask the site
   matchSound();
   canAskClaude = !!connected[chosenAi()]; // or Gemini, when that is chosen (see ai.js)
   showKey(connected.stock);
@@ -3611,7 +3761,9 @@ function showResult(blob) {
     links.push(link(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${m.name.replace(/\.[^.]+$/, "")}.transcript.json`, "Transcript (.json)"));
   }
   showLinks(links, "Your video is ready", ext);
-  toProject([{ blob, name: `${base}_edited.${ext}` }]);
+  const songs = [...new Set(P.graphics.filter((g) => isSong(g) && !g.off).map((g) => g.sound))], proof = songs.length && new Blob([licenceText(songs)], { type: "text/plain" });
+  if (proof) $("downloads").append(link(proof, `${base}_music-licence.txt`, "Licence of the music (.txt)"));
+  toProject([{ blob, name: `${base}_edited.${ext}` }, ...(proof ? [{ blob: proof, name: `${base}_music-licence.txt` }] : [])]);
 }
 /** Several finished Shorts: [{ title, blob }]. */
 function showFilms(films) {
@@ -3940,6 +4092,7 @@ loadLibrary().then(() => {
 }).catch((err) => console.warn(err));
 renderSounds();
 loadSounds();
+renderSongs();
 for (const [k, f] of Object.entries(FONTS)) $("font").append(new Option(f.label, k));
 $("mixBtn").onclick = () => setAllTransitions((i) => Object.keys(TRANSITIONS)[(i * 3) % 7]);
 for (const name of ["star", "heart", "flame", "banknote", "clock", "phone", "circle-check", "circle-x", "lightbulb", "rocket", "trending-up", "camera"]) {

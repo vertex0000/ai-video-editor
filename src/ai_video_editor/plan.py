@@ -49,7 +49,10 @@ SOUNDS = {  # the same names as in docs/sounds.js
 }
 GRADES = re.findall(r'^  "colour-([\w-]+)": \{ label', (WEB / "grade.js").read_text(encoding="utf-8"), re.M)
 MOVES = {"in": "comes slowly closer", "out": "goes slowly back", "close": "stands clearly closer for this moment, like a second camera", "still": "doesn't move"}
-MUSIC = {"calm": "soft slow chords", "beat": "a light steady beat"}
+MUSIC = {  # the moods of the songs, see docs/music.js; the page picks the song, sets it on the beats and gives it a real ending
+    "calm": "quiet and slow", "warm": "friendly, close, a little hopeful", "elegant": "refined; beauty, homes, jewellery, fashion", "hopeful": "grows slowly, gives strength",
+    "upbeat": "light and happy with a clear beat; shops, food, everyday things", "bold": "strong beat, modern; sport, technology, launches", "serious": "tense or thoughtful",
+}
 THEMES = ["green", "purple", "blue", "light", "teal", "pink"]
 PHOTO_TEMPLATES = ["title3d", "paper", "product", "ending", "card3d", "device3d"]
 FROM_VIDEO = ("paper", "product", "card3d")  # scenes that show a picture of the video itself
@@ -341,7 +344,9 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     (set(), "Read the pictures. Keep captions, icons and big words off faces and off text that is already in the video. x and y are the middle of an icon, scene or big word, 0 to 1 from the left and the top; leave them out of scenes and big words unless something is in the way."),
     (set(), "The feel is premium, like the adverts of the best technology brands, unless the user asks for another one (fun, loud, fast, a meme, a game, a certain style, or an edit like another video) or the video is clearly a joke or a party. Premium means: one thought at a time, a few plain words in sentence case, much empty room, black, white and one calm accent colour, movement that is soft and exact and lands once. Premium is not empty: those films are full of carefully designed motion that shows how a thing works. Never use the name, logo or slogan of those brands."),
     (set(), "The user mostly gives no instructions, or very few. Then you decide, like a senior motion designer who was handed the raw video and is trusted: find the idea of the video, the strongest line for its first two seconds, what has to be explained, shown or felt in every sentence, and make an edit that looks like days of work. A plain cut with captions is not an answer."),
-    ({"look"}, '"feel": "premium" makes every movement on screen soft and slow. Give it with "grade": "clean" or "cinema", "music": "calm" and "trSound": "". "free" for every other feel.'),
+    (set(), "Begin with the gain, the result or the question that keeps a stranger watching, never with a logo or a greeting. End with one thing to do, said and shown together, and let it stand."),
+    ({"beats", "scenes", "big_words", "icons"}, "One thing moves at a time. When something new comes in, everything else on the screen is already still; the thing that is being shown stays easy to see and no graphic is stronger than it."),
+    ({"look"}, '"feel": "premium" makes every movement on screen soft and slow. Give it with "grade": "clean" or "cinema", a "music" that suits the subject and "trSound": "". "free" for every other feel.'),
     ({"scenes"}, 'With speech, the beats carry the edit and a scene is the exception: only what has to be seen to be understood, built with "design", filling the screen for 2 to 5 seconds. Ready templates only for a single number ("stat"), a short line ("reveal", "words"), a product picture ("product") and the "ending"; those marked premium belong to the premium feel.'),
     ({"big_words"}, "In the premium feel write big words in sentence case, not in capitals."),
     ({"caption"}, 'In the premium feel: one clean font (inter), sentence case, white or nearly black, 3 to 6 words, the key word only by colour or weight and at most 1.4 times as large, "enter": "fade" or "rise" with "enterTime" 0.3 or more, no tilt, no outline, no box, a soft shadow at most.'),
@@ -525,8 +530,8 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
         look["grade"] = grade
     if given.get("feel") == "premium":
         look["feel"] = "premium"
-    if given.get("music") in MUSIC:
-        look["music"] = given["music"]
+    if (mood := {"beat": "upbeat"}.get(given.get("music"), given.get("music"))) in MUSIC:
+        look["music"] = mood
     if given.get("frontY") is not None and (v := num(given, "frontY", 0.1, 0.92, "look")) is not None:
         look["frontY"] = v
     if given.get("set") in SETS:

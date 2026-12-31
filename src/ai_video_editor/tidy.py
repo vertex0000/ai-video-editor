@@ -350,6 +350,11 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
     told(out, "an icon left out, there was no room for it", "{} icons left out, there was no room for them")
     plan["icons"] = cards
 
+    for i, c in enumerate(plan["icons"]):  # one thing moves at a time: first the shot comes in, then the icon
+        on = next((b for b in beats if -0.1 < c["start"] - b["start"] < 0.6), None)
+        if on and c["end"] - on["start"] >= 1.7:
+            plan["icons"][i] = {**c, "start": round(on["start"] + 0.7, 3)}
+
     # ---------- sound ----------
     if look.get("clean") and seen.get("music"):
         look["clean"] = False
@@ -385,6 +390,10 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
     for t, name, vol in inside:
         if t < length - 0.1 and all(abs(t - s["start"]) >= 0.4 for s in sounds):
             sounds.append({"sound": name, "vol": vol, "start": round(t, 3), "end": min(length, t + 0.3)})
+    for a, z, pace, _ in paces(shots):  # a slow part stays quiet: one effect, the strongest
+        if pace == "slow" and len(inner := [s for s in sounds if a <= s["start"] < z]) > 1:
+            best = max(inner, key=lambda s: s["vol"])
+            sounds = [s for s in sounds if s is best or s not in inner]
     if is_calm(plan):  # an effect now and then, on what matters most
         few: list[dict] = []
         for s in sorted(sounds, key=lambda s: -s["vol"]):
@@ -427,6 +436,20 @@ def on_thing(face: list[float], show: list[float]) -> list[float]:
     k = 1.28
     x, y = (min(0.0, max(1 - k, middle - v * k)) for middle, v in ((0.5, show[0]), (0.56, show[1])))
     return [x + face[0] * k, y + face[1] * k, x + face[2] * k, y + face[3] * k]
+
+
+def paces(shots: list[dict] | None) -> list[tuple[float, float, str, bool]]:
+    """(start, end, pace, hero) of the director's shots. After nine fast seconds the eye gets a rest, and there is one hero moment, a slow one."""
+    good = sorted((s for s in shots or [] if all(isinstance(s.get(k), (int, float)) for k in ("start", "end"))), key=lambda s: s["start"])
+    hero = next((s for s in good if s.get("hero") is True), None)
+    out, fast = [], 0.0
+    for s in good:
+        pace = "slow" if s is hero else s.get("pace") if s.get("pace") in ("slow", "fast") else "normal"
+        if pace == "fast" and fast >= 9:
+            pace = "slow"
+        fast = fast + s["end"] - s["start"] if pace == "fast" else 0.0
+        out.append((s["start"], s["end"], pace, s is hero))
+    return out
 
 
 def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict:
@@ -476,11 +499,13 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
         chain.append({**b, "words": list(b["words"]), "start": begin})
     if not chain:
         return {**plan, "beats": []}
-    if calm:  # too short to look at: it goes with its neighbour
+    parts_of = paces(shots)
+    slow = lambda b: calm or any(a <= b["start"] + 0.1 < z and pace == "slow" for a, z, pace, _ in parts_of)  # noqa: E731
+    if calm or any(p[2] == "slow" for p in parts_of):  # too short to look at: it goes with its neighbour
         n = 0
         while n < len(chain) and len(chain) > 2:
             b, ends = chain[n], chain[n + 1]["start"] if n + 1 < len(chain) else words[chain[n]["words"][1]]["end"]
-            if ends - b["start"] >= 2.4 or b["design"] == "end":
+            if not slow(b) or ends - b["start"] >= (2.4 if calm else 1.8) or b["design"] == "end" or (not calm and b["words"][1] - b["words"][0] > 12):
                 n += 1
                 continue
             first = n if n + 1 < len(chain) and chain[n + 1]["design"] != "end" else n - 1
@@ -558,6 +583,11 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
             b["bigAt"] = [words[b["big"][0]]["start"], words[b["big"][1]]["end"]]
         else:
             b.pop("bigAt", None)
+    for a, z, _, hero in parts_of:
+        if hero and (own := max(chain, key=lambda b: min(z, b["end"]) - max(a, b["start"]))) and min(z, own["end"]) > max(a, own["start"]):  # noqa: B023
+            for b in chain:
+                b.pop("hero", None)
+            own["hero"] = True
     for b in chain:  # the 3D camera belongs to the thought it was made for
         b.pop("cam3d", None)
         over = lambda c: min(b["end"], c["end"]) - max(b["start"], c["start"])  # noqa: E731,B023

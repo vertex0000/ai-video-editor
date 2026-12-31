@@ -83,6 +83,7 @@
   <button data-tab="text" data-name="Text"><svg><use href="#i-text"/></svg><span>Text</span></button>
   <button data-tab="word" data-name="Graphics"><svg><use href="#i-word"/></svg><span>Graphics</span></button>
   <button data-tab="color" data-name="Colour"><svg><use href="#i-colour"/></svg><span>Colour</span></button>
+  <button data-tab="music" data-name="Music"><svg><use href="#i-note"/></svg><span>Music</span></button>
   <button data-tab="sounds" data-name="Sounds"><svg><use href="#i-note"/></svg><span>Sounds</span></button>
   <button data-tab="pauses" data-name="Cuts"><svg><use href="#i-cut"/></svg><span>Cuts</span></button>
   <button data-tab="edit" data-name="Edit" class="phone"><svg><use href="#i-edit"/></svg><span>Edit</span></button>
@@ -265,14 +266,29 @@
     <h2>Colour</h2>
     <button class="make" data-script="grade"><svg><use href="#i-code"/></svg><span>Make a look from a picture</span></button>
   </section>
+  <section data-panel="music">
+    <h2>Music</h2>
+    <p class="hint">A song starts and ends with the video, goes down under the voice, and what appears comes in on its main beats.</p>
+    <div id="songNow" class="songnow" hidden></div>
+    <button class="btn block" id="nextSong" hidden>Try another song</button>
+    <div id="songMoods" class="chips"></div>
+    <div id="songs"></div>
+    <form id="songForm" class="f" hidden>
+      <label class="f">Search more free songs <input id="songWords" maxlength="80" placeholder="calm piano"></label>
+      <button class="btn block">Search on Openverse</button>
+      <p class="hint">Songs that may be used in adverts: CC0, public domain, and CC BY, where the maker has to be named. Openverse doesn't check the licences, so open the page of the song before you publish.</p>
+    </form>
+    <div id="songsFound"></div>
+    <label class="btn block" for="soundFile">Add your own song</label>
+    <p class="hint">Use music that you may use. For example from <a href="https://pixabay.com/music/" target="_blank" rel="noopener">Pixabay</a>, which is free, also for adverts. The hit songs of Instagram are not allowed in adverts.</p>
+  </section>
   <section data-panel="sounds">
     <h2>Sounds</h2>
     <p class="hint">Tap a name to hear it. Tap + to add it at the playhead.</p>
     <div id="sounds" data-folder="Sounds"></div>
-    <label class="btn block">Add your own sound
+    <label class="btn block">Add your own sound or song
       <input type="file" id="soundFile" accept="audio/*,.mp3,.wav,.m4a" class="sr">
     </label>
-    <p class="hint">Use music and sounds that you may use. Your own sounds stay until you close the page.</p>
   </section>
   <section data-panel="pauses">
     <h2>Transitions</h2>

@@ -47,10 +47,10 @@ function onsets(samples) {
   return power > 1e-3 ? clean.map((v) => v / power) : null;
 }
 
-/** samples: sound at 16000 a second. Gives { bpm, beats: [seconds, ...] }; no beats if it has no pulse. */
+/** samples: sound at 16000 a second. Gives { bpm, beats: [seconds, ...], power: how strongly each one sounds, steady: how alike the sound is from beat to beat }. */
 export function findBeats(samples) {
   const on = onsets(samples), n = on ? on.length : 0;
-  if (n < 300) return { bpm: 0, beats: [] };
+  if (n < 300) return { bpm: 0, beats: [], power: [], steady: 0 };
   let gap = 0, best = -Infinity;
   const same = (lag) => { let s = 0; for (let i = lag; i < n; i++) s += on[i] * on[i - lag]; return s / (n - lag); };
   for (let lag = 30; lag <= 100; lag++) { // 60 to 200 beats a minute, with a liking for about 120
@@ -68,7 +68,7 @@ export function findBeats(samples) {
   }
   let at = n - 1;
   for (let i = Math.max(0, n - gap * 2); i < n; i++) if (sum[i] > sum[at]) at = i;
-  const beats = [];
-  for (; at >= 0; at = from[at]) beats.unshift((at * HOP + N / 2) / RATE);
-  return { bpm: beats.length > 1 ? Math.round((60 * (beats.length - 1)) / (beats.at(-1) - beats[0])) : 0, beats };
+  const beats = [], power = [];
+  for (; at >= 0; at = from[at]) { beats.unshift((at * HOP + N / 2) / RATE); power.unshift(on[at]); }
+  return { bpm: beats.length > 1 ? Math.round((60 * (beats.length - 1)) / (beats.at(-1) - beats[0])) : 0, beats, power, steady: same(gap) };
 }

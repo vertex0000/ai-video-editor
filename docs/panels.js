@@ -58,8 +58,8 @@ const BUILT_IN = {
   Default: () => {
     const top = [group(["library", "props"], left()), group(["stage"], fr(1))];
     // where Claude edits, its chat needs the height, so the timeline ends beside it
-    if (LOCAL) return split("row", [main(...top), split("col", [group(["chat"], fr(2)), stack(side("presets", "character", "align", "agents"), ["presets"], fr(1))], right())]);
-    return main(...top, stack(side("presets", "character", "align", "info", "captions", "autocut", "pauses", "chat"), ["presets"], right()));
+    if (LOCAL) return split("row", [main(...top), split("col", [group(["chat"], fr(2)), stack(side("presets", "music", "character", "align", "agents"), ["presets"], fr(1))], right())]);
+    return main(...top, stack(side("presets", "music", "character", "align", "info", "captions", "autocut", "pauses", "chat"), ["presets"], right()));
   },
   Standard: () => main(project(), group(["stage"], fr(1)), split("col", [group(side("presets", "character", "align"), fr(1)), group(["props"], fr(1))], right())),
   Animation: () => main(group(["presets", "library"], right()), group(["stage"], fr(1)), group(["props"], right())),

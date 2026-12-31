@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import ae, brain, directions, gemini, noise, outside, photo_sites, polish, reference, skills, stock
+from . import ae, brain, directions, gemini, music, noise, outside, photo_sites, polish, reference, skills, stock
 from .chats import Chats
 from .projects import Projects
 from .skills import Skills
@@ -34,7 +34,7 @@ from .transcribe import HINDI_MODEL, transcribe
 from .watch import watch
 
 PORT = 8765
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".ogg": "audio/ogg", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8"}
+TYPES = {".json": "application/json", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".ogg": "audio/ogg", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8"}
 
 
 class Job:
@@ -475,6 +475,19 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._json({"photos": [photo_sites.shown(p) for p in photos], "trouble": trouble})
                 if parts[2] == "photo":
                     return self._file(photo_sites.fetch(str(ask["id"])), "image/jpeg")
+            except (RuntimeError, OSError) as err:
+                return self._json({"error": str(err)}, 400)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                return self._json({"error": "This could not be read."}, 400)
+        if parts[:2] == ["api", "music"] and len(parts) == 3 and 0 < left < 5000:  # see music.py
+            try:
+                ask = json.loads(self.rfile.read(left))
+                if parts[2] == "search":
+                    return self._json({"songs": [music.shown(s) for s in music.search(str(ask["words"]))]})
+                if parts[2] == "about":
+                    return self._json({"song": music.about(str(ask["id"]))})
+                if parts[2] == "file":
+                    return self._file(music.fetch(str(ask["id"]))[0], "application/octet-stream")
             except (RuntimeError, OSError) as err:
                 return self._json({"error": str(err)}, 400)
             except (ValueError, KeyError, TypeError, AttributeError):

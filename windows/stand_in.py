@@ -53,7 +53,7 @@ elif "The edit is there already" in prompt:
 elif "ONLY captions, cuts and transitions" in prompt and "You are the director" in prompt:
     answer = {"about": "Only captions", "look": {"style": prompt.split('look.style is \\"', 1)[1].split("\\", 1)[0], "music": "calm"}, "camera": [], "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
 elif "You are the director" in prompt:
-    answer = {"about": "A team test", "look": {"style": "clean", "feel": "premium", "highlight": "#7a4dff", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "hook": {"start": 5, "end": 6.6}, "shots": [{"start": 0, "end": 5, "seen": "a test picture"}]}
+    answer = {"about": "A team test", "look": {"style": "clean", "feel": "premium", "highlight": "#7a4dff", "grade": "cinema", "music": "calm"}, "camera": [{"start": 0, "end": 30, "move": "in"}], "hook": {"start": 5, "end": 6.6}, "shots": [{"start": 0, "end": 5, "seen": "a test picture", "pace": "fast"}, {"start": 5, "end": 9, "seen": "the result", "pace": "slow", "hero": True}]}
     all_there()
     time.sleep(1)  # the others must not wait for it
 elif "ONLY captions, cuts and transitions" in prompt and "You are one of a team of agents" in prompt:
