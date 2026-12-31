@@ -350,6 +350,7 @@ export function draw3d(ctx, g, t, W, H, image, bare = false) {
       ctx.fillRect(0, 0, W, H);
       const f = ctx.createRadialGradient(W * 0.42, H * 0.36, 0, W * 0.5, H * 0.5, Math.max(W, H) * 0.62); // the light of the studio on the wall
       f.addColorStop(0, light ? "rgba(255,255,255,0.75)" : `${g.color}40`);
+      if (light) { f.addColorStop(0.6, "rgba(255,255,255,0)"); f.addColorStop(0.6, "rgba(0,0,0,0)"); } // straight from white to black would be grey in between
       f.addColorStop(1, light ? "rgba(0,0,0,0.07)" : "rgba(0,0,0,0.25)");
       ctx.fillStyle = f;
       ctx.fillRect(0, 0, W, H);

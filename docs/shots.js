@@ -240,14 +240,14 @@ function middle(ctx, words, lines, kind, size, x, align) {
  * The spoken words as a block: small, big, small. box: [left, top, width, height] in pixels.
  * from: "top" | "middle" | "bottom", where the block sits in its box. part: "big" or "small" to draw only those.
  */
-function block(ctx, text, kit, box, t, { align = "left", from = "top", top = Infinity, u, color, ink = kit.ink, part = "all", most = 3, smallSize = 0.066, slow = true, how }) {
+function block(ctx, text, kit, box, t, { align = "left", from = "top", top = Infinity, u, color, ink = kit.ink, part = "all", most = 3, smallSize = 0.066, slow = true, how, loose }) {
   const [x0, y0, w, h] = box, s = smallSize * u * (kit.small.size || 1), x = align === "left" ? x0 : align === "right" ? x0 + w : x0 + w / 2, more = kit.big.more || 1;
   const { pre, big, post } = text, none = !big.length, size = none ? s * 1.35 : s;
   const a = pre.length ? wrapped(ctx, pre, kit.small, size, w) : [], c = post.length ? wrapped(ctx, post, kit.small, size, w) : [];
   const step = size * 1.16, room = h - (a.length + c.length) * step;
   const b = none ? null : largest(ctx, big, kit.big, w, Math.max(room, h * 0.3), Math.min(top, u * 0.3) * more, most);
-  const tall = b ? b.lines.length * b.size * (kit.big.line || 1) * 0.86 : 0, all = (a.length + c.length) * step + tall + (b ? s * 0.35 : 0);
-  let y = y0 + (from === "top" ? 0 : from === "bottom" ? h - all : (h - all) / 2);
+  const tall = b ? b.lines.length * b.size * (kit.big.line || 1) * 0.86 : 0, all = (a.length + c.length) * step + tall + (b ? s * 0.35 : 0), hangs = loose && b && c.length && !kit.big.upper && b.lines.at(-1).some((i) => /[gjpqy]/.test(big[i].text)) ? b.size * 0.13 : 0; // a "g" would hang into the small line below
+  let y = y0 + (from === "top" ? 0 : from === "bottom" ? h - all - hangs : (h - all - hangs) / 2);
   const bigColor = color || (kit.big.white ? ink : kit.accent), mid = (words, lines, kind, z, high) => how && lines.length && [middle(ctx, words, lines, kind, z, x, align), y + high / 2];
   let at = mid(pre, a, kit.small, size, a.length * step);
   for (const ids of a) { y += step; if (part !== "big") line(ctx, pre, ids, kit.small, size, x, y - step * 0.2, align, ink, t, false, how, at); }
@@ -256,7 +256,7 @@ function block(ctx, text, kit, box, t, { align = "left", from = "top", top = Inf
     at = mid(big, b.lines, kit.big, b.size, tall);
     const cap = b.size * (kit.big.line || 1) * 0.86;
     for (const ids of b.lines) { y += cap; if (part !== "small") line(ctx, big, ids, kit.big, b.size, x, y - cap * 0.06, align, (i) => (!color && kit.big.white && i === big.length - 1 ? kit.accent : bigColor), t, slow, how, at); }
-    y += s * 0.23;
+    y += s * 0.23 + hangs;
   }
   at = mid(post, c, kit.small, size, c.length * step);
   for (const ids of c) { y += step; if (part !== "big") line(ctx, post, ids, kit.small, size, x, y - step * 0.2, align, ink, t, false, how, at); }
@@ -526,7 +526,7 @@ function inClip(g, design, text, kit, spot, { W, H, u, m, tall, age, o }) {
 export function drawShot(ctx, g, t, { frame, person, words, before = null, plain = false, inside = false, stands = false, subject = () => null, clear = null, room = null, bare = false, size = [ctx.canvas.width, ctx.canvas.height] }) {
   const [W, H] = size, u = Math.min(W, H), tall = H > W, age = t - g.start, len = g.end - g.start, base = KITS[g.kit] || KITS.studio, own = (part) => g.layers?.find((o) => o.type === "words" && o.part === part);
   const face = (kind, ...from) => { const f = from.find(Boolean); return f ? { ...kind, font: f } : kind; };
-  const kit = { ...base, ...(g.accent && { accent: g.accent }), small: face(base.small, own("pre")?.font, own("post")?.font), big: face(base.big, own("big")?.font, g.font) }, text = g.calm ? headline(g, words) : textOf(g, words), m = tall ? 0.075 * W : 0.06 * W, within = plain && inside && LIVE.has(g.design), design = plain && LIVE.has(g.design) && !within ? "full" : g.design, o = { u, ...(g.calm ? { slow: 1.9 } : {}) };
+  const kit = { ...base, ...(g.accent && { accent: g.accent }), small: face(base.small, own("pre")?.font, own("post")?.font), big: face(base.big, own("big")?.font, g.font) }, text = g.calm ? headline(g, words) : textOf(g, words), m = tall ? 0.075 * W : 0.06 * W, within = plain && inside && LIVE.has(g.design), design = plain && LIVE.has(g.design) && !within ? "full" : g.design, o = { u, loose: !!g.room, ...(g.calm ? { slow: 1.9 } : {}) };
   const pushOf = (one, a) => 1 + (one.calm ? (one.design === "product" ? 0.07 : 0.045) : 0.035) * clamp(a / Math.max(1.5, one.end - one.start)), push = pushOf(g, age);
   const grown = (b, p, d) => [b[0] - (b[2] * (p - 1)) / 2, b[1] - b[3] * (p - 1) * (d === "product" ? 0.56 : 0.35), b[2] * p, b[3] * p];
   // the layers of this shot, if somebody changed them
@@ -541,7 +541,16 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
     c.restore();
   };
   /** calls: { back, draw(ctx, how), shade(ctx) }; back: the design has these words behind the person. */
-  const say = (calls, back) => { for (const c of calls) { if (c.back === back && c.shade && says && !bare) c.shade(ctx); if (how) c.draw(ctx, { ...how, natural: c.back, back }); else if (c.back === back) c.draw(ctx); } extras(ctx, back); };
+  const say = (calls, back) => {
+    for (const c of calls) {
+      if (c.back === back && c.shade && says && !bare) c.shade(ctx);
+      ctx.save();
+      if (g.room && LIVE.has(design) && !back) { ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = u * 0.022; ctx.shadowOffsetY = u * 0.002; } // read on a white shirt too
+      if (how) c.draw(ctx, { ...how, natural: c.back, back }); else if (c.back === back) c.draw(ctx);
+      ctx.restore();
+    }
+    extras(ctx, back);
+  };
   ctx.save();
   ctx.textBaseline = "alphabetic";
   if (within) {
@@ -623,7 +632,7 @@ export function drawShot(ctx, g, t, { frame, person, words, before = null, plain
         c.restore();
       });
     } else if (g.top) add(false, (c, how) => block(c, text, kit, [m, H * 0.1, W - m * 2, H * 0.24], age, { ...o, how, align: "center", from: "top", top: u * 0.17, most: 2, smallSize: 0.062 }), (c) => shade(c, W, H, 0.46, 0, 0.74)); // full and close: the picture carries it, the words stay low
-    else add(false, (c, how) => block(c, text, kit, tall ? [m, H * 0.6, W - m * 2, H * 0.24] : [W * 0.14, H * 0.6, W * 0.72, H * 0.32], age, { ...o, how, align: "center", from: "bottom", top: u * (design === "close" ? 0.19 : 0.15), most: 2, smallSize: 0.062 }), (c) => shade(c, W, H, 0.5, 1, 0.78));
+    else add(false, (c, how) => block(c, text, kit, tall ? [m, H * 0.6, W - m * 2, H * 0.24] : [W * 0.14, H * 0.6, W * 0.72, H * 0.32], age, { ...o, how, align: "center", from: "bottom", top: u * (design === "close" ? 0.19 : 0.15), most: 2, smallSize: 0.062 }), (c) => shade(c, W, H, g.room && tall ? 0.42 : 0.5, 1, g.room && tall ? 0.95 : 0.78));
     say(calls, true);
     if (who) lay(ctx, one, age, cx, cy, W, H, (c) => figure(c, who, box, { W, H, filter: alone ? "" : `contrast(1.06) saturate(1.06) brightness(1.02)`, fade: design === "far" ? 0.18 : 0 }));
     say(calls, false);

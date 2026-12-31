@@ -514,7 +514,13 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
             if not slow(b) or ends - b["start"] >= (2.4 if calm else 1.8) or b["design"] == "end" or (not calm and b["words"][1] - b["words"][0] > 12):
                 n += 1
                 continue
-            first = n if n + 1 < len(chain) and chain[n + 1]["design"] != "end" else n - 1
+            whole = lambda k: words[chain[k]["words"][1]]["word"][-1:] in ".!?।"  # noqa: E731 - does a sentence end with this shot?
+            ways = [k for k in (n, n - 1) if k >= 0 and k + 1 < len(chain) and (k != n or chain[k + 1]["design"] != "end")]
+            same = [k for k in ways if not whole(k) and chain[k + 1]["words"][1] - chain[k]["words"][0] < 13]
+            if not calm and not same and ends - b["start"] >= 0.9:  # two sentences in one shot read as one that makes no sense
+                n += 1
+                continue
+            first = next(iter(same or ways), -1)
             if first < 0:
                 break
             one, two = chain[first], chain[first + 1]
