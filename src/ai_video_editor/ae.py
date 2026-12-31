@@ -141,6 +141,8 @@ def check(plan: dict, words: list[dict], length: float, pictures: list[str], beg
         if video and isinstance(w, list) and len(w) == 2 and spot(w[0]) and spot(w[1]) and w[0] <= w[1]:
             a, b = words[w[0]]["start"], words[w[1]]["end"]
         else:
+            if isinstance(w, list) and len(w) == 2 and "start" not in o:  # seconds, written where word positions belong
+                o = {**o, "start": w[0], "end": w[1]}
             a, b = num(o.get("start"), begin, end if video else 120), num(o.get("end"), begin, end if video else 120)
             if a is None or b is None or b <= a:
                 wrong.append(f"{where}: needs {'words: [first, last] or ' if video else ''}start and end")

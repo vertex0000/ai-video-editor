@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import polish, room
 from .beats import find_beats
-from .transcribe import load_transcript, transcribe
+from .transcribe import QUIET, load_transcript, transcribe
 
 RATE = 16000
 MAX_PICTURES = 40
@@ -182,6 +182,8 @@ def watch(path: str, model_size: str = "auto", language: str | None = None, tran
         raise ValueError("This file has no picture in it.")
     sound = _sound(path)
     heard = {"words": [], "language": "no speech"}
+    if not len(sound) or float(np.abs(sound).max()) < QUIET:  # nobody can speak in it, whatever the page has
+        words = []
     if words is not None:
         heard = {"words": words, "language": language or "unknown" if words else "not listened to"}
     elif transcript_json:

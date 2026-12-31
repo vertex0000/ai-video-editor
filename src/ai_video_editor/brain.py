@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import gemini, reference, skills
 from .live import Agent, Cancelled, Live, Stopped
-from .plan import PlanError, check, guide
+from .plan import PlanError, check, guide, mend
 
 
 def _whole_exe(path: Path) -> bool:
@@ -208,7 +208,8 @@ def ask_json(claude: str, prompt: str, folder: str, test, model: str = "", on_re
         if agent:
             agent.again(str(err))
         got = _json(ask(f"{prompt}\n\nYour last answer was:\n{answer}\n\n{err}\n\nAnswer with the whole corrected JSON only.", folder))
-        test(got)
+        if gone := mend(got, test):  # still something wrong: only that goes, the rest is paid for and good
+            print(f"{agent.who if agent else 'The answer'}: left out {gone} things that could not be used")
     return got
 
 

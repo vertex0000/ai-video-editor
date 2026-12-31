@@ -435,6 +435,61 @@ class PlanError(ValueError):
     """Everything wrong with a plan, written so that Claude can put it right."""
 
 
+OPTIONAL = ("fixes", "new_sounds", "cuts", "slow", "camera", "cam3d", "beats", "scenes", "broll", "big_words", "icons", "transitions", "sounds", "key", "speakers", "second", "zooms", "shorts")  # in this order: numbers may come from the fixes, sounds from new_sounds
+
+
+def mend(plan: dict, test) -> int:
+    """Take out of the plan only what test() refuses, one thing at a time, so that a slip doesn't lose the whole edit. Says how many things went. Raises PlanError if what is left can't be used either."""
+    try:
+        test(plan)
+        return 0
+    except PlanError:
+        pass
+
+    def fine(p: dict) -> bool:
+        try:
+            test(p)
+            return True
+        except PlanError:
+            return False
+
+    lists = {k: plan[k] for k in OPTIONAL if k in plan}
+    good, gone = {k: v for k, v in plan.items() if k not in lists}, 0
+    if not fine(good):
+        for k in ("hook", "caption", "kit"):
+            if k in good and fine({q: v for q, v in good.items() if q != k}):
+                del good[k]
+                gone += 1
+                break
+        else:
+            if isinstance(good.get("look"), dict):  # a look needs its style; the rest has a usual value
+                look = {k: v for k, v in good["look"].items() if k == "style"}
+                for k, v in good["look"].items():
+                    if k != "style":
+                        if fine({**good, "look": {**look, k: v}}):
+                            look[k] = v
+                        else:
+                            gone += 1
+                good["look"] = look
+        test(good)
+    for k, items in lists.items():
+        if not isinstance(items, list):
+            gone += 1
+            continue
+        kept: list = []
+        for one in items:
+            if fine({**good, k: [*kept, one]}):
+                kept.append(one)
+            else:
+                gone += 1
+        if kept or not items:
+            good[k] = kept
+    test(good)
+    plan.clear()
+    plan.update(good)
+    return gone
+
+
 def _bare(text: str) -> list[str]:
     """The words without marks and capitals."""
     return [w for w in (re.sub(r"[^\w']", "", x).lower() for x in text.split()) if w]
@@ -471,7 +526,31 @@ def check(plan: dict, words: list[dict], length: float, photos=(), typed: str = 
         wrong.append(f"{where}: {v!r} is not a word position (0 to {len(words) - 1})")
         return False
 
+    def counted(o: dict) -> bool:
+        """Does it name words by their position?"""
+        w = o.get("words")
+        return isinstance(w, list) and len(w) == 2 and all(isinstance(p, int) and not isinstance(p, bool) and 0 <= p < len(words) for p in w) and w[0] <= w[1]
+
+    def seconds(v) -> bool:
+        """Is this a time that was written where a word position belongs? That happens where hardly anybody speaks."""
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= length + 1 and (v != int(v) or len(words) < 5)
+
+    def moment(v, where: str) -> float | None:
+        """When a word is said."""
+        if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < len(words):
+            return words[v]["start"]
+        if seconds(v):
+            return min(float(v), length)
+        position(v, where)
+        return None
+
     def span(o: dict, where: str) -> tuple[float, float] | None:
+        if "words" in o and not counted(o):
+            w = o["words"]
+            if "start" in o and "end" in o:
+                o = {"start": o["start"], "end": o["end"]}
+            elif isinstance(w, list) and len(w) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= length + 1 for v in w) and any(map(seconds, w)) and w[0] < w[1]:
+                o = {"start": w[0], "end": w[1]}
         if "words" in o:
             w = o["words"]
             if not (isinstance(w, list) and len(w) == 2 and all(position(p, where) for p in w) and w[0] <= w[1]):
@@ -550,7 +629,7 @@ def check(plan: dict, words: list[dict], length: float, photos=(), typed: str = 
 
     fixes, taken = [], set()
     for where, o in items("fixes"):
-        if span(o, where) is None or "words" not in o:
+        if not counted(o):
             wrong.append(f"{where}: needs words: [first, last]")
             continue
         a, b = o["words"]
@@ -573,8 +652,8 @@ def check(plan: dict, words: list[dict], length: float, photos=(), typed: str = 
         key = []
     key = [k for k in key if position(k, "key")]
 
-    speakers = [{"words": o["words"], "who": o["who"]} for where, o in items("speakers") if o.get("who") in (2, 3, 4) and "words" in o and span(o, where)]
-    second = [{"words": o["words"], "text": " ".join(o["text"].split())[:140]} for where, o in items("second") if isinstance(o.get("text"), str) and o["text"].strip() and "words" in o and span(o, where)]
+    speakers = [{"words": o["words"], "who": o["who"]} for where, o in items("speakers") if o.get("who") in (2, 3, 4) and counted(o)]
+    second = [{"words": o["words"], "text": " ".join(o["text"].split())[:140]} for where, o in items("second") if isinstance(o.get("text"), str) and o["text"].strip() and counted(o)]
     hook = None
     if isinstance(o := plan.get("hook"), dict) and (s := span(o, "hook")):
         hook = {"start": round(max(0.0, s[0] - 0.06), 3), "end": round(min(length, s[1] + 0.18), 3)}
@@ -618,7 +697,7 @@ def check(plan: dict, words: list[dict], length: float, photos=(), typed: str = 
 
     beats = []
     for where, o in items("beats"):
-        if span(o, where) is None or "words" not in o:
+        if not counted(o):
             wrong.append(f"{where}: needs words: [first, last]")
         elif one_of(o.get("design"), list(DESIGNS), f"{where}.design"):
             a, b = o["words"]
@@ -816,7 +895,7 @@ def check(plan: dict, words: list[dict], length: float, photos=(), typed: str = 
         name, shapes = picture(o.get("icon")), drawing(o.get("draw"))
         ok = bool(name or shapes)  # one that nobody knows is left out: not worth asking again
         if "word" in o:
-            s = (max(0.0, words[o["word"]]["start"] - 0.1),) * 2 if position(o["word"], where) else None
+            s = (max(0.0, t - 0.1),) * 2 if (t := moment(o["word"], where)) is not None else None
         else:
             s = span(o, where)
         text = str(o.get("text") or "").strip()
@@ -845,7 +924,7 @@ def check(plan: dict, words: list[dict], length: float, photos=(), typed: str = 
     for where, o in items("sounds"):
         ok = one_of(o.get("sound"), [*SOUNDS, *made], f"{where}.sound")
         if "word" in o:
-            at = words[o["word"]]["start"] if position(o["word"], where) else None
+            at = moment(o["word"], where)
         else:
             at = num(o, "at", 0, length, where)
         vol = 0.35 if o.get("vol") is None else num(o, "vol", 0.05, 0.8, where)

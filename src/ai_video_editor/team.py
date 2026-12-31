@@ -14,7 +14,7 @@ from threading import Lock
 from . import reference, skills
 from .brain import MATERIAL, _chat, ask_json, check_looks, lay_out, more_looks, need_claude
 from .live import Agent, Cancelled, Live
-from .plan import REAL3D, TIMES, PlanError, check, details, parts, shape
+from .plan import REAL3D, TIMES, PlanError, check, details, mend, parts, shape
 from .tidy import hits
 
 LIGHT = "sonnet"  # Claude Code's name for the current smaller model
@@ -211,7 +211,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
                 except PlanError:
                     pass
             plan["scenes"] = keep
-            test(plan)
+            mend(plan, test)
         if liked:
             plan["like"] = lead["like"]
         if not few:
@@ -378,6 +378,6 @@ def make_team_change(seen: dict, wish: str, before: dict, ready: dict, talk: lis
             done["sounds"] = [s for s in done.get("sounds", base["sounds"]) if not any(s.get("sound") == name and abs(s.get("start", s.get("at", -9)) - t) < 0.02 for t, name, _ in inside)]
             taken = [s["start"] for s in test(done)["sounds"]]
             done["sounds"] += [{"sound": name, "vol": vol, "at": round(t, 3)} for t, name, vol in hits(test(done)["scenes"]) if t < seen["length"] - 0.35 and all(abs(t - at) >= 0.4 for at in taken)]
-        test(done)
+        mend(done, test)
     reply = lead["reply"].strip() or (f"{one}: {team[0]['note']}" if team else "")
     return {"reply": reply, "looks": looks, "plan": {**joined(done), "about": before.get("about") or reply} if done else None, "team": sorted(team, key=lambda a: ORDER.index(a["who"])) if work and not one else []}
