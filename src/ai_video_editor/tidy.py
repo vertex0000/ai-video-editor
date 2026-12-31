@@ -238,15 +238,20 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
             s["bg"] = ("#f5f5f7" if bright else "#000000") if soft else "#f3f0ea" if s["tpl"] == "paper" or _lum(color) < 0.25 else "#0d0e12"
             s["color"] = readable(color, _lum(s["bg"]) ** (1 / 2.2), 3)
             s["back"] = "plain"
+        if s["tpl"] == "design" and look.get("font"):  # the director chose the letters; one video, one hand
+            s["items"] = [{"font": look["font"], **o} if o["type"] == "text" else o for o in s["items"]]
     plan["scenes"] = scenes
 
-    def spot(o: dict, w: float, h: float, spots) -> tuple[float, float] | None:
-        """The first place for something this big where it hides no face and no caption."""
-        others = [*faces(o), captions]
-        for x, at in spots:
-            box = [x - w / 2, at - h / 2, x + w / 2, at + h / 2]
-            if box[1] >= top - 0.03 and box[3] <= (low + 0.1) and not any(_hits(box, q, 0.01) for q in others):
-                return round(x, 3), round(at, 3)
+    def spot(o: dict, w: float, h: float, spots, clear: tuple = (True, False)) -> tuple[float, float] | None:
+        """The first place for something this big where it hides no face, no caption and no product. A product may be
+        touched if there is no other place, a face never. clear: whether to keep off it, in the order to try."""
+        spots, others = list(spots), [*faces(o), *([captions] if words else [])]
+        things = view.things(o["start"], o["end"])
+        for more in (things if k else [] for k in clear):
+            for x, at in spots:
+                box = [x - w / 2, at - h / 2, x + w / 2, at + h / 2]
+                if box[1] >= top - 0.03 and box[3] <= (low + 0.1) and not any(_hits(box, q, 0.01) for q in [*others, *more]):
+                    return round(x, 3), round(at, 3)
         return None
 
     placed, moved, out = [], 0, 0
@@ -255,11 +260,11 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
             x0, y0, x1, y1 = extent(s["items"], view.upright)
             here = (s.get("x", 0.5), s.get("y", 0.5))
             now = s.get("size", 1)
-            for size in (now, now * 0.85, max(min(now, 0.7), now * 0.7)):
+            for clear, size in ((c, k) for c in (True, False) for k in (now, now * 0.85, max(min(now, 0.7), now * 0.7))):  # rather smaller than over a product
                 w, h = (x1 - x0) * size, (y1 - y0) * size
                 off = ((x0 + x1) / 2 * size, (y0 + y1) / 2 * size)
-                rows = [top + h / 2 + i * 0.03 for i in range(30)]
-                at = spot(s, min(w, 0.98), h, [(here[0] + off[0], here[1] + off[1]), *((x, y) for y in sorted(rows, key=lambda v: abs(v - here[1])) for x in ((0.5,) if w > 0.8 else (0.5, w / 2 + 0.04, 0.96 - w / 2)))])
+                rows = [top - 0.029 + h / 2 + i * 0.03 for i in range(31)]
+                at = spot(s, min(w, 0.98), h, [(here[0] + off[0], here[1] + off[1]), *((x, y) for y in sorted(rows, key=lambda v: abs(v - here[1] - off[1])) for x in ((0.5,) if w > 0.8 else (0.5, w / 2 + 0.04, 0.96 - w / 2)))], (clear,))
                 if at:
                     break
             if not at:
@@ -601,7 +606,7 @@ def place_beats(plan: dict, seen: dict, shots: list[dict] | None = None) -> dict
 
 def extent(items: list[dict], upright: bool) -> tuple[float, float, float, float]:
     """How far a designed scene reaches from its middle in all its states: left, top, right, bottom, as parts of the picture."""
-    box = [0.0, 0.0, 0.0, 0.0]
+    box = [9.0, 9.0, -9.0, -9.0]
     for o in items:
         if o["type"] == "cursor":
             continue
@@ -623,6 +628,8 @@ def extent(items: list[dict], upright: bool) -> tuple[float, float, float, float
                 w = h = q.get("size", 0.2)
             box = [min(box[0], x - w * k / 2), min(box[1], y - h * k / 2), max(box[2], x + w * k / 2), max(box[3], y + h * k / 2)]
     a, b = (1, 9 / 16) if upright else (9 / 16, 1)
+    if box[0] > box[2]:
+        return 0.0, 0.0, 0.0, 0.0
     return box[0] * a, box[1] * b, box[2] * a, box[3] * b
 
 

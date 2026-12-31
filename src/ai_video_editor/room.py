@@ -54,9 +54,24 @@ def faces(img: Image.Image) -> list[list[float]]:
     return [[round(float(v), 3) for v in q] for q in found if q[3] - q[1] > max(0.05, high * 0.4)][:4]
 
 
+def thing(img: Image.Image) -> list[float] | None:
+    """[left, top, right, bottom] of what stands on a plain ground, as in a product photo. None if the ground isn't plain."""
+    a = np.asarray(img.convert("RGB").resize((90, 90), Image.Resampling.BOX), np.float32)
+    left, right = np.median(a[:, :5], axis=1), np.median(a[:, -5:], axis=1)
+    if np.mean(np.abs(left - right).max(axis=1) < 14) < 0.9 or max(a[:, :5].std(axis=1).mean(), a[:, -5:].std(axis=1).mean()) > 6 or np.abs(np.diff(left, axis=0)).max(axis=1).mean() > 5:
+        return None
+    other = np.abs(a - ((left + right) / 2)[:, None]).max(axis=2) > 26
+    rows, cols = np.flatnonzero(other.sum(axis=1) >= 2), np.flatnonzero(other.sum(axis=0) >= 2)
+    if not len(rows) or not len(cols):
+        return None
+    box = [cols[0] / 90, rows[0] / 90, (cols[-1] + 1) / 90, (rows[-1] + 1) / 90]
+    return [round(float(v), 3) for v in box] if 0.02 < (box[2] - box[0]) * (box[3] - box[1]) < 0.75 else None
+
+
 def measure(t: float, img: Image.Image) -> dict:
-    """{ t, faces, light: ROWS rows of COLS numbers from 0 to 255 }"""
-    return {"t": round(t, 2), "faces": faces(img), "light": np.asarray(img.convert("L").resize((COLS, ROWS), Image.Resampling.BOX)).tolist()}
+    """{ t, faces, thing: a product on a plain ground, light: ROWS rows of COLS numbers from 0 to 255 }"""
+    found = faces(img)
+    return {"t": round(t, 2), "faces": found, "thing": None if found else thing(img), "light": np.asarray(img.convert("L").resize((COLS, ROWS), Image.Resampling.BOX)).tolist()}
 
 
 def settle(rooms: list[dict], shots: list[float]) -> list[dict]:
@@ -71,6 +86,8 @@ def _say(one: dict) -> str:
     light = float(np.mean(one["light"]))
     tone = "dark" if light < 75 else "bright" if light > 165 else "medium"
     if not one["faces"]:
+        if q := one.get("thing"):
+            return f"no face; one thing on a plain ground, x {q[0]:.1f}-{q[2]:.1f}, y {q[1]:.2f}-{q[3]:.2f}: keep words off it; {tone}"
         return f"no face; {tone}"
     x0, y0, x1, y1 = (f([q[i] for q in one["faces"]]) for i, f in enumerate((min, min, max, max)))
     room = [name for name, ok in (("above it", y0 > 0.2), ("left of it", x0 > 0.38), ("right of it", x1 < 0.62), ("below it", y1 < 0.62)) if ok]
@@ -117,6 +134,10 @@ class View:
                 if q[2] > 0.02 and q[0] < 0.98:
                     out.append(q)
         return out
+
+    def things(self, start: float, end: float) -> list[list[float]]:
+        """Every place that a product on a plain ground takes in this time."""
+        return [self._box(r["thing"]) for r in self.near(start, end) if r.get("thing")]
 
     def light(self, box: list[float], start: float, end: float) -> float | None:
         """How light the picture is there, 0 to 1."""

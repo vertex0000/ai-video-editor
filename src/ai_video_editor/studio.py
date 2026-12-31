@@ -96,7 +96,7 @@ class Studio:
 
     def add_edit(self, path: str, seen: dict, raw: dict, name: str | None = None, team: list | None = None, on_status=lambda text, value=None: None, shots: list | None = None, whole: bool = True, asked: bool = False) -> str:
         """raw: the plan as Claude wrote it. shots: the director's. asked: the user asked for just this in the chat, so nothing is moved. Raises PlanError if something in it is wrong."""
-        plan = check(raw, seen["words"], seen["length"], list(seen.get("photos", {})))
+        plan = check(raw, seen["words"], seen["length"], list(seen.get("photos", {})), seen.get("typed", ""))
         plan = place_beats(plan, seen, shots)
         if not asked:
             plan, put_right = tidy(plan, seen, shots, whole)
@@ -127,7 +127,7 @@ class Studio:
 
         def work(say):
             seen = self.look(path, name, model, language, words, say)
-            seen["photos"], seen["ready"] = photos or {}, ready or {}
+            seen["photos"], seen["ready"], seen["typed"] = photos or {}, ready or {}, wish
             seen |= manner or {}
             seen["reference"] = None if shorts else liked
             seen["stock"] = free_clips and stock.ready()
@@ -176,7 +176,7 @@ class Studio:
     def change(self, edit: dict, wish: str, ready: dict, talk: list[dict], ai: str = "claude", skill: dict | None = None, team: bool = False, off: frozenset[str] = frozenset()) -> str:
         """A request from the chat. The answer is an edit too; "same" says that only its reply or looks are new.
         team: the director hands the work to the agents it belongs to, instead of one Claude doing everything."""
-        live, seen = Live(), {**edit["seen"], **(skill or {}), "ref_pictures": []}
+        live, seen = Live(), {**edit["seen"], **(skill or {}), "ref_pictures": [], "typed": f"{edit['seen'].get('typed', '')}\n{wish}"}
         team = team and ai != "gemini"
         live.wait(seen["words"], seen["length"], [a for a in ORDER if a != "Reviewer"] if team else [brain.name_of(ai)])
 

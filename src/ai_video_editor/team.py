@@ -78,7 +78,7 @@ def make_team_plan(seen: dict, wish: str = "", on_status=lambda text: None, live
     claude, photos, stock = need_claude(), list(seen.get("photos") or {}), bool(seen.get("stock"))
     can = [*parts(photos, stock), "kit"]
     given, clips = [p for p in photos if not p.startswith("clip-")], [p for p in photos if p.startswith("clip-")]
-    test = lambda plan: check(plan, seen["words"], seen["length"], photos)  # noqa: E731
+    test = lambda plan: check(plan, seen["words"], seen["length"], photos, seen.get("typed", ""))  # noqa: E731
     said, small = f"The user says: {wish.strip()}" if wish.strip() else "", bool(wish.strip()) and not seen.get("plain")
     liked = seen.get("reference")
     ready = seen.get("ready") if said or liked else None  # looks beyond a plan, only when the user asks for something
@@ -277,7 +277,7 @@ def make_team_change(seen: dict, wish: str, before: dict, ready: dict, talk: lis
         return out
 
     def test(own: dict) -> dict:
-        return check(joined(own), seen["words"], seen["length"], photos)
+        return check(joined(own), seen["words"], seen["length"], photos, seen.get("typed", ""))
 
     def mine(answer: dict, who: str, keys) -> dict:
         """What an agent may change, out of its answer."""

@@ -46,7 +46,7 @@ Make every weak beat better: another design, other big words, another place to c
 def make_look(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict]:
     """The motion agent sees the shots it has directed and makes the weak ones anew. Returns the plan and { who, note }."""
     agent, plan, seen, photos = Agent(live, "Motion"), edit["raw"], edit["seen"], list(edit["seen"].get("photos") or {})
-    test = lambda a: check({**plan, **{k: a[k] for k in ("beats", "scenes") if k in a}}, seen["words"], seen["length"], photos)  # noqa: E731
+    test = lambda a: check({**plan, **{k: a[k] for k in ("beats", "scenes") if k in a}}, seen["words"], seen["length"], photos, seen.get("typed", ""))  # noqa: E731
     try:
         with tempfile.TemporaryDirectory(prefix="video_editor_") as folder:
             names = [f"shots-{i}.jpg" for i in range(1, len(sheets) + 1)]
@@ -96,7 +96,7 @@ def make_review(edit: dict, sheets: list[bytes], live: Live) -> tuple[dict, dict
                 MATERIAL, skills.brief(seen), f"The user says: {edit['wish'].strip()}" if (edit.get("wish") or "").strip() else "",
                 f'Answer with JSON only: {{"note": "one or two short sentences for the user: what you changed and why, or that it was fine, in the language of this text: {json.dumps(str(plan.get("about", ""))[:200], ensure_ascii=False)[1:-1]}"}} and, for every part that you change, that whole part as it should be, for example "icons": [...]. In "look" give only what changes. Leave out the parts that stay as they are.',
             ])
-            answer = ask_json(need_claude(), prompt, folder, lambda a: check(reviewed(a), seen["words"], seen["length"], photos), agent=agent)
+            answer = ask_json(need_claude(), prompt, folder, lambda a: check(reviewed(a), seen["words"], seen["length"], photos, seen.get("typed", "")), agent=agent)
     except STOPPED as err:
         print(f"Reviewer: {type(err).__name__}: {err}")
         note = "couldn't finish, so the edit is as the team made it"

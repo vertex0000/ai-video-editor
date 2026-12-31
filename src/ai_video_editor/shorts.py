@@ -66,7 +66,7 @@ def split_shorts(answer: dict, seen: dict, most: int) -> list[dict]:
         where = f"shorts[{i}]"
         try:
             raw, begin, end = _whole(answer, one, seen)
-            plan = check(raw, seen["words"], seen["length"], list(seen.get("photos") or {}))
+            plan = check(raw, seen["words"], seen["length"], list(seen.get("photos") or {}), seen.get("typed", ""))
         except PlanError as err:
             wrong += [f"{where}: {line.removeprefix('- ')}" for line in str(err).split("\n") if not line.startswith("The plan needs")]
             continue

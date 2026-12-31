@@ -312,7 +312,7 @@ def make_change(seen: dict, wish: str, before: dict, ready: dict, talk: list[dic
             raise PlanError('"reply" is missing')
         check_looks(answer, ready)
         if "look" in answer:
-            check({"about": answer["reply"], **answer}, seen["words"], seen["length"], photos)
+            check({"about": answer["reply"], **answer}, seen["words"], seen["length"], photos, seen.get("typed", ""))
             if liked:
                 reference.check({"like": before["like"], **answer})
 
@@ -345,7 +345,7 @@ def make_plan(seen: dict, wish: str = "", before: dict | None = None, on_status=
     def test(plan: dict) -> None:
         if ready:
             check_looks(plan, ready)
-        check(plan, seen["words"], seen["length"], photos)
+        check(plan, seen["words"], seen["length"], photos, seen.get("typed", ""))
         if liked:
             reference.check(plan)
 

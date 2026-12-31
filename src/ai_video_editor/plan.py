@@ -380,7 +380,7 @@ RULES = [  # (the parts of a plan it is about, or nothing for all of them; the r
     ({"sounds"}, '"sounds" make a moment land: when an icon, scene or big word appears, or when a word or something in the picture calls for one (money: cash, a photo: shutter, a wrong answer: wrong). Choose by meaning. About one every 2 to 4 seconds, "vol" 0.35-0.6 under speech, never two at once, and few in sad or serious moments. The computer adds the taps and ticks inside designed scenes by itself. You cannot hear the video, only its words and how loud it is, so do not claim to have listened to it.'),
     ({"new_sounds"}, 'Make one to four "new_sounds" that belong to this video and that the list does not have: the thing it is about (a clink, a splash, a zip, a spark), or its own little signature that comes back. Build each from 2 to 8 short layers: noise for air, friction and hits, tone for body and pitch, metal for ringing. Give them a clear beginning, and use them in "sounds".'),
     ({"kit"}, '"kit" says which sound goes with every scene, big word, icon and clip that the others are placing right now: the computer lays it exactly where each one appears. One of SOUNDS or of your new_sounds for each, short and soft ones for icons; leave one out for silence. So in "sounds" give only what belongs to a spoken word or to something in the picture.'),
-    (set(), 'Everything on screen must come from this video. Never make up a number, price, result, quote or chat. Every number has to be among the spoken words; if it was said in words, add "said": "fifty percent" with the exact words.'),
+    (set(), """Everything on screen must come from this video. Never make up a number, price, result, quote or chat. Every number has to be among the spoken words or written in the user's request; if it was said in words, add "said": "fifty percent" with the exact words."""),
     (set(), "Match the energy: calm speech gets few, soft effects; fast speech can take more."),
     (set(), "No speech? Then edit to the pictures: cuts, transitions, a few big words or icons about what is seen."),
 ]
@@ -444,13 +444,13 @@ def _digits(text: str) -> list[str]:
     return [n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)]
 
 
-def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
-    """The plan with every time worked out in seconds. Raises PlanError with all mistakes at once."""
+def check(plan: dict, words: list[dict], length: float, photos=(), typed: str = "") -> dict:
+    """The plan with every time worked out in seconds. Raises PlanError with all mistakes at once. typed: what the user wrote, whose numbers may be shown like spoken ones."""
     wrong: list[str] = []
     if not isinstance(plan, dict):
         raise PlanError("The plan must be a JSON object.")
     spoken = " ".join([w["word"] for w in words] + [str(f.get("text", "")) for f in plan.get("fixes") or [] if isinstance(f, dict)]).lower()
-    said_numbers = set(_digits(spoken))
+    said_numbers = set(_digits(f"{spoken} {typed}"))
 
     def num(o: dict, k: str, lo: float, hi: float, where: str):
         v = o.get(k)
@@ -500,7 +500,7 @@ def check(plan: dict, words: list[dict], length: float, photos=()) -> dict:
             return
         for n in _digits(" ".join(texts)):
             if n not in said_numbers:
-                wrong.append(f"{where}: the number {n} is not among the spoken words. Take it out, or if it was said in words add \"said\" with those exact words")
+                wrong.append(f"{where}: the number {n} is not among the spoken words or in the request. Take it out, or if it was said in words add \"said\" with those exact words")
 
     def items(k: str) -> list[tuple[str, dict]]:
         v = plan.get(k) or []
