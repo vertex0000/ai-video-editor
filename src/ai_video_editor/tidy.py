@@ -165,17 +165,6 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
         if not (h["start"] >= min(6.0, 0.25 * length) and 1.2 <= h["end"] - h["start"] <= 7) or any(min(c["end"], h["end"]) - max(c["start"], h["start"]) > 0.25 for c in plan["cuts"]):
             del plan["hook"]
 
-    # ---------- slow motion: it ends where the picture changes, or the jump back to real time would show ----------
-    if plan.get("slow"):
-        edges, kept = [*(t for t in seen.get("shots") or []), *(c["start"] for c in plan["cuts"]), length], []
-        for o in sorted(plan["slow"], key=lambda o: o["start"]):
-            end = min(edges, key=lambda t: abs(t - o["end"]))
-            start = max([o["start"], *(t for t in edges if o["start"] - 0.05 < t < end - 0.5)])  # inside one picture
-            if abs(end - o["end"]) <= 1.2 and 0.9 <= end - start <= 6 and len(kept) < 3 and (not kept or start - kept[-1]["end"] > 3) and (is_calm(plan) or not view.faces(start, end)):
-                kept.append({**o, "start": round(start, 3), "end": round(end, 3)})
-        told(len(plan["slow"]) - len(kept), "a slow motion left out, it would have jumped or the lips would not fit", "{} slow motions left out, they would have jumped or the lips would not fit")
-        plan["slow"] = kept
-
     # ---------- captions ----------
     text = {i: w["word"] for i, w in enumerate(words)}
     for f in plan["fixes"]:
@@ -416,6 +405,18 @@ def tidy(plan: dict, seen: dict, shots: list[dict] | None = None, whole: bool = 
             notes.append("the silent end is cut off")
         if ending and any(c["end"] > ending["start"] for c in plan["cuts"]):  # it needs its time on screen
             plan["cuts"] = [{**c, "end": min(c["end"], ending["start"])} for c in plan["cuts"] if c["start"] < ending["start"] - 0.05]
+
+    # ---------- slow motion: it ends where the picture changes, at a cut or with the video, or the jump back to real time would show ----------
+    if plan.get("slow"):
+        edges, kept = [*(t for t in seen.get("shots") or []), *(c["start"] for c in plan["cuts"]), length], []
+        for o in sorted(plan["slow"], key=lambda o: o["start"]):
+            cut = next((c["start"] for c in plan["cuts"] if o["start"] < c["start"] < o["end"] <= c["end"] + 0.05), None)  # its end is cut away, like a silent end: then it ends there
+            end = cut or min(edges, key=lambda t: abs(t - o["end"]))
+            start = max([o["start"], *(t for t in edges if o["start"] - 0.05 < t < end - 0.5)])  # inside one picture
+            if (cut or abs(end - o["end"]) <= 1.2) and 0.9 <= end - start <= 6 and len(kept) < 3 and (not kept or start - kept[-1]["end"] > 3) and (is_calm(plan) or not view.faces(start, end)):
+                kept.append({**o, "start": round(start, 3), "end": round(end, 3)})
+        told(len(plan["slow"]) - len(kept), "a slow motion left out, it would have jumped or the lips would not fit", "{} slow motions left out, they would have jumped or the lips would not fit")
+        plan["slow"] = kept
     return plan, notes
 
 
